@@ -46,9 +46,9 @@ const PRODUCT_MODULE_GROUPS: ProductModuleGroup[] = [
     modules: [
       { title: "شجرة الحسابات (FI)", slug: "chart-of-accounts" },
       { title: "قيود اليومية العامة", slug: "journal-entries" },
-      { title: "دفتر الأستاذ العام (G/L)", slug: "finance-general-ledger" },
+      { title: "دفتر الأستاذ العام (G/L)", slug: "general-ledger" },
       { title: "سندات القبض والصرف", slug: "receipts-payments-vouchers" },
-      { title: "التدفقات النقدية (IAS 7)", slug: "cash-flow-ias7" },
+      { title: "التدفقات النقدية (IAS 7)", slug: "cash-flow" },
       { title: "القوائم المالية والتقارير", slug: "financial-statements" },
     ],
   },
@@ -243,7 +243,7 @@ export const ProductPage: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-3 shrink-0 w-full lg:w-auto">
               <Link
-                to="/articles/ecommerce-store"
+                to="/resources/ecommerce-store"
                 className="min-h-[44px] px-5 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
                 <BookOpen className="w-4 h-4" />
@@ -313,7 +313,7 @@ export const ProductPage: React.FC = () => {
                             {mod.title}
                           </span>
                           <Link
-                            to={`/articles/${mod.slug}`}
+                            to={`/resources/${mod.slug}`}
                             className="text-[11px] font-black text-[#C9A227] hover:text-amber-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-1 px-2 rounded bg-[#112240] border border-[#C9A227]/30 hover:border-[#C9A227] transition-colors"
                           >
                             <span>اقرأ الدليل التفصيلي</span>
