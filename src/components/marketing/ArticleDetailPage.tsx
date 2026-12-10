@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, useLocation, Link } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,7 +21,16 @@ import {
 import { supabase } from "../../lib/supabaseClient";
 
 export const ArticleDetailPage: React.FC = () => {
-  const { slug } = useParams<{ slug: string }>();
+  const params = useParams<{ slug?: string; "*"?: string }>();
+  const location = useLocation();
+  const slug =
+    params.slug ||
+    params["*"]?.split("/").filter(Boolean)[0] ||
+    location.pathname
+      .replace(/^\/(articles|resources)\//, "")
+      .split("/")
+      .filter(Boolean)[0] ||
+    undefined;
   const resolvedSlug = normalizeArticleSlug(slug);
 
   const [article, setArticle] = useState<ArticleItem | null>(null);

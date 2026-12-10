@@ -31,6 +31,7 @@ export type { ArticleCategory, ArticleItem };
 const SLUG_ALIAS_MAP: Record<string, string> = {
   "partnership-profit-distribution": "partnership-module",
   "cash-flow-IAS7": "cash-flow-ias7",
+  "cash-flow": "cash-flow-ias7",
   "cloud-database-integration": "cloud-database",
   "general-ledger": "finance-general-ledger",
 };

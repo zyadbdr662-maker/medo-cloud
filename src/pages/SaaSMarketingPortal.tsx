@@ -129,10 +129,10 @@ export const SaaSMarketingPortal: React.FC = () => {
   if (pathname === "/compare" || pathname.startsWith("/compare/")) {
     return <ComparePage />;
   }
-  if (pathname === "/resources" || pathname.startsWith("/resources/")) {
+  if (pathname === "/resources" || pathname === "/resources/") {
     return <ResourcesPage />;
   }
-  if (pathname.startsWith("/articles/")) {
+  if (pathname.startsWith("/resources/") || pathname.startsWith("/articles/")) {
     return <ArticleDetailPage />;
   }
 
