@@ -1,0 +1,512 @@
+import React, { useState, useEffect } from "react";
+import { Mail, Lock, ArrowRight, ShieldCheck, Building2, AlertTriangle, RefreshCw, KeyRound } from "lucide-react";
+import { SignupForm } from "./auth/SignupForm";
+import { ERPUser } from "../types/erp";
+import { supabase } from "../lib/supabaseClient";
+import { TenantIsolationService } from "../services/tenantIsolationService";
+import { resolveAndSyncTenantUserOnLogin } from "../services/registrationRequestsService";
+import { hashPassword, isHashedPassword, verifyPassword } from "../utils/encryption";
+
+interface LoginModalProps {
+  availableBranches?: { id: string; nameAr: string; city: string; code: string }[];
+  onLoginSuccess: (
+    user?: ERPUser,
+    branchId?: string,
+    clientInfo?: { clientId: string; clientName: string; warehouseId: string }
+  ) => void;
+  onOpenCorporateSite?: () => void;
+  onOpenTrustCenter?: () => void;
+  defaultShowSaaSOnboarding?: boolean;
+}
+
+export const LoginModal: React.FC<LoginModalProps> = ({
+  availableBranches = [],
+  onLoginSuccess,
+}) => {
+  const [authMode, setAuthMode] = useState<"login" | "signup" | "forgot">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState(
+    availableBranches[0]?.id || "branch-main"
+  );
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+
+  // ✅ قراءة رسالة الخطأ المحفوظة (إن وجدت) عند تحميل الشاشة
+  // هذا يضمن ظهور الرسالة حتى لو قام النظام بعمل Re-render بعد الطرد
+  useEffect(() => {
+    const savedError = sessionStorage.getItem("medo_login_error");
+    if (savedError) {
+      setError(savedError);
+      sessionStorage.removeItem("medo_login_error"); // مسحها بعد عرضها
+    }
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    sessionStorage.removeItem("medo_login_error"); // تنظيف أي رسالة قديمة قبل المحاولة
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setError("يرجى إدخال عنوان بريد إلكتروني صالح.");
+      return;
+    }
+    if (!password) {
+      setError("يرجى إدخال كلمة المرور.");
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      // 1. استخراج slug المنشأة الحالية
+      const activeSlug =
+        (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+        TenantIsolationService.getActiveTenant() ||
+        "medo-tech";
+      const cleanSlug = activeSlug.trim().toLowerCase();
+
+      // 2. البحث في tenant_users باستخدام tenant_slug + email مع خطة بديلة من registration_requests
+      const { userRecord, resolvedPassword } = await resolveAndSyncTenantUserOnLogin({
+        email: cleanEmail,
+        password: password,
+        tenantSlug: cleanSlug,
+      });
+
+      // 3. التحقق من الهوية وكلمة المرور عبر Supabase Auth
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password: password,
+      });
+
+      // التحقق الاحتياطي من كلمة المرور في tenant_users / registration_requests وتحديث الحقول الفارغة أو غير المشفرة تلقائياً
+      let verifiedViaTenantRecord = false;
+      const cleanPasswordInput = password.trim();
+      const isVerifiedByHash = Boolean(
+        resolvedPassword && cleanPasswordInput && verifyPassword(cleanPasswordInput, resolvedPassword)
+      );
+
+      if (authError) {
+        if (userRecord && isVerifiedByHash) {
+          verifiedViaTenantRecord = true;
+          try {
+            await supabase.auth.signUp({ email: cleanEmail, password: cleanPasswordInput });
+          } catch {
+            // Non-blocking: tenant_users / registration_requests already verified password
+          }
+        } else if (userRecord && !resolvedPassword && cleanPasswordInput.length >= 6) {
+          const { error: syncSignUpErr } = await supabase.auth.signUp({
+            email: cleanEmail,
+            password: cleanPasswordInput,
+          });
+          if (!syncSignUpErr) {
+            verifiedViaTenantRecord = true;
+            try {
+              await supabase
+                .from("tenant_users")
+                .update({ password: hashPassword(cleanPasswordInput) })
+                .eq("tenant_slug", cleanSlug)
+                .ilike("email", cleanEmail);
+            } catch {}
+          } else {
+            throw new Error("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+          }
+        } else {
+          throw new Error("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+        }
+      } else if (
+        userRecord &&
+        cleanPasswordInput &&
+        (!userRecord.password || !isHashedPassword(userRecord.password))
+      ) {
+        try {
+          await supabase
+            .from("tenant_users")
+            .update({ password: hashPassword(cleanPasswordInput) })
+            .eq("tenant_slug", cleanSlug)
+            .ilike("email", cleanEmail);
+        } catch {}
+      }
+
+      // 🛡️ 4. حارس الاشتراكات (Subscription Guard)
+      const { data: subData } = await supabase
+        .from("subscriptions")
+        .select("expires_at, trial_ends_at, status")
+        .eq("tenant_slug", cleanSlug)
+        .maybeSingle();
+
+      if (subData) {
+        // التحقق من حالة الاشتراك
+        if (subData.status !== "ACTIVE" && subData.status !== "TRIAL") {
+          const errorMsg = "عذراً، اشتراك هذه المنشأة غير نشط حالياً. يرجى التواصل مع الإدارة.";
+          sessionStorage.setItem("medo_login_error", errorMsg);
+          await supabase.auth.signOut();
+          throw new Error(errorMsg);
+        }
+
+        const effectiveExpiry = subData.expires_at || subData.trial_ends_at;
+        if (effectiveExpiry) {
+          const expiryDate = new Date(effectiveExpiry);
+          const today = new Date();
+          if (expiryDate < today) {
+            const errorMsg = `عذراً، انتهى اشتراك المنشأة بتاريخ ${expiryDate.toLocaleDateString("ar-EG")}. يرجى التجديد للتمكن من الدخول.`;
+            sessionStorage.setItem("medo_login_error", errorMsg);
+            await supabase.auth.signOut();
+            throw new Error(errorMsg);
+          }
+        }
+      }
+
+      // 5. إذا لم يوجد السجل في هذه الشركة
+      if (!userRecord) {
+        const errorMsg = "عذراً، هذا البريد غير مسجل في هذه المنشأة.";
+        sessionStorage.setItem("medo_login_error", errorMsg);
+        await supabase.auth.signOut();
+        throw new Error(errorMsg);
+      }
+
+      if (verifiedViaTenantRecord && typeof window !== "undefined") {
+        localStorage.setItem("medo_active_tenant_slug", cleanSlug);
+        localStorage.setItem("active_tenant", cleanSlug);
+        localStorage.setItem("mdo_logged_user_email", cleanEmail);
+        localStorage.setItem("is_tenant_session_active", "true");
+      }
+
+      // 6. إنشاء كائن ERPUser بناءً على السجل المجلوب
+      let mappedRole = userRecord.role;
+      if (mappedRole === "TENANT_ADMIN") mappedRole = "MANAGER";
+
+      const resolvedBranchId =
+        userRecord.default_branch_id || selectedBranch || availableBranches[0]?.id || "branch-main";
+
+      const authenticatedUser: ERPUser = {
+        id: String(userRecord.id || authData?.user?.id || `usr-${Date.now()}`),
+        username: userRecord.email?.split("@")[0] || userRecord.name,
+        name: userRecord.name || "مستخدم النظام",
+        email: userRecord.email,
+        role: mappedRole || "MANAGER",
+        branch:
+          availableBranches.find((b) => b.id === resolvedBranchId)?.nameAr ||
+          availableBranches[0]?.nameAr ||
+          "الفرع الرئيسي",
+        branchId: resolvedBranchId,
+        avatar: "",
+        plan: "ENTERPRISE",
+        status: "ACTIVE",
+        isActive: true,
+      };
+
+      setIsLoading(false);
+      onLoginSuccess(authenticatedUser, resolvedBranchId);
+    } catch (err: any) {
+      console.error("Login verification exception:", err);
+      setError(err.message || "حدث خطأ أثناء الاتصال بقاعدة البيانات، يرجى المحاولة ثانية.");
+      setIsLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSuccessMsg("");
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setError("يرجى إدخال عنوان بريد إلكتروني صالح.");
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      const currentTenant = TenantIsolationService.getActiveTenant() || "unknown";
+
+      // 1. إرسال رابط إعادة التعيين عبر Supabase Auth
+      // ✅ التصحيح الجراحي: إضافة &reset=1 حتى يتعرف App.tsx على العودة
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: `${window.location.origin}/?tenant=${currentTenant}&reset=1`,
+      });
+
+      if (resetError) throw resetError;
+
+      // 2. تسجيل الحركة في سجل التدقيق الخاص بالمنشأة
+      await supabase.from("admin_audit_logs").insert([{
+        action: "PASSWORD_RESET_REQUEST",
+        details: `طلب إعادة تعيين كلمة مرور للبريد: ${cleanEmail} في منشأة: ${currentTenant}`,
+        performed_by: cleanEmail,
+      }]);
+
+      setSuccessMsg("تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني. يرجى مراجعة صندوق الوارد (Inbox) أو البريد المزعج (Spam).");
+      setTimeout(() => {
+        setAuthMode("login");
+        setSuccessMsg("");
+      }, 5000);
+
+    } catch (err: any) {
+      setError(err.message || "فشل إرسال رابط إعادة التعيين.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  if (authMode === "signup") {
+    return (
+      <div className="p-6 bg-[#112240] text-slate-100" dir="rtl">
+        <div className="mb-4 flex items-center justify-between border-b border-[#1E3A5F] pb-3">
+          <span className="text-sm font-bold text-white flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            التسجيل وبدء التجربة المجانية
+          </span>
+          <button
+            type="button"
+            onClick={() => setAuthMode("login")}
+            className="text-xs text-blue-400 hover:text-blue-300 font-bold transition flex items-center gap-1 cursor-pointer"
+          >
+            ← العودة لتسجيل الدخول
+          </button>
+        </div>
+        <SignupForm
+          onSwitchToLogin={() => setAuthMode("login")}
+          onSuccess={(slug) => {
+            if (slug && typeof window !== "undefined") {
+              window.location.href = "/erp/?tenant=" + slug;
+            } else {
+              setAuthMode("login");
+            }
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (authMode === "forgot") {
+    return (
+      <div className="w-full bg-[#112240] text-slate-100 p-8 space-y-6" dir="rtl">
+        <div className="text-center space-y-2">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-600 to-orange-600 mx-auto flex items-center justify-center font-black text-white text-2xl shadow-xl shadow-orange-600/20 border border-orange-400/40">
+            <KeyRound className="w-7 h-7 text-white" />
+          </div>
+          <h2 className="text-xl font-bold tracking-tight text-white">
+            استعادة كلمة المرور
+          </h2>
+          <p className="text-xs text-blue-400 font-bold">منظومة MeDo ERP السحابية السيادية</p>
+          <p className="text-[11px] text-slate-400 font-medium">
+            أدخل بريدك الإلكتروني المسجل وسنرسل لك رابطاً لإعادة تعيين كلمة المرور
+          </p>
+        </div>
+
+        <form onSubmit={handleForgotPassword} className="space-y-4">
+          {error && (
+            <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs text-center font-bold flex items-center justify-center gap-2 animate-fadeIn">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {successMsg && (
+            <div className="p-3 bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 rounded-xl text-xs text-center font-bold flex items-center justify-center gap-2 animate-fadeIn">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300 block">
+              البريد الإلكتروني
+            </label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                className="w-full pr-10 pl-4 py-2.5 bg-[#0A192F] border border-[#1E3A5F] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500 transition font-mono"
+                placeholder="user@company.com"
+                dir="ltr"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="w-full py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold rounded-xl shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 text-sm border border-blue-400/40"
+          >
+            {isLoading ? (
+              <span className="flex items-center gap-2">
+                <RefreshCw className="w-4 h-4 animate-spin text-white" />
+                <span>جاري إرسال رابط الاستعادة...</span>
+              </span>
+            ) : (
+              <>
+                <span>إرسال رابط الاستعادة</span>
+                <ArrowRight className="w-4 h-4 rotate-180" />
+              </>
+            )}
+          </button>
+
+          <div className="text-center pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode("login");
+                setError("");
+                setSuccessMsg("");
+              }}
+              className="text-xs text-blue-400 hover:text-blue-300 font-bold transition flex items-center justify-center gap-1 mx-auto cursor-pointer"
+            >
+              ← العودة لتسجيل الدخول
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  const activeTenantSlug = typeof window !== "undefined" ? (
+    new URLSearchParams(window.location.search).get("tenant") ||
+    new URLSearchParams(window.location.search).get("client") ||
+    new URLSearchParams(window.location.search).get("company") ||
+    localStorage.getItem("medo_active_tenant_slug") ||
+    ""
+  ) : "";
+
+  return (
+    <div className="w-full bg-[#112240] text-slate-100 p-8 space-y-6" dir="rtl">
+      {/* Header Inside Card */}
+      <div className="text-center space-y-2">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 mx-auto flex items-center justify-center font-black text-white text-2xl shadow-xl shadow-blue-600/20 border border-blue-400/40">
+          م
+        </div>
+        <h2 className="text-xl font-bold tracking-tight text-white">
+          {activeTenantSlug && activeTenantSlug !== "medo-tech" ? `تسجيل دخول منشأة (${activeTenantSlug})` : "تسجيل دخول الموظف"}
+        </h2>
+        <p className="text-xs text-blue-400 font-bold">منظومة MeDo ERP السحابية السيادية</p>
+        {activeTenantSlug && activeTenantSlug !== "medo-tech" ? (
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-300 text-xs font-bold">
+            <Building2 className="w-3.5 h-3.5 text-blue-400" />
+            <span>بوابة المنشأة المخصصة</span>
+          </div>
+        ) : (
+          <p className="text-[10px] text-slate-400 font-medium tracking-wide">
+            التحقق الآمن عبر Supabase Auth والمنشأة
+          </p>
+        )}
+      </div>
+
+      {/* Form */}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs text-center font-bold flex items-center justify-center gap-2 animate-fadeIn">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-slate-300 block">
+            البريد الإلكتروني المسجل في المنشأة
+          </label>
+          <div className="relative">
+            <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="w-full pr-10 pl-4 py-2.5 bg-[#0A192F] border border-[#1E3A5F] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500 transition font-mono"
+              placeholder="user@company.com"
+              dir="ltr"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold text-slate-300 block">
+              كلمة المرور
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode("forgot");
+                setError("");
+                setSuccessMsg("");
+              }}
+              className="text-xs text-blue-400 hover:text-blue-300 font-bold transition-colors cursor-pointer"
+            >
+              نسيت كلمة المرور؟
+            </button>
+          </div>
+          <div className="relative">
+            <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="w-full pr-10 pl-4 py-2.5 bg-[#0A192F] border border-[#1E3A5F] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500 transition font-mono"
+              placeholder="••••••••"
+              dir="ltr"
+            />
+          </div>
+        </div>
+
+        {availableBranches.length > 0 && (
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300 block">الفرع التشغيلي</label>
+            <div className="relative">
+              <Building2 className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+              <select
+                value={selectedBranch}
+                onChange={(e) => setSelectedBranch(e.target.value)}
+                className="w-full pr-10 pl-4 py-2.5 bg-[#0A192F] border border-[#1E3A5F] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500 transition appearance-none"
+              >
+                {availableBranches.map((b) => (
+                  <option key={b.id} value={b.id} className="bg-[#0A192F]">
+                    {b.nameAr} ({b.city})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              defaultChecked
+              className="rounded border-[#1E3A5F] bg-[#0A192F] text-blue-600 focus:ring-0"
+            />
+            <span>تذكر الجلسة</span>
+          </label>
+          <span className="text-slate-500 font-mono text-[10px]">SAP FUE Verified</span>
+        </div>
+
+        <button
+          type="submit"
+          disabled={isLoading}
+          className="w-full py-3 bg-gradient-to-r from-blue-600 to-[#0A6ED1] hover:from-blue-500 hover:to-blue-600 text-white font-bold rounded-xl shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 text-sm border border-blue-400/40"
+        >
+          {isLoading ? (
+            <span className="flex items-center gap-2">
+              <RefreshCw className="w-4 h-4 animate-spin text-white" />
+              <span>جاري التحقق الآمن...</span>
+            </span>
+          ) : (
+            <>
+              <span>تسجيل الدخول</span>
+              <ArrowRight className="w-4 h-4 rotate-180" />
+            </>
+          )}
+        </button>
+      </form>
+    </div>
+  );
+};
+
+export default LoginModal;

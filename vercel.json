@@ -1,0 +1,16 @@
+{
+  "functions": {
+    "api/store-ai.ts": {
+      "maxDuration": 60,
+      "memory": 1024
+    },
+    "api/upload-backup.ts": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/admin/(.*)", "destination": "/index.html" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}

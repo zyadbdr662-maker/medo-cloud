@@ -1,0 +1,206 @@
+import React, { useEffect } from "react";
+import ReactDOM from "react-dom/client";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from "react-router-dom";
+import App from "./App";
+import { SaaSAdminPortal } from "./pages/SaaSAdminPortal";
+import { TenantLoginPage } from "./pages/TenantLoginPage";
+import { SaaSMarketingPortal } from "./pages/SaaSMarketingPortal";
+import { AboutPage } from "./pages/marketing/AboutPage";
+import { BlogPage } from "./pages/marketing/BlogPage";
+import { BlogPostDetail } from "./pages/marketing/BlogPostDetail";
+import { ContactPage } from "./pages/marketing/ContactPage";
+import { PrivacyPage, TermsPage, DisclaimerPage } from "./pages/marketing/LegalPages";
+import { SignupPage } from "./pages/SignupPage";
+import { PricingPage } from "./pages/marketing/PricingPage";
+import { LanguageProvider } from "./context/LanguageContext";
+import "./index.css";
+
+import { DynamicManifestProvider } from "./components/DynamicManifestProvider";
+import { SecureGatewayView } from "./pages/SecureGatewayView";
+import { FilesVaultPage } from "./pages/FilesVaultPage";
+import { IsolatedStorefront } from "./components/store/IsolatedStorefront";
+import { StoreOwnerBackoffice } from "./components/store/StoreOwnerBackoffice";
+
+function getStoredTenantSlug(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (
+      localStorage.getItem("medo_active_tenant_slug") ||
+      localStorage.getItem("active_tenant") ||
+      localStorage.getItem("mdo_active_tenant") ||
+      sessionStorage.getItem("medo_tenant_session") ||
+      ""
+    ).trim();
+  } catch {
+    return "";
+  }
+}
+
+const TokenRedirectGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const tokenParam = params.get("token")?.trim();
+
+  if (
+    tokenParam &&
+    location.pathname !== "/gate" &&
+    location.pathname !== "/share" &&
+    location.pathname !== "/files-vault" &&
+    location.pathname !== "/files"
+  ) {
+    return <Navigate to={`/gate${location.search}`} replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const RootRoute: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const tokenParam = searchParams.get("token")?.trim();
+  if (tokenParam) {
+    return <Navigate to={`/gate${location.search}`} replace />;
+  }
+  const tenantParam = searchParams.get("tenant") || searchParams.get("client") || searchParams.get("company");
+  if (tenantParam) {
+    return <Navigate to={`/erp${location.search}`} replace />;
+  }
+  return <SaaSMarketingPortal />;
+};
+
+const ErpRoute: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const tokenParam = searchParams.get("token")?.trim();
+
+  if (tokenParam) {
+    return <Navigate to={`/gate${location.search}`} replace />;
+  }
+
+  const tenantParam = (
+    searchParams.get("tenant") ||
+    searchParams.get("client") ||
+    searchParams.get("company") ||
+    ""
+  ).trim();
+  const storedSlug = getStoredTenantSlug();
+  const resolvedSlug = tenantParam || storedSlug;
+
+  // تمرير المعرّف لحظياً لـ App.tsx عبر history بدون إعادة تحميل إذا كان محفوظاً في التخزين المحلي
+  if (typeof window !== "undefined" && !tenantParam && resolvedSlug) {
+    window.history.replaceState(
+      {},
+      "",
+      `${location.pathname}?tenant=${encodeURIComponent(resolvedSlug)}`
+    );
+  }
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !resolvedSlug) return;
+    try {
+      localStorage.setItem("medo_active_tenant_slug", resolvedSlug);
+      localStorage.setItem("active_tenant", resolvedSlug);
+      localStorage.setItem("mdo_active_tenant", resolvedSlug);
+      sessionStorage.setItem("medo_tenant_session", resolvedSlug);
+    } catch {
+      // ignore storage errors
+    }
+    const timer = setTimeout(() => {
+      window.history.replaceState({}, "", "/erp");
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [resolvedSlug]);
+
+  if (!resolvedSlug) {
+    return <Navigate to="/tenant" replace />;
+  }
+
+  return (
+    <DynamicManifestProvider>
+      <App />
+    </DynamicManifestProvider>
+  );
+};
+
+// حارس اعتراض الرابط المشفر قبل أن يصل إلى App.tsx
+if (typeof window !== "undefined") {
+  const currentSearch = window.location.search;
+  const currentPath = window.location.pathname;
+
+  if (
+    (currentSearch.includes("token=") || currentSearch.includes("access_token=")) &&
+    currentPath !== "/gate" &&
+    currentPath !== "/share" &&
+    currentPath !== "/files-vault" &&
+    currentPath !== "/files"
+  ) {
+    const searchObj = new URLSearchParams(currentSearch);
+    const tokenParam = searchObj.get("token") || searchObj.get("access_token");
+    if (tokenParam) {
+      window.location.replace(`/gate?token=${encodeURIComponent(tokenParam.trim())}`);
+    }
+  }
+}
+
+const root = ReactDOM.createRoot(
+  document.getElementById("root") as HTMLElement
+);
+
+root.render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <LanguageProvider>
+        <TokenRedirectGuard>
+          <Routes>
+            {/* 1. مسارات الموقع التسويقي (Marketing) وبوابة المنشأة المخصصة */}
+            <Route path="/" element={<RootRoute />} />
+            <Route path="/gate" element={<SecureGatewayView />} />
+            <Route path="/share" element={<SecureGatewayView />} />
+            <Route path="/files-vault" element={<FilesVaultPage />} />
+            <Route path="/files" element={<FilesVaultPage />} />
+            <Route path="/shop/:tenantSlug" element={<IsolatedStorefront />} />
+            <Route path="/store/:tenantSlug" element={<IsolatedStorefront />} />
+            <Route path="/store-admin" element={<StoreOwnerBackoffice />} />
+            <Route path="/store-admin/:tenantSlug" element={<StoreOwnerBackoffice />} />
+            <Route path="/backoffice" element={<StoreOwnerBackoffice />} />
+            <Route path="/backoffice/:tenantSlug" element={<StoreOwnerBackoffice />} />
+            <Route path="/pricing" element={<PricingPage />} />
+            <Route path="/signup" element={<SignupPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/blog" element={<BlogPage />} />
+            <Route path="/blog/:id" element={<BlogPostDetail />} />
+            <Route path="/contact" element={<ContactPage />} />
+            <Route path="/product" element={<SaaSMarketingPortal />} />
+            <Route path="/product/*" element={<SaaSMarketingPortal />} />
+            <Route path="/solutions" element={<SaaSMarketingPortal />} />
+            <Route path="/solutions/*" element={<SaaSMarketingPortal />} />
+            <Route path="/customers" element={<SaaSMarketingPortal />} />
+            <Route path="/customers/*" element={<SaaSMarketingPortal />} />
+            <Route path="/compare" element={<SaaSMarketingPortal />} />
+            <Route path="/resources" element={<SaaSMarketingPortal />} />
+            <Route path="/resources/*" element={<SaaSMarketingPortal />} />
+            <Route path="/articles" element={<SaaSMarketingPortal />} />
+            <Route path="/articles/*" element={<SaaSMarketingPortal />} />
+
+            {/* الصفحات القانونية */}
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/security" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/sla" element={<TermsPage />} />
+            <Route path="/disclaimer" element={<DisclaimerPage />} />
+
+            {/* 2. مسارات النظام المحاسبي (ERP) وبوابة المالك ودخول المنشأة */}
+            <Route path="/login" element={<TenantLoginPage />} />
+            <Route path="/tenant" element={<TenantLoginPage />} />
+            <Route path="/erp" element={<ErpRoute />} />
+            <Route path="/app" element={<ErpRoute />} />
+            <Route path="/admin" element={<SaaSAdminPortal />} />
+
+            {/* 3. أي رابط آخر يعيد التوجيه للرئيسية */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </TokenRedirectGuard>
+      </LanguageProvider>
+    </BrowserRouter>
+  </React.StrictMode>
+);

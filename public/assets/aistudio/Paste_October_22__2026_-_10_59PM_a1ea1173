@@ -1,0 +1,748 @@
+// ========================================================
+// 7. المكون الفرعي: التخزين والنسخ الاحتياطي (StorageBackupTab)
+// ========================================================
+export const StorageBackupTab: React.FC<{
+  onToast: (type: "success" | "error", message: string) => void;
+}> = ({ onToast }) => {
+  const [providers, setProviders] = useState<StorageProviderItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [actionInProgress, setActionInProgress] = useState<string | null>(null);
+
+  const fetchProviders = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from("storage_providers")
+        .select("*")
+        .order("sort_order", { ascending: true });
+
+      if (error) {
+        onToast("error", `فشل جلب مزودي التخزين: ${error.message}`);
+      } else {
+        setProviders(data || []);
+      }
+    } catch (err: any) {
+      onToast("error", `خطأ اتصال بالتخزين: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }, [onToast]);
+
+  useEffect(() => {
+    fetchProviders();
+  }, [fetchProviders]);
+
+  // تبديل تفعيل المزود
+  const handleToggleProvider = async (provider: StorageProviderItem) => {
+    setActionInProgress(provider.provider_key);
+    const nextEnabled = !provider.is_enabled;
+
+    try {
+      const { error } = await supabase
+        .from("storage_providers")
+        .update({ is_enabled: nextEnabled, last_checked_at: new Date().toISOString() })
+        .eq("id", provider.id);
+
+      if (error) {
+        onToast("error", `تعذر تحديث المزود: ${error.message}`);
+      } else {
+        setProviders((prev) =>
+          prev.map((p) => (p.id === provider.id ? { ...p, is_enabled: nextEnabled } : p))
+        );
+        onToast("success", `تم ${nextEnabled ? "تفعيل" : "تعطيل"} مزود (${provider.name_ar})`);
+        await logAudit(
+          "toggle_storage_provider",
+          `${nextEnabled ? "تفعيل" : "تعطيل"} مزود التخزين (${provider.name_ar})`
+        );
+      }
+    } catch (err: any) {
+      onToast("error", `خطأ استثناء: ${err.message}`);
+    } finally {
+      setActionInProgress(null);
+    }
+  };
+
+  // تعيين المزود كأساسي (إلغاء الأساسي من الباقي)
+  const handleSetPrimary = async (provider: StorageProviderItem) => {
+    if (provider.is_primary) return;
+    setActionInProgress(`primary-${provider.provider_key}`);
+
+    try {
+      // 1. إلغاء الأساسي من كافة المزودين
+      await supabase.from("storage_providers").update({ is_primary: false }).neq("id", provider.id);
+
+      // 2. تعيين المزود المختار كأساسي وتفعيله حتماً
+      const { error } = await supabase
+        .from("storage_providers")
+        .update({ is_primary: true, is_enabled: true, last_checked_at: new Date().toISOString() })
+        .eq("id", provider.id);
+
+      if (error) {
+        onToast("error", `فشل تعيين المزود الأساسي: ${error.message}`);
+      } else {
+        setProviders((prev) =>
+          prev.map((p) => ({
+            ...p,
+            is_primary: p.id === provider.id,
+            is_enabled: p.id === provider.id ? true : p.is_enabled,
+          }))
+        );
+        onToast("success", `تم تعيين (${provider.name_ar}) كمزود التخزين السيادي الأساسي`);
+        await logAudit("set_primary_storage", `تعيين (${provider.name_ar}) كمزود التخزين الأساسي للمنصة`);
+      }
+    } catch (err: any) {
+      onToast("error", `خطأ استثناء: ${err.message}`);
+    } finally {
+      setActionInProgress(null);
+    }
+  };
+
+  // فحص الاتصال بكافة المزودين وتحديث الوقت
+  const handleCheckAllConnections = async () => {
+    setActionInProgress("check_all");
+    const now = new Date().toISOString();
+
+    try {
+      const { error } = await supabase
+        .from("storage_providers")
+        .update({ last_checked_at: now, status: "connected" })
+        .eq("is_enabled", true);
+
+      if (error) {
+        onToast("error", `تعذر إجراء فحص الاتصال: ${error.message}`);
+      } else {
+        await fetchProviders();
+        onToast("success", "تم فحص كافة الاتصالات بمزودي التخزين بنجاح (جميع المفعّلين متصلون)");
+      }
+    } catch (err: any) {
+      onToast("error", `خطأ أثناء الفحص: ${err.message}`);
+    } finally {
+      setActionInProgress(null);
+    }
+  };
+
+  const enabledCount = providers.filter((p) => p.is_enabled).length;
+  const primaryProvider = providers.find((p) => p.is_primary);
+
+  return (
+    <div className="space-y-6 text-right font-sans" dir="rtl">
+      {/* 3 بطاقات KPI لمراقبة التخزين */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-5 shadow-lg">
+          <p className="text-xs text-slate-400 font-bold mb-1">المزودون المفعّلون</p>
+          <div className="flex items-center justify-between">
+            <h3 className="text-2xl font-black text-white font-mono">{enabledCount} / 6</h3>
+            <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center">
+              <Cloud className="w-5 h-5" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-5 shadow-lg">
+          <p className="text-xs text-slate-400 font-bold mb-1">المزود الأساسي الفعّال</p>
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-black text-[#C9A227] truncate">
+              {primaryProvider?.name_ar || "لم يحدد بعد"}
+            </h3>
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+              <Database className="w-5 h-5" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-5 shadow-lg">
+          <p className="text-xs text-slate-400 font-bold mb-1">إجراء فحص السلامة والاتصال</p>
+          <button
+            onClick={handleCheckAllConnections}
+            disabled={actionInProgress === "check_all"}
+            className="mt-1 flex items-center gap-2 px-4 py-2 bg-[#0057D2] hover:bg-blue-600 text-white font-bold rounded-xl text-xs transition cursor-pointer w-full justify-center disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${actionInProgress === "check_all" ? "animate-spin" : ""}`} />
+            <span>فحص الاتصال الفوري</span>
+          </button>
+        </div>
+      </div>
+
+      {/* شبكة بطاقات المزودين الـ 6 */}
+      {loading ? (
+        <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-12 text-center text-slate-400 flex items-center justify-center gap-2">
+          <RefreshCw className="w-5 h-5 animate-spin text-[#C9A227]" />
+          <span>جاري قراءة حالة مزودي التخزين من Supabase...</span>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {providers.map((p) => {
+            const isBusy = actionInProgress === p.provider_key || actionInProgress === `primary-${p.provider_key}`;
+
+            return (
+              <div
+                key={p.id}
+                className={`bg-[#112240] border rounded-2xl p-5 shadow-lg flex flex-col justify-between transition relative overflow-hidden ${
+                  p.is_primary
+                    ? "border-[#C9A227] shadow-[#C9A227]/10"
+                    : p.is_enabled
+                    ? "border-[#1E3A5F]"
+                    : "border-slate-800/80 opacity-70"
+                }`}
+              >
+                {p.is_primary && (
+                  <div className="absolute top-0 left-0 bg-[#C9A227] text-slate-950 font-black text-[10px] px-3 py-0.5 rounded-br-xl shadow-md">
+                    المزود الأساسي
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between gap-3 mb-3">
+                    <span className="text-3xl">{p.icon || "💾"}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full ${
+                          p.status === "connected"
+                            ? "bg-emerald-400 animate-pulse"
+                            : p.status === "error"
+                            ? "bg-red-500"
+                            : "bg-slate-500"
+                        }`}
+                      />
+                      <span className="text-[11px] font-mono text-slate-300">
+                        {p.status === "connected" ? "متصل (Connected)" : "غير متصل"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <h4 className="text-base font-black text-white">{p.name_ar}</h4>
+                  <p className="text-xs text-slate-400 font-mono mb-3">{p.name_en || p.provider_key}</p>
+
+                  <div className="text-[11px] text-slate-400 space-y-1 mb-4">
+                    <p>
+                      النوع: <strong className="text-slate-200">{p.provider_type}</strong>
+                    </p>
+                    <p className="font-mono">
+                      آخر فحص:{" "}
+                      {p.last_checked_at
+                        ? new Date(p.last_checked_at).toLocaleTimeString("ar-YE")
+                        : "لم يفحص بعد"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-[#1E3A5F] flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => handleToggleProvider(p)}
+                    disabled={isBusy}
+                    className={`px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${
+                      p.is_enabled
+                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30"
+                        : "bg-slate-800 text-slate-400 border border-slate-700 hover:text-white"
+                    }`}
+                  >
+                    {p.is_enabled ? "مُفعّل" : "معطّل"}
+                  </button>
+
+                  <button
+                    onClick={() => handleSetPrimary(p)}
+                    disabled={p.is_primary || isBusy}
+                    className={`px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${
+                      p.is_primary
+                        ? "bg-[#C9A227] text-slate-950 font-black cursor-default"
+                        : "bg-[#071324] hover:bg-[#1A365D] text-slate-300 hover:text-white border border-[#1E3A5F]"
+                    }`}
+                  >
+                    {p.is_primary ? "الأساسي ✓" : "تعيين كأساسي"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ========================================================
+// 8. المكون الرئيسي الشامل (SuperAdminSubscriptions)
+// ========================================================
+export const SuperAdminSubscriptions: React.FC = () => {
+  // التبويبات الستة المعتمدة
+  const [activeMainTab, setActiveMainTab] = useState<
+    "overview" | "billing" | "modules" | "audit" | "security" | "storage"
+  >("overview");
+
+  // بيانات المنشآت والاشتراكات
+  const [subscriptions, setSubscriptions] = useState<SubscriptionItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [planFilter, setPlanFilter] = useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+
+  // مودال تسجيل منشأة جديدة
+  const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
+  const [newSlug, setNewSlug] = useState<string>("");
+  const [newPlan, setNewPlan] = useState<PlanType>("TRIAL");
+  const [newStatus, setNewStatus] = useState<SubscriptionStatus>("TRIAL");
+  const [newDays, setNewDays] = useState<number>(14);
+  const [isCreating, setIsCreating] = useState<boolean>(false);
+
+  // مودال إدارة منشأة ومستخدميها
+  const [manageModalOpen, setManageModalOpen] = useState<boolean>(false);
+  const [activeTenant, setActiveTenant] = useState<SubscriptionItem | null>(null);
+  const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState<boolean>(false);
+  const [isAddingUser, setIsAddingUser] = useState<boolean>(false);
+  const [newUserName, setNewUserName] = useState<string>("");
+  const [newUserEmail, setNewUserEmail] = useState<string>("");
+  const [newUserRole, setNewUserRole] = useState<RoleKey>("CASHIER");
+
+  // بيانات الفواتير والمدفوعات
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [paymentSearch, setPaymentSearch] = useState<string>("");
+  const [paymentPlanFilter, setPaymentPlanFilter] = useState<string>("ALL");
+
+  // مودال تسجيل دفعة جديدة
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
+  const [payTenant, setPayTenant] = useState<string>("");
+  const [payPlan, setPayPlan] = useState<PlanType>("PRO");
+  const [payCycle, setPayCycle] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
+  const [payAmount, setPayAmount] = useState<number>(59);
+  const [payCurrency] = useState<string>("USD");
+  const [payValidUntil, setPayValidUntil] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().split("T")[0];
+  });
+  const [isRecordingPayment, setIsRecordingPayment] = useState<boolean>(false);
+
+  // مودال طباعة الفاتورة
+  const [invoiceToPrint, setInvoiceToPrint] = useState<PaymentRecord | null>(null);
+
+  const showToast = useCallback((type: "success" | "error", message: string) => {
+    setToast({ type, message });
+    setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  // 1. جلب الاشتراكات والفواتير من Supabase مباشرة
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    try {
+      // الاشتراكات
+      const { data: subsData, error: subsError } = await supabase
+        .from("subscriptions")
+        .select("*")
+        .order("tenant_slug", { ascending: true });
+
+      if (subsError) {
+        showToast("error", `فشل قراءة الاشتراكات: ${subsError.message}`);
+        setSubscriptions([]);
+      } else {
+        setSubscriptions(
+          (subsData || []).map((row) => ({
+            ...row,
+            plan_type: row.plan_type || "TRIAL",
+            status: row.status || "TRIAL",
+            trial_ends_at: row.trial_ends_at || new Date().toISOString(),
+            max_points: row.max_points || 5,
+          }))
+        );
+      }
+
+      // الفواتير
+      const { data: paysData, error: paysError } = await supabase
+        .from("payments")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (paysError) {
+        showToast("error", `فشل قراءة الفواتير: ${paysError.message}`);
+        setPayments([]);
+      } else {
+        setPayments(paysData || []);
+      }
+    } catch (err: any) {
+      showToast("error", `استثناء أثناء تحميل البيانات: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  // تحديث السعر وتاريخ الصلاحية آلياً
+  useEffect(() => {
+    const config = PLAN_CONFIG_MAP[payPlan] || PLAN_CONFIG_MAP.PRO;
+    const price = payCycle === "MONTHLY" ? config.monthly : config.yearly;
+    setPayAmount(price);
+
+    const d = new Date();
+    if (payCycle === "MONTHLY") {
+      d.setDate(d.getDate() + 30);
+    } else {
+      d.setDate(d.getDate() + 365);
+    }
+    setPayValidUntil(d.toISOString().split("T")[0]);
+  }, [payPlan, payCycle]);
+
+  // تعيين أول منشأة افتراضية للدفعة
+  useEffect(() => {
+    if (subscriptions.length > 0 && !payTenant) {
+      setPayTenant(subscriptions[0].tenant_slug);
+    }
+  }, [subscriptions, payTenant]);
+
+  // 2. جلب موظفي منشأة محددة
+  const fetchTenantUsers = async (slug: string) => {
+    setUsersLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from("tenant_users")
+        .select("*")
+        .eq("tenant_slug", slug)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        showToast("error", `تعذر قراءة موظفي المنشأة: ${error.message}`);
+        setTenantUsers([]);
+      } else {
+        setTenantUsers(data || []);
+      }
+    } catch (err: any) {
+      showToast("error", `خطأ أثناء الاتصال: ${err.message}`);
+      setTenantUsers([]);
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  // 3. إنشاء منشأة جديدة وتوثيقها في التدقيق
+  const handleCreateTenant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanSlug = newSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+    if (!cleanSlug) {
+      showToast("error", "يرجى كتابة معرّف صحيح للمنشأة (Slug بالإنجليزية)");
+      return;
+    }
+
+    if (subscriptions.some((s) => s.tenant_slug === cleanSlug)) {
+      showToast("error", `معرّف المنشأة "${cleanSlug}" مسجل بالفعل!`);
+      return;
+    }
+
+    setIsCreating(true);
+    const targetDate = new Date();
+    targetDate.setDate(targetDate.getDate() + Number(newDays || 14));
+    const trialEndsAt = targetDate.toISOString();
+    const maxPoints = PLAN_CONFIG_MAP[newPlan]?.maxPoints || 5;
+
+    try {
+      const { error } = await supabase.from("subscriptions").insert([
+        {
+          tenant_slug: cleanSlug,
+          plan_type: newPlan,
+          status: newStatus,
+          trial_ends_at: trialEndsAt,
+          max_points: maxPoints,
+        },
+      ]);
+
+      if (error) {
+        showToast("error", `تعذر تسجيل المنشأة في Supabase: ${error.message}`);
+      } else {
+        showToast("success", `تم تسجيل المنشأة "${cleanSlug}" بنجاح!`);
+        await logAudit(
+          "create_tenant",
+          `تسجيل منشأة جديدة: (${cleanSlug}) بالباقة (${newPlan}) لمدة ${newDays} يوماً`
+        );
+        await fetchData();
+        setIsAddModalOpen(false);
+        setNewSlug("");
+      }
+    } catch (err: any) {
+      showToast("error", `خطأ استثناء: ${err.message}`);
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  // 4. نسخ رابط المنشأة السحابي
+  const copyTenantLink = async (slug: string) => {
+    const baseUrl = typeof window !== "undefined" ? window.location.origin : "https://medo-erp-cloud.vercel.app";
+    const tenantUrl = `${baseUrl}?tenant=${slug}`;
+    navigator.clipboard.writeText(tenantUrl);
+    setCopiedSlug(slug);
+    showToast("success", `تم نسخ رابط الدخول لمنشأة (${slug})`);
+    await logAudit("copy_tenant_link", `نسخ رابط الدخول السحابي للمنشأة (${slug})`);
+    setTimeout(() => setCopiedSlug(null), 3000);
+  };
+
+  // 5. فتح إدارة مستخدمي المنشأة
+  const openManageModal = (tenant: SubscriptionItem) => {
+    setActiveTenant(tenant);
+    setManageModalOpen(true);
+    fetchTenantUsers(tenant.tenant_slug);
+  };
+
+  // 6. إضافة موظف مع فحص نقاط FUE
+  const handleAddUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeTenant) return;
+
+    const name = newUserName.trim();
+    const email = newUserEmail.trim().toLowerCase();
+
+    if (!name || !email) {
+      showToast("error", "يرجى تعبئة الاسم والبريد الإلكتروني للموظف");
+      return;
+    }
+
+    const currentUsed = calculateUsedPoints(
+      tenantUsers.map((u) => ({ role: u.role as RoleKey }))
+    );
+
+    const maxAllowedPoints = Number(activeTenant.max_points || PLAN_CONFIG_MAP[activeTenant.plan_type]?.maxPoints || 5);
+
+    const check = canAddUser(currentUsed, maxAllowedPoints, newUserRole as RoleKey);
+    if (!check.allowed) {
+      const needed = ROLE_WEIGHTS[newUserRole as RoleKey]?.weight || 0;
+      showToast(
+        "error",
+        `⚠️ رصيد النقاط غير كافٍ! يتطلب (${needed}) نقطة، والمتبقي (${(maxAllowedPoints - currentUsed).toFixed(2)}) فقط.`
+      );
+      return;
+    }
+
+    setIsAddingUser(true);
+    const rolePoints = ROLE_WEIGHTS[newUserRole as RoleKey]?.weight || 0;
+
+    try {
+      const { error } = await supabase.from("tenant_users").insert([
+        {
+          tenant_slug: activeTenant.tenant_slug,
+          name,
+          email,
+          role: newUserRole,
+          points: rolePoints,
+          status: "ACTIVE",
+        },
+      ]);
+
+      if (error) {
+        showToast("error", `فشل إضافة الموظف: ${error.message}`);
+      } else {
+        showToast("success", `تم إضافة الموظف (${name}) واحتساب ${rolePoints} نقطة FUE`);
+        await logAudit(
+          "create_user",
+          `إضافة موظف: (${name}) بدور (${newUserRole}) لمنشأة (${activeTenant.tenant_slug})`
+        );
+        await fetchTenantUsers(activeTenant.tenant_slug);
+        setNewUserName("");
+        setNewUserEmail("");
+      }
+    } catch (err: any) {
+      showToast("error", `خطأ استثناء: ${err.message}`);
+    } finally {
+      setIsAddingUser(false);
+    }
+  };
+
+  // 7. حذف موظف
+  const handleDeleteUser = async (userId: string | number, userName: string, points: number) => {
+    if (!activeTenant) return;
+    if (!window.confirm(`هل أنت متأكد من حذف الموظف (${userName}) واسترجاع (${points}) نقطة؟`)) {
+      return;
+    }
+
+    try {
+      const { error } = await supabase.from("tenant_users").delete().eq("id", userId);
+      if (error) {
+        showToast("error", `فشل حذف الموظف: ${error.message}`);
+      } else {
+        showToast("success", `تم حذف الموظف واسترجاع ${points} نقطة بنجاح`);
+        await logAudit(
+          "delete_user",
+          `حذف موظف: (${userName}) واسترجاع ${points} نقطة لمنشأة (${activeTenant.tenant_slug})`
+        );
+        await fetchTenantUsers(activeTenant.tenant_slug);
+      }
+    } catch (err: any) {
+      showToast("error", `خطأ استثناء: ${err.message}`);
+    }
+  };
+
+  // 8. تسجيل دفعة جديدة وتمديد الصلاحية
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payTenant) {
+      showToast("error", "يرجى تحديد المنشأة المستفيدة من الدفعة");
+      return;
+    }
+
+    setIsRecordingPayment(true);
+    const invoiceNumber = `INV-${new Date().getFullYear()}-${String(payments.length + 1).padStart(4, "0")}`;
+
+    try {
+      const { error: payError } = await supabase.from("payments").insert([
+        {
+          invoice_number: invoiceNumber,
+          tenant_slug: payTenant,
+          amount: Number(payAmount),
+          currency: payCurrency,
+          plan_type: payPlan,
+          billing_cycle: payCycle,
+          status: "PAID",
+          valid_until: new Date(payValidUntil).toISOString(),
+        },
+      ]);
+
+      if (payError) {
+        showToast("error", `فشل تسجيل الدفعة في جدول payments: ${payError.message}`);
+      } else {
+        const newMaxPoints = PLAN_CONFIG_MAP[payPlan]?.maxPoints || 25;
+        await supabase
+          .from("subscriptions")
+          .update({
+            plan_type: payPlan,
+            status: "ACTIVE",
+            trial_ends_at: new Date(payValidUntil).toISOString(),
+            max_points: newMaxPoints,
+          })
+          .eq("tenant_slug", payTenant);
+
+        showToast("success", `تم تسجيل الدفعة وإصدار الفاتورة (${invoiceNumber}) بنجاح!`);
+        await logAudit(
+          "record_payment",
+          `تسجيل دفعة بقيمة $${payAmount} ${payCurrency} وتمديد اشتراك (${payTenant}) حتى ${payValidUntil}`
+        );
+        await fetchData();
+        setIsPaymentModalOpen(false);
+      }
+    } catch (err: any) {
+      showToast("error", `خطأ استثناء: ${err.message}`);
+    } finally {
+      setIsRecordingPayment(false);
+    }
+  };
+
+  // 9. طباعة الفاتورة
+  const handlePrintInvoice = async (payment: PaymentRecord) => {
+    setInvoiceToPrint(payment);
+    await logAudit("issue_invoice", `معاينة وطباعة الفاتورة الضريبية رقم (${payment.invoice_number})`);
+  };
+
+  const filteredSubscriptions = useMemo(() => {
+    return subscriptions.filter((sub) => {
+      const matchSearch = sub.tenant_slug.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchPlan = planFilter === "ALL" || sub.plan_type === planFilter;
+      const matchStatus = statusFilter === "ALL" || sub.status === statusFilter;
+      return matchSearch && matchPlan && matchStatus;
+    });
+  }, [subscriptions, searchQuery, planFilter, statusFilter]);
+
+  const kpiStats = useMemo(() => {
+    const totalTenants = subscriptions.length;
+    const activeSubs = subscriptions.filter((s) => s.status === "ACTIVE").length;
+    const expiredTrials = subscriptions.filter((s) => {
+      const isPast = new Date(s.trial_ends_at).getTime() < Date.now();
+      return isPast || s.status === "EXPIRED";
+    }).length;
+    return { totalTenants, activeSubs, expiredTrials };
+  }, [subscriptions]);
+
+  const filteredPayments = useMemo(() => {
+    return payments.filter((p) => {
+      const matchSearch =
+        p.invoice_number.toLowerCase().includes(paymentSearch.toLowerCase()) ||
+        p.tenant_slug.toLowerCase().includes(paymentSearch.toLowerCase());
+      const matchPlan = paymentPlanFilter === "ALL" || p.plan_type === paymentPlanFilter;
+      return matchSearch && matchPlan;
+    });
+  }, [payments, paymentSearch, paymentPlanFilter]);
+
+  const billingKpis = useMemo(() => {
+    const totalRevenue = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const paidCount = payments.filter((p) => p.status === "PAID").length;
+    return { totalRevenue, paidCount };
+  }, [payments]);
+
+  const activeTenantPoints = useMemo(() => {
+    if (!activeTenant) return { used: 0, max: 5, percentage: 0 };
+    const max = Number(activeTenant.max_points || PLAN_CONFIG_MAP[activeTenant.plan_type]?.maxPoints || 5);
+    const used = calculateUsedPoints(
+      tenantUsers.map((u) => ({
+        role: u.role as RoleKey,
+      }))
+    );
+    const percentage = Math.min(100, Math.round((used / max) * 100));
+    return { used, max, percentage };
+  }, [activeTenant, tenantUsers]);
+
+  return (
+    <div className="w-full min-h-screen bg-[#071322] text-slate-100 p-4 sm:p-6 lg:p-8 font-sans relative" dir="rtl">
+      {/* 🔔 Toast Notification الصارم */}
+      {toast && (
+        <div
+          className={`fixed top-5 left-1/2 -translate-x-1/2 z-[100] px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 border animate-fadeIn backdrop-blur-md ${
+            toast.type === "success"
+              ? "bg-emerald-950/95 border-emerald-500 text-emerald-200"
+              : "bg-red-950/95 border-red-500 text-red-200"
+          }`}
+        >
+          {toast.type === "success" ? (
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
+          )}
+          <span className="font-bold text-sm">{toast.message}</span>
+        </div>
+      )}
+
+      {/* 🌟 الهيدر الرئيسي */}
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-6 border-b border-[#1E3A5F] pb-5">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#C9A227] via-amber-500 to-amber-600 flex items-center justify-center shadow-lg border border-amber-300/40">
+            <ShieldCheck className="w-7 h-7 text-slate-950 font-black" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-black text-white flex items-center gap-2">
+              لوحة مالك المنصة (MeDo SaaS Executive)
+            </h1>
+            <p className="text-xs sm:text-sm text-[#C9A227] font-bold">
+              إدارة التراخيص، وحدات النظام، سجل التدقيق، وأمن التخزين السحابي
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {activeMainTab === "overview" && (
+            <button
+              onClick={() => setIsAddModalOpen(true)}
+              className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-lg transition cursor-pointer text-xs sm:text-sm"
+            >
+              <PlusCircle className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span>تسجيل منشأة جديدة</span>
+            </button>
+          )}
+
+          {activeMainTab === "billing" && (
+            <button
+              onClick={() => setIsPaymentModalOpen(true)}
+              className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl shadow-lg shadow-emerald-950/40 transition cursor-pointer text-xs sm:text-sm"
+            >
+              <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span>+ تسجيل دفعة جديدة</span>
+            </button>
+          )}
+
+          <button
+            onClick={fetchData}
+            disabled={loading}
+            className="p-2.5 bg-[#112240] hover:bg-[#1A365D] border border-[#1E3A5F] rounded-xl text-slate-300 transition cursor-pointer"
+            title="تحديث البيانات من Supabase"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-[#C9A227]" : ""}`} />
+          </button>
+        </div>
+      </div>

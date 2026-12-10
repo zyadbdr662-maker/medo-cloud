@@ -1,0 +1,651 @@
+/* =========================================
+   1. استدعاء خط Cairo
+   ========================================= */
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =========================================
+   2. الإعدادات الأساسية
+   ========================================= */
+@layer base {
+  html {
+    font-family: "Cairo", "Tajawal", "Noto Naskh Arabic", system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
+    background-color: #0A192F;
+    -webkit-text-size-adjust: 100% !important;
+    text-size-adjust: 100% !important;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #0A192F;
+    color: #F1F5F9;
+    overflow-x: hidden;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input, button, select, textarea {
+    font-family: inherit;
+  }
+
+  *, ::before, ::after {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  ::selection {
+    background-color: #2563EB;
+    color: #ffffff;
+  }
+}
+/* 🟢 إصلاح مشكلة التمرير بإصبعين على الهواتف */
+html, body {
+  overflow-y: auto !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+
+/* التأكد من أن الحاويات الرئيسية تسمح بالتمرير */
+#root {
+  overflow-y: auto !important;
+  height: 100%;
+}
+/* =========================================
+   3. شريط التمرير
+   ========================================= */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0B132B;
+}
+::-webkit-scrollbar-thumb {
+  background: #1E3A8A;
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2563EB;
+}
+
+/* =========================================
+   4. كلاسات مساعدة
+   ========================================= */
+@layer components {
+  .erp-card {
+    @apply bg-[#112240] border border-[#1E3A8A]/40 rounded-xl shadow-lg p-4 md:p-6;
+  }
+  .btn-primary {
+    @apply flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-semibold transition-all duration-200 shadow-md shadow-blue-900/50;
+  }
+  .btn-secondary {
+    @apply flex items-center justify-center gap-2 bg-[#1E3A8A]/40 hover:bg-[#1E3A8A]/60 text-slate-200 px-4 py-2 rounded-lg font-semibold transition-all duration-200;
+  }
+}
+
+/* =========================================
+   5. الوضع الداكن الشامل (الحقول، الجداول، النوافذ)
+   ========================================= */
+html body input, 
+html body select, 
+html body textarea,
+html body optgroup,
+html body option {
+  background-color: #0A192F !important;
+  color: #ffffff !important;
+  border-color: #1E3A8A !important;
+  color-scheme: dark !important;
+  font-size: 16px !important;
+}
+
+html body input::placeholder,
+html body textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* إجبار الجداول على الشفافية (لتأخذ لون الحاوية) */
+html body table {
+  background-color: transparent !important;
+}
+html body table thead,
+html body table tfoot {
+  background-color: #0F1D35 !important;
+  color: #ffffff !important;
+}
+html body table thead th,
+html body table tfoot td {
+  background-color: #0F1D35 !important;
+  color: #ffffff !important;
+  border-color: #1E3A8A !important;
+  font-weight: bold !important;
+  white-space: nowrap !important;
+}
+html body table tbody,
+html body table td {
+  background-color: transparent !important;
+  border-color: #1E3A8A !important;
+  white-space: normal !important;
+}
+html body table tbody tr:hover {
+  background-color: #112240 !important;
+}
+
+/* إجبار أي كلاس فاتح على أن يكون داكن */
+html body .bg-white,
+html body .bg-gray-50,
+html body .bg-gray-100,
+html body .bg-slate-50,
+html body .bg-slate-100,
+html body [style*="background-color: white"],
+html body [style*="background-color: #ffffff"] {
+  background-color: #112240 !important;
+  color: #ffffff !important;
+}
+html body .text-gray-900,
+html body .text-slate-900,
+html body .text-black {
+  color: #ffffff !important;
+}
+
+html body input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(1) brightness(200%) !important;
+  cursor: pointer;
+}
+
+/* =========================================
+   6. تكبير الخطوط المتناسق
+   ========================================= */
+html body h1, 
+html body h2,
+html body h3,
+html body .page-title {
+  font-size: 22px !important;
+  font-weight: 800 !important;
+  line-height: 1.4 !important;
+}
+
+html body p, 
+html body label,
+html body span {
+  font-size: 16px !important;
+  line-height: 1.6 !important;
+}
+
+html body .text-xs,
+html body .text-sm,
+html body .text-\[10px\],
+html body .text-\[11px\] {
+  font-size: 13px !important;
+}
+
+@media (min-width: 1024px) {
+  html body p, 
+  html body label,
+  html body span {
+    font-size: 18px !important;
+  }
+  html body table td, 
+  html body table th {
+    font-size: 14px !important;
+  }
+}
+
+/* إصلاح الأزرار */
+button, .btn, [role="button"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 0.5rem !important;
+  white-space: normal !important;
+  word-break: keep-all !important;
+}
+button svg, .btn svg {
+  flex-shrink: 0 !important;
+  width: 1.25rem !important;
+  height: 1.25rem !important;
+}
+
+/* =========================================
+   7. سلوك التمرير
+   ========================================= */
+html, body {
+  overscroll-behavior-y: contain !important;
+  -webkit-overflow-scrolling: touch;
+  height: auto !important;
+  overflow-y: auto !important;
+}
+
+#root {
+  overscroll-behavior-y: contain !important;
+  min-height: 100vh;
+}
+
+@media (max-width: 768px) {
+  main {
+    padding-bottom: 90px !important;
+  }
+}
+
+/* =========================================
+   8. قسم الطباعة (Print System)
+   ========================================= */
+@media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #root > div > aside,
+  #root > div > header,
+  #root > div > nav,
+  #root > div > footer,
+  aside,
+  nav,
+  header,
+  footer,
+  main,
+  button,
+  .no-print,
+  .print\:hidden,
+  [data-mobile-top-bar="true"],
+  .mobile-top-bar,
+  .mobile-bottom-nav,
+  #btn-modal-back-main {
+    display: none !important;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .fixed,
+  .absolute,
+  .inset-0,
+  .backdrop-blur-sm,
+  .backdrop-blur-md,
+  [data-print-backdrop="true"],
+  [data-print-modal="true"],
+  div[class*="bg-slate-900"],
+  div[class*="bg-slate-950"] {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    position: static !important;
+  }
+
+  #printable-invoice,
+  #printable-invoice *,
+  #printable-report,
+  #printable-report *,
+  #printable-document-canvas,
+  #printable-document-canvas *,
+  .sap-document,
+  .sap-document * {
+    visibility: visible !important;
+  }
+
+  #printable-invoice,
+  #printable-report,
+  #printable-document-canvas,
+  .sap-document {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    z-index: 9999999 !important;
+    overflow: visible !important;
+    transform: none !important;
+    page-break-inside: avoid !important;
+    height: auto !important;
+  }
+
+  #printable-invoice *,
+  #printable-report *,
+  #printable-document-canvas *,
+  .sap-document * {
+    color: #000000 !important;
+    text-shadow: none !important;
+  }
+
+  main,
+  #root,
+  #root > div,
+  .h-screen {
+    height: auto !important;
+    min-height: auto !important;
+    max-height: 0px !important;
+    overflow: visible !important;
+  }
+
+  .doc-print-watermark {
+    display: block !important;
+    position: absolute !important;
+    top: 45% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) rotate(-25deg) !important;
+    font-size: 3rem !important;
+    font-weight: 900 !important;
+    color: rgba(0, 0, 0, 0.12) !important;
+    border: 3px solid rgba(0, 0, 0, 0.15) !important;
+    padding: 8px 20px !important;
+    border-radius: 12px !important;
+    pointer-events: none !important;
+    white-space: nowrap !important;
+    z-index: 10 !important;
+  }
+
+  #printable-invoice table,
+  #printable-report table,
+  #printable-document-canvas table,
+  .sap-document table {
+    width: 100% !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+    word-break: break-word !important;
+    overflow-wrap: break-word !important;
+  }
+
+  #printable-invoice th,
+  #printable-invoice td,
+  #printable-report th,
+  #printable-report td,
+  #printable-document-canvas th,
+  #printable-document-canvas td,
+  .sap-document th,
+  .sap-document td {
+    border: 1px solid #CBD5E1 !important;
+    padding: 6px 8px !important;
+    color: #000000 !important;
+    word-break: break-word !important;
+  }
+
+  #printable-invoice th,
+  #printable-report th,
+  #printable-document-canvas th,
+  .sap-document th {
+    background-color: #F1F5F9 !important;
+    color: #0F172A !important;
+    font-weight: bold !important;
+  }
+
+  #printable-invoice img,
+  #printable-report img,
+  #printable-document-canvas img,
+  .sap-document img {
+    max-height: 60px !important;
+    max-width: 150px !important;
+    object-fit: contain !important;
+  }
+
+  .thermal-80mm #printable-invoice,
+  .thermal-80mm .sap-document {
+    width: 78mm !important;
+    max-width: 78mm !important;
+    font-size: 11px !important;
+    padding: 2mm !important;
+  }
+
+  main,
+  main * {
+    visibility: visible !important;
+  }
+
+  main {
+    background: #ffffff !important;
+    color: #000000 !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 10mm !important;
+    margin: 0 !important;
+  }
+
+  button,
+  .no-print,
+  .print\:hidden,
+  nav,
+  aside,
+  footer,
+  header,
+  [data-mobile-top-bar="true"] {
+    display: none !important;
+  }
+
+  main table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+  main th {
+    background-color: #F1F5F9 !important;
+    color: #000000 !important;
+    border: 1px solid #CBD5E1 !important;
+    padding: 6px !important;
+  }
+  main td {
+    color: #000000 !important;
+    border: 1px solid #CBD5E1 !important;
+    padding: 6px !important;
+  }
+}
+
+/* =========================================
+   9. إصلاح القوائم المنسدلة وحقول الإدخال (الأندرويد)
+   ========================================= */
+html body select,
+html body input[type="text"],
+html body input[type="number"],
+html body input[type="date"],
+html body .form-control {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+html body select {
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  padding-right: 2.5rem !important; 
+  padding-left: 2.5rem !important;
+}
+
+html body select option {
+  white-space: normal !important;
+  word-wrap: break-word !important;
+}
+
+html body .relative > input,
+html body .relative > select {
+  padding-left: 2.5rem !important;
+}
+
+@media (max-width: 768px) {
+  html body select,
+  html body input {
+    font-size: 14px !important;
+    height: 48px !important;
+  }
+}
+
+/* =========================================
+   10. تلميع إضافي للشركاء (إجبار الوضع الداكن)
+   ========================================= */
+table, table tbody, table tr, table td {
+  background-color: transparent !important;
+  color: #e2e8f0 !important;
+  border-color: #1E3A8A !important;
+}
+
+.bg-blue-100, .bg-blue-50, .bg-emerald-100, .bg-amber-100, .bg-slate-100, .bg-gray-100 {
+  background-color: #112240 !important;
+  color: #ffffff !important;
+  border: 1px solid #1E3A8A !important;
+}
+
+table td {
+  white-space: nowrap !important;
+  word-break: keep-all !important;
+  padding: 12px 8px !important;
+  min-width: 120px;
+}
+
+/* =========================================
+   11. ضبط حجم خط القائمة الجانبية
+   ========================================= */
+aside, 
+aside *, 
+nav, 
+nav *, 
+.sidebar, 
+.sidebar * {
+  font-size: 14px !important; 
+  color: #e2e8f0 !important;
+}
+
+aside svg, nav svg {
+  width: 18px !important; 
+  height: 18px !important;
+  color: #e2e8f0 !important;
+  fill: currentColor !important;
+}
+
+aside a:hover, 
+aside button:hover,
+nav a:hover {
+  color: #ffffff !important;
+  background-color: #1E3A8A !important; 
+}
+
+/* =========================================
+   12. التجاوب الشامل والخطوط
+   ========================================= */
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+@media (max-width: 768px) {
+  html { font-size: 14px; }
+}
+
+html body input[type="date"],
+html body input[type="text"],
+html body input[type="number"],
+html body select,
+html body button.bg-white,
+html body .bg-gray-50,
+html body .bg-slate-50 {
+  background-color: #112240 !important;
+  color: #ffffff !important;
+  border: 1px solid #1E3A8A !important;
+}
+
+@media print {
+  #printable-partnership-docs, #printable-partnership-docs *,
+  #printable-report, #printable-report * {
+    visibility: visible !important;
+  }
+  #printable-partnership-docs, #printable-report {
+    position: absolute !important;
+    top: 0 !important; left: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    z-index: 9999999 !important;
+  }
+  #printable-partnership-docs *, #printable-report * {
+    color: #000000 !important;
+  }
+  aside, .no-print, button.fixed { display: none !important; }
+}
+
+/* =========================================
+   13. ضبط أحجام الخطوط النهائية
+   ========================================= */
+aside, aside *, .sidebar, .sidebar * {
+  font-size: 10px !important;
+}
+aside svg, .sidebar svg {
+  width: 14px !important;
+  height: 14px !important;
+}
+
+html body p, 
+html body span, 
+html body input, 
+html body select, 
+html body textarea {
+  font-size: 14px !important;
+}
+
+html body .text-xs, 
+html body .text-sm, 
+html body .text-\[10px\], 
+html body .text-\[11px\] {
+  font-size: 12px !important;
+}
+
+html body h1, html body h2, html body h3 {
+  font-size: 16px !important;
+}
+
+/* =========================================
+   14. الحل النهائي (إجبار كامل الشاشة على الوضع الداكن)
+   ========================================= */
+html body #root,
+html body #root > div,
+html body main {
+  background-color: #0A192F !important;
+  color: #ffffff !important;
+}
+
+/* إجبار أي عنصر يحتوي على bg-white أو bg-slate-50 على أن يكون داكن */
+html body [class*="bg-white"],
+html body [class*="bg-slate-50"],
+html body [class*="bg-gray-50"],
+html body [class*="bg-gray-100"] {
+  background-color: #112240 !important;
+  color: #ffffff !important;
+  border-color: #1E3A8A !important;
+}
+
+/* إجبار النصوص الداكنة على أن تكون بيضاء */
+html body [class*="text-slate-900"],
+html body [class*="text-gray-900"],
+html body [class*="text-black"] {
+  color: #ffffff !important;
+}

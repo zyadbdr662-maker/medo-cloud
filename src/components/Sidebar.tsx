@@ -1,0 +1,845 @@
+import React from "react";
+import {
+  LayoutDashboard,
+  FolderTree,
+  BookOpenCheck,
+  ReceiptText,
+  Landmark,
+  Users,
+  Building2,
+  Package,
+  PieChart,
+  FileSpreadsheet,
+  Coins,
+  Sparkles,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  BookOpen,
+  Settings,
+  Settings2,
+  DatabaseBackup,
+  ShoppingBag,
+  Truck,
+  Palette,
+  GitBranch,
+  Briefcase,
+  X,
+  Boxes,
+  ArrowLeftRight,
+  LogOut,
+  RotateCcw,
+  BookMarked,
+  Scale,
+  Handshake,
+  Calculator,
+  Database,
+  Lock,
+  Crown,
+  Activity,
+  CloudOff,
+  ShieldCheck,
+  KeyRound,
+} from "lucide-react";
+import { PWAInstallButton } from "./PWAInstallButton";
+import { BzmtLogo } from "./BzmtLogo";
+import { TenantIsolationService } from "../services/tenantIsolationService";
+import { usePlan } from "../context/PlanContext";
+import { supabase } from "../lib/supabaseClient";
+import {
+  PLANS_CONFIG,
+  PlanType,
+  normalizePlanKey,
+  getEffectivePlanConfig,
+} from "../config/plans";
+
+const PLAN_MODULES: Record<string, string[]> = {
+  SHOP: PLANS_CONFIG.SHOP.allowedTabs,
+  TRIAL: PLANS_CONFIG.TRIAL.allowedTabs,
+  BASIC: PLANS_CONFIG.BASIC.allowedTabs,
+  PRO: PLANS_CONFIG.PRO.allowedTabs,
+  ENTERPRISE: PLANS_CONFIG.ENTERPRISE.allowedTabs,
+};
+
+export type NavTab =
+  | "DASHBOARD" | "USER_MANUAL" | "INTEGRATED_ERP" | "MEDO_BROCHURE"
+  | "COLLABORATION" | "CHART_OF_ACCOUNTS" | "JOURNAL_ENTRIES" | "GENERAL_LEDGER"
+  | "VOUCHERS" | "CASH_FLOW" | "SALES_RETURNS" | "PURCHASES_RETURNS"
+  | "CUSTOMERS_AR" | "CLIENT_EXCHANGE" | "VENDORS_AP" | "CASH_AND_BANK"
+  | "INVENTORY" | "BRANCH_MANAGEMENT" | "FIXED_ASSETS" | "COST_CENTERS"
+  | "COST_ACCOUNTING" | "PARTNERS" | "EXPENSES_AND_REVENUES" | "HUMAN_RESOURCES"
+  | "FINANCIAL_REPORTS" | "THEME_STUDIO" | "CURRENCY_SETTINGS" | "SETTINGS"
+  | "SECURITY_AND_ROLES" | "SCHEDULED_BACKUP" | "CLOUD_SYNC" | "TRUST_CENTER"
+  | "LEGAL_DOCUMENTS" | "AI_ASSISTANT" | "DATA_MIGRATION"
+  | "EXECUTIVE_MASTER_SUITE" | "SUPER_ADMIN_SUBSCRIPTIONS" | "SUBSCRIPTION_PLANS"
+  | "SAAS_PLATFORM" | "TEAM_MANAGEMENT" | "SUBSCRIPTION_BILLING"
+  | "HUAWEI_CLOUD" | "ALIBABA_CLOUD" | "QQ_CLOUD";
+
+interface SidebarItemConfig {
+  id: NavTab;
+  label: string;
+  labelEn: string;
+  icon: React.ElementType;
+}
+
+interface SidebarGroupConfig {
+  id: string;
+  title: string;
+  titleEn: string;
+  icon: React.ElementType;
+  items: SidebarItemConfig[];
+}
+
+const SIDEBAR_GROUPS: SidebarGroupConfig[] = [
+  {
+    id: "overview",
+    title: "الرئيسية ونظرة عامة",
+    titleEn: "Overview",
+    icon: LayoutDashboard,
+    items: [
+      { id: "DASHBOARD", label: "لوحة التحكم التنفيذية", labelEn: "Executive Dashboard", icon: LayoutDashboard },
+      { id: "USER_MANUAL", label: "دليل الاستخدام المحاسبي", labelEn: "Accounting User Manual", icon: BookMarked },
+      { id: "MEDO_BROCHURE", label: "كتيب ودليل النظام", labelEn: "System Product Guide", icon: BookOpen },
+      { id: "INTEGRATED_ERP", label: "المنظومة المتكاملة", labelEn: "Integrated ERP Suite", icon: Boxes },
+      { id: "COLLABORATION", label: "التعاون المؤسسي (ECP)", labelEn: "Enterprise Collaboration", icon: Briefcase },
+    ],
+  },
+  {
+    id: "financial",
+    title: "المالية والمحاسبة",
+    titleEn: "Finance & Accounting",
+    icon: Calculator,
+    items: [
+      { id: "CHART_OF_ACCOUNTS", label: "شجرة الحسابات (FI)", labelEn: "Chart of Accounts", icon: FolderTree },
+      { id: "JOURNAL_ENTRIES", label: "قيود اليومية العامة", labelEn: "Journal Entries", icon: BookOpenCheck },
+      { id: "GENERAL_LEDGER", label: "دفتر الأستاذ العام (G/L)", labelEn: "General Ledger", icon: BookOpen },
+      { id: "VOUCHERS", label: "سندات القبض والصرف", labelEn: "Receipt & Payment Vouchers", icon: ReceiptText },
+      { id: "EXPENSES_AND_REVENUES", label: "المصروفات والإيرادات", labelEn: "Expenses & Revenues", icon: Coins },
+      { id: "CASH_AND_BANK", label: "الخزائن والبنوك", labelEn: "Cash & Bank", icon: Landmark },
+      { id: "CASH_FLOW", label: "التدفقات النقدية (IAS 7)", labelEn: "Cash Flow Statement", icon: Activity },
+      { id: "FINANCIAL_REPORTS", label: "القوائم المالية والتقارير", labelEn: "Financial Reports", icon: FileSpreadsheet },
+    ],
+  },
+  {
+    id: "sales",
+    title: "المبيعات والذمم المدينة",
+    titleEn: "Sales & Receivables",
+    icon: ShoppingBag,
+    items: [
+      { id: "SALES_RETURNS", label: "المبيعات والمرتجعات", labelEn: "Sales & Returns", icon: ShoppingBag },
+      { id: "CUSTOMERS_AR", label: "العملاء والمدينون (AR)", labelEn: "Customers & AR", icon: Users },
+      { id: "CLIENT_EXCHANGE", label: "الصرافة والتحويلات", labelEn: "Exchange & Remittances", icon: ArrowLeftRight },
+    ],
+  },
+  {
+    id: "purchases",
+    title: "المشتريات والذمم الدائنة",
+    titleEn: "Purchases & Payables",
+    icon: Truck,
+    items: [
+      { id: "PURCHASES_RETURNS", label: "المشتريات والمرتجعات", labelEn: "Purchases & Returns", icon: Truck },
+      { id: "VENDORS_AP", label: "الموردون والدائنون (AP)", labelEn: "Vendors & AP", icon: Building2 },
+    ],
+  },
+  {
+    id: "inventory",
+    title: "المخزون والأصول والتكاليف",
+    titleEn: "Inventory, Assets & CO",
+    icon: Package,
+    items: [
+      { id: "INVENTORY", label: "المخزون والمستودعات", labelEn: "Inventory & Stock", icon: Package },
+      { id: "BRANCH_MANAGEMENT", label: "إدارة الفروع", labelEn: "Branch Management", icon: GitBranch },
+      { id: "FIXED_ASSETS", label: "الأصول الثابتة (AA)", labelEn: "Fixed Assets", icon: Building2 },
+      { id: "COST_CENTERS", label: "مراكز التكلفة (CO)", labelEn: "Cost Centers", icon: PieChart },
+      { id: "COST_ACCOUNTING", label: "محاسبة التكاليف", labelEn: "Cost Accounting", icon: Calculator },
+    ],
+  },
+  {
+    id: "operations",
+    title: "الموارد البشرية والشراكات",
+    titleEn: "HR & Partnerships",
+    icon: Settings2,
+    items: [
+      { id: "PARTNERS", label: "الشراكات ورؤوس الأموال", labelEn: "Partners & Equity", icon: Handshake },
+      { id: "HUMAN_RESOURCES", label: "الموارد البشرية (HR)", labelEn: "Human Resources", icon: Users },
+      { id: "TEAM_MANAGEMENT", label: "إدارة الفريق والموظفين", labelEn: "Team Management", icon: Users },
+    ],
+  },
+  {
+    id: "system",
+    title: "النظام والإدارة والذكاء",
+    titleEn: "System & Admin",
+    icon: Settings,
+    items: [
+      { id: "AI_ASSISTANT", label: "المساعد المالي MeDo AI", labelEn: "AI Financial Copilot", icon: Sparkles },
+      { id: "CURRENCY_SETTINGS", label: "إدارة العملات والصرف", labelEn: "Currency Settings", icon: Coins },
+      { id: "SCHEDULED_BACKUP", label: "النسخ الاحتياطي السحابي", labelEn: "Cloud Backup", icon: DatabaseBackup },
+      { id: "CLOUD_SYNC", label: "العمل دون اتصال والمزامنة", labelEn: "Offline & Cloud Sync", icon: CloudOff },
+      { id: "DATA_MIGRATION", label: "ترحيل بيانات المحاسب", labelEn: "Data Migration", icon: Database },
+      { id: "THEME_STUDIO", label: "محرر الثيمات والسمات", labelEn: "Theme Studio", icon: Palette },
+      { id: "SECURITY_AND_ROLES", label: "الأمان والصلاحيات", labelEn: "Security & Roles", icon: KeyRound },
+      { id: "TRUST_CENTER", label: "مركز الثقة", labelEn: "Trust Center", icon: ShieldCheck },
+      { id: "SETTINGS", label: "إعدادات المنشأة والنظام", labelEn: "System Settings", icon: Settings },
+      { id: "LEGAL_DOCUMENTS", label: "الوثائق القانونية", labelEn: "Legal Documents", icon: Scale },
+    ],
+  },
+];
+
+interface SidebarProps {
+  activeTab: NavTab | "HOME_HUB";
+  setActiveTab: (tab: NavTab | "HOME_HUB") => void;
+  collapsed?: boolean;
+  setCollapsed?: (c: boolean) => void;
+  onToggleCollapse?: () => void;
+  pendingApprovalsCount?: number;
+  currentUser?: any;
+  companyName?: string;
+  onOpenAi?: () => void;
+  onOpenOnboarding?: () => void;
+  onLogout?: () => void;
+  onRefreshSystem?: () => void;
+  onQuickBackup?: () => void;
+  isMobileOpen?: boolean;
+  onCloseMobile?: () => void;
+  isAdminUnlocked?: boolean;
+  onOpenAdminGateway?: () => void;
+  onLockAdmin?: () => void;
+  appVersion?: string;
+  onVersionClick?: () => void;
+  enabledModules?: Record<string, boolean>;
+  onOpenInstantDeploy?: () => void;
+  onOpenPatent?: () => void;
+  onOpenSystemUpdate?: () => void;
+  onOpenSapOnboarding?: () => void;
+  onOpenUniversalSearch?: () => void;
+  onNavigateTab?: (tab: string) => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  activeTab,
+  setActiveTab,
+  collapsed: externalCollapsed,
+  setCollapsed: externalSetCollapsed,
+  onToggleCollapse,
+  pendingApprovalsCount = 0,
+  currentUser,
+  companyName,
+  onOpenAi,
+  onLogout,
+  onRefreshSystem,
+  onQuickBackup,
+  isMobileOpen = false,
+  onCloseMobile,
+  appVersion = "V1.2.4",
+  onVersionClick,
+  enabledModules = {},
+  onNavigateTab,
+}) => {
+  const [internalCollapsed, setInternalCollapsed] = React.useState(false);
+  const isCollapsed =
+    externalSetCollapsed !== undefined ? Boolean(externalCollapsed) : internalCollapsed;
+
+  const [expandedGroups, setExpandedGroups] = React.useState<string[]>([
+    "overview",
+    "financial",
+  ]);
+
+  const toggleGroup = (groupId: string) => {
+    setExpandedGroups((prev) =>
+      prev.includes(groupId)
+        ? prev.filter((id) => id !== groupId)
+        : [...prev, groupId]
+    );
+  };
+
+  const {
+    plan,
+    currentPlanConfig,
+    planOverrides,
+    tenantModuleOverrides,
+    isTabUnlocked,
+    openUpgradeModal,
+    getMinimumPlanForTab,
+    trialDaysRemaining,
+  } = usePlan();
+
+  const [realPlan, setRealPlan] = React.useState<string | null>(null);
+
+  const handleToggleCollapse = () => {
+    if (typeof externalSetCollapsed === "function") {
+      externalSetCollapsed(!isCollapsed);
+    } else if (typeof onToggleCollapse === "function") {
+      onToggleCollapse();
+    } else {
+      setInternalCollapsed((prev) => !prev);
+    }
+  };
+
+  const userRole = currentUser?.role;
+
+  const getSlugFromUrl = (): string => {
+    if (typeof window === "undefined") return "";
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlTenant =
+        params.get("tenant") || params.get("client") || params.get("company");
+      return urlTenant ? urlTenant.toLowerCase().trim() : "";
+    } catch {
+      return "";
+    }
+  };
+
+  const urlSlug = getSlugFromUrl();
+  const storedSlug =
+    typeof window !== "undefined"
+      ? localStorage.getItem("medo_active_tenant_slug")
+      : null;
+  const activeTenantSlug = urlSlug || storedSlug || "";
+
+  const activeTenantDetails =
+    TenantIsolationService.getActiveTenantDetails(activeTenantSlug);
+
+  const [kvTenantName, setKvTenantName] = React.useState<string>("");
+
+  React.useEffect(() => {
+    const fetchRealPlan = async () => {
+      if (!activeTenantSlug) {
+        setRealPlan(null);
+        return;
+      }
+      try {
+        const { data } = await supabase
+          .from("subscriptions")
+          .select("plan_type")
+          .eq("tenant_slug", activeTenantSlug)
+          .maybeSingle();
+        if (data?.plan_type) {
+          setRealPlan(data.plan_type.toUpperCase());
+        }
+      } catch (err) {
+        console.warn("Real plan fetch failed:", err);
+      }
+    };
+    fetchRealPlan();
+    const handlePlanRefresh = () => fetchRealPlan();
+    window.addEventListener("medo:plan_updated", handlePlanRefresh);
+    window.addEventListener("tenant_switched", handlePlanRefresh);
+    return () => {
+      window.removeEventListener("medo:plan_updated", handlePlanRefresh);
+      window.removeEventListener("tenant_switched", handlePlanRefresh);
+    };
+  }, [activeTenantSlug]);
+
+  const isRealArabicTenantName = React.useCallback(
+    (name: string | null | undefined, slug: string): boolean => {
+      const clean = (name || "").trim();
+      if (!clean) return false;
+      const low = clean.toLowerCase();
+      const s = (slug || "").trim().toLowerCase();
+      if (s && (low === s || clean === `منشأة ${slug}` || clean === `شركة ${slug}`))
+        return false;
+      if (low.startsWith("tenant-") || low.startsWith("demo-")) return false;
+      return true;
+    },
+    []
+  );
+
+  const fetchTenantName = React.useCallback(
+    async (explicitSlug?: string) => {
+      const slug = (
+        explicitSlug ||
+        getSlugFromUrl() ||
+        (typeof window !== "undefined"
+          ? localStorage.getItem("medo_active_tenant_slug")
+          : null) ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
+      if (!slug) {
+        setKvTenantName("");
+        return;
+      }
+
+      try {
+        const storedArabicName = localStorage.getItem("medo_active_tenant_name");
+        if (isRealArabicTenantName(storedArabicName, slug)) {
+          setKvTenantName(storedArabicName!.trim());
+        } else {
+          const cachedTenant = JSON.parse(
+            localStorage.getItem("currentTenant") || "{}"
+          );
+          const cachedName =
+            cachedTenant?.nameAr || cachedTenant?.companyNameAr || cachedTenant?.name;
+          if (isRealArabicTenantName(cachedName, slug)) {
+            setKvTenantName(String(cachedName).trim());
+          }
+        }
+      } catch {}
+
+      try {
+        const { data: tenantRow, error: tenantErr } = await supabase
+          .from("tenants")
+          .select("name_ar")
+          .eq("tenant_slug", slug)
+          .maybeSingle();
+
+        let cloudName =
+          !tenantErr && tenantRow?.name_ar ? String(tenantRow.name_ar).trim() : "";
+
+        if (!isRealArabicTenantName(cloudName, slug)) {
+          const { data: phRow } = await supabase
+            .from("pharmacy_settings")
+            .select("pharmacy_name")
+            .eq("tenant_slug", slug)
+            .maybeSingle();
+          if (phRow?.pharmacy_name) {
+            cloudName = String(phRow.pharmacy_name).trim();
+          }
+        }
+
+        if (isRealArabicTenantName(cloudName, slug)) {
+          localStorage.setItem("medo_active_tenant_name", cloudName);
+          setKvTenantName(cloudName);
+          return;
+        }
+      } catch {}
+
+      try {
+        const res = await fetch(`/api/tenants?slug=${encodeURIComponent(slug)}`);
+        if (res.ok) {
+          const contentType = res.headers.get("content-type");
+          if (contentType && contentType.includes("application/json")) {
+            const data = await res.json();
+            const realName =
+              data?.nameAr || data?.companyNameAr || data?.name_ar || data?.name;
+            if (isRealArabicTenantName(realName, slug)) {
+              const cleanReal = String(realName).trim();
+              localStorage.setItem("medo_active_tenant_name", cleanReal);
+              setKvTenantName(cleanReal);
+            }
+          }
+        }
+      } catch {}
+    },
+    [isRealArabicTenantName]
+  );
+
+  React.useEffect(() => {
+    fetchTenantName();
+    const handleRefresh = (e?: any) => {
+      const customSlug = e?.detail?.slug || e?.detail?.tenantId;
+      fetchTenantName(customSlug);
+    };
+    window.addEventListener("medo:refresh-sidebar", handleRefresh);
+    window.addEventListener("tenant_switched", handleRefresh);
+    window.addEventListener("tenants_updated", handleRefresh);
+    window.addEventListener("storage", handleRefresh);
+    return () => {
+      window.removeEventListener("medo:refresh-sidebar", handleRefresh);
+      window.removeEventListener("tenant_switched", handleRefresh);
+      window.removeEventListener("tenants_updated", handleRefresh);
+      window.removeEventListener("storage", handleRefresh);
+    };
+  }, [fetchTenantName]);
+
+  const validPropName = isRealArabicTenantName(companyName, activeTenantSlug)
+    ? companyName!.trim()
+    : "";
+  const storedTenantArabicName =
+    typeof window !== "undefined"
+      ? localStorage.getItem("medo_active_tenant_name")
+      : "";
+  const validStoredName = isRealArabicTenantName(
+    storedTenantArabicName,
+    activeTenantSlug
+  )
+    ? storedTenantArabicName!.trim()
+    : "";
+  const validCacheName = isRealArabicTenantName(
+    activeTenantDetails?.nameAr,
+    activeTenantSlug
+  )
+    ? activeTenantDetails.nameAr!.trim()
+    : "";
+  const isAlnahj = activeTenantSlug === "alnahj-alakhir";
+
+  const displayCompanyName =
+    validPropName ||
+    validStoredName ||
+    kvTenantName ||
+    validCacheName ||
+    (isAlnahj ? "شركة النهج الأخير" : "") ||
+    (activeTenantSlug && activeTenantSlug !== "medo-tech"
+      ? activeTenantSlug
+      : "SAP/MeDO ERP");
+
+  // Auto-expand the group containing the currently active tab
+  React.useEffect(() => {
+    const matchingGroup = SIDEBAR_GROUPS.find((g) =>
+      g.items.some((item) => item.id === activeTab)
+    );
+    if (matchingGroup) {
+      setExpandedGroups((prev) =>
+        prev.includes(matchingGroup.id) ? prev : [...prev, matchingGroup.id]
+      );
+    }
+  }, [activeTab]);
+
+  const activeEffectivePlanKey: PlanType = normalizePlanKey(realPlan || plan);
+  const effectivePlanConfig =
+    getEffectivePlanConfig(
+      activeEffectivePlanKey,
+      planOverrides,
+      tenantModuleOverrides
+    ) || currentPlanConfig;
+  const resolvedAllowedModules: string[] =
+    Array.isArray(effectivePlanConfig?.allowedModules) &&
+    effectivePlanConfig.allowedModules.length > 0
+      ? effectivePlanConfig.allowedModules
+      : PLAN_MODULES[activeEffectivePlanKey] || PLANS_CONFIG.TRIAL.allowedTabs;
+
+  const filteredGroups = SIDEBAR_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      if (enabledModules && enabledModules[item.id] === false) return false;
+      if (item.id === "DASHBOARD") return true;
+      return resolvedAllowedModules.includes(item.id);
+    }),
+  })).filter((group) => group.items.length > 0);
+
+  const handleTabChange = (id: NavTab, label: string) => {
+    const isUnlocked =
+      id === "DASHBOARD" ||
+      resolvedAllowedModules.includes(id) ||
+      isTabUnlocked(id);
+
+    if (!isUnlocked) {
+      const minPlan = getMinimumPlanForTab(id);
+      openUpgradeModal(minPlan, label || id);
+      if (onCloseMobile) onCloseMobile();
+      return;
+    }
+
+    if (id === "AI_ASSISTANT" && onOpenAi) {
+      onOpenAi();
+    } else if (onNavigateTab) {
+      onNavigateTab(id);
+    } else {
+      setActiveTab(id);
+    }
+
+    if (onCloseMobile) onCloseMobile();
+  };
+
+  const effectivePlanName = effectivePlanConfig.nameAr;
+  const effectivePlanBadge =
+    activeEffectivePlanKey === "TRIAL"
+      ? `متبقي ${trialDaysRemaining} يوماً`
+      : effectivePlanConfig.badge;
+
+  const renderSidebarContent = (forceExpanded: boolean = false) => {
+    const isActuallyCollapsed = forceExpanded ? false : isCollapsed;
+
+    return (
+      <div
+        className="flex flex-col h-full bg-[#0A192F] text-slate-300 w-full select-none"
+        dir="rtl"
+      >
+        {/* Header (SAP Fiori Horizon Style) */}
+        <div className="p-4 border-b border-[#1E3A8A]/50 bg-gradient-to-b from-[#112240]/50 to-transparent shrink-0">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BzmtLogo size="md" variant="monogram" />
+              {!isActuallyCollapsed && (
+                <div className="min-w-0 flex-1">
+                  <h2
+                    className="text-sm font-bold text-white truncate"
+                    title={displayCompanyName}
+                  >
+                    {displayCompanyName}
+                  </h2>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {userRole === "CASHIER"
+                      ? "بوابة المبيعات والكاشير"
+                      : userRole === "DATA_ENTRY"
+                      ? "بوابة المشتريات والتوريدات"
+                      : "منظومة الإدارة والمحاسبة"}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {forceExpanded && onCloseMobile ? (
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                aria-label="إغلاق القائمة الجانبية"
+                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E3A8A]/40 lg:hidden cursor-pointer transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleToggleCollapse}
+                aria-label={isActuallyCollapsed ? "توسيع القائمة" : "طي القائمة"}
+                className="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-white bg-[#112240] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/50 cursor-pointer transition-colors"
+              >
+                {isActuallyCollapsed ? (
+                  <ChevronLeft className="w-4 h-4" />
+                ) : (
+                  <ChevronRight className="w-4 h-4" />
+                )}
+              </button>
+            )}
+          </div>
+
+          {/* شارة الباقة + زر الترقية */}
+          {!isActuallyCollapsed ? (
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 text-[#C9A227]">
+                <div className="text-xs font-bold truncate">{effectivePlanName}</div>
+                <div className="text-[10px] text-[#C9A227]/80 truncate">
+                  {effectivePlanBadge}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("SUBSCRIPTION_BILLING" as any);
+                  if (onCloseMobile) onCloseMobile();
+                }}
+                title="ترقية الباقة"
+                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                <span>ترقية</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("SUBSCRIPTION_BILLING" as any);
+                  if (onCloseMobile) onCloseMobile();
+                }}
+                className="w-9 h-9 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 flex items-center justify-center text-[#C9A227] hover:bg-[#C9A227]/25 transition-colors cursor-pointer"
+                title={`الباقة: ${effectivePlanName}`}
+              >
+                <Crown className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Collapsible Navigation Groups (SAP Fiori) */}
+        <nav
+          className="flex-1 p-2 space-y-1 overflow-y-auto custom-scrollbar"
+          dir="rtl"
+          aria-label="القائمة الرئيسية للوحدات"
+        >
+          {filteredGroups.map((group) => {
+            const GroupIcon = group.icon;
+            const isExpanded = isActuallyCollapsed
+              ? true
+              : expandedGroups.includes(group.id);
+            const hasActiveItem = group.items.some(
+              (item) => item.id === activeTab
+            );
+
+            return (
+              <div key={group.id} className="mb-1">
+                {!isActuallyCollapsed && (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.id)}
+                    aria-expanded={isExpanded}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors cursor-pointer min-h-[44px] ${
+                      hasActiveItem || isExpanded
+                        ? "bg-[#112240]/60 text-[#C9A227]"
+                        : "text-slate-300 hover:bg-[#1E3A8A]/30 hover:text-white"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <GroupIcon
+                        className={`w-4 h-4 shrink-0 ${
+                          hasActiveItem || isExpanded
+                            ? "text-[#C9A227]"
+                            : "text-slate-400"
+                        }`}
+                      />
+                      <span className="text-sm font-bold truncate">
+                        {group.title}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                        {group.items.length}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </div>
+                  </button>
+                )}
+
+                {isExpanded && (
+                  <div
+                    className={`space-y-0.5 ${
+                      !isActuallyCollapsed
+                        ? "mt-1 mr-3 pr-2 border-r border-[#1E3A8A]/40 animate-in slide-in-from-top-2"
+                        : "space-y-1"
+                    }`}
+                  >
+                    {group.items.map((item) => {
+                      const ItemIcon = item.icon;
+                      const isActive = activeTab === item.id;
+                      const isUnlocked =
+                        item.id === "DASHBOARD" ||
+                        resolvedAllowedModules.includes(item.id) ||
+                        isTabUnlocked(item.id);
+                      const badgeCount =
+                        item.id === "JOURNAL_ENTRIES" && pendingApprovalsCount > 0
+                          ? pendingApprovalsCount
+                          : null;
+
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleTabChange(item.id, item.label)}
+                          title={
+                            !isUnlocked
+                              ? `${item.label} (يتطلب ترقية الباقة)`
+                              : isActuallyCollapsed
+                              ? item.label
+                              : undefined
+                          }
+                          className={`group w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all min-h-[44px] cursor-pointer ${
+                            isActive
+                              ? "bg-[#1E3A8A] text-[#C9A227] border-r-2 border-[#C9A227]"
+                              : !isUnlocked
+                              ? "opacity-60 text-slate-500 hover:bg-[#1E3A8A]/20 hover:text-slate-300"
+                              : "text-slate-300 hover:bg-[#1E3A8A]/30 hover:text-white"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <ItemIcon
+                              className={`w-4 h-4 shrink-0 transition-colors ${
+                                isActive
+                                  ? "text-[#C9A227]"
+                                  : "text-slate-400 group-hover:text-white"
+                              }`}
+                            />
+                            {!isActuallyCollapsed && (
+                              <span className="truncate">{item.label}</span>
+                            )}
+                          </div>
+
+                          {!isActuallyCollapsed && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              {!isUnlocked ? (
+                                <Lock className="w-3.5 h-3.5 text-[#C9A227]" />
+                              ) : badgeCount !== null ? (
+                                <span className="px-2 py-0.5 rounded bg-[#C9A227] text-[#0A192F] text-xs font-bold font-mono tabular-nums">
+                                  {badgeCount}
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+
+        {/* Footer */}
+        <div className="p-3 border-t border-[#1E3A8A]/50 space-y-2 bg-[#071324]/80 shrink-0">
+          <PWAInstallButton variant="sidebar" />
+
+          {onRefreshSystem && (
+            <button
+              type="button"
+              onClick={onRefreshSystem}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A]/50 text-slate-200 text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
+              title="تحديث النظام"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-[#C9A227]" />
+              {!isActuallyCollapsed && <span>تحديث النظام</span>}
+            </button>
+          )}
+
+          {onQuickBackup && (
+            <button
+              type="button"
+              onClick={onQuickBackup}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A]/50 text-slate-200 text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
+              title="النسخ الاحتياطي"
+            >
+              <DatabaseBackup className="w-3.5 h-3.5 text-slate-300" />
+              {!isActuallyCollapsed && <span>النسخ الاحتياطي</span>}
+            </button>
+          )}
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
+              title="تسجيل الخروج"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              {!isActuallyCollapsed && <span>تسجيل الخروج</span>}
+            </button>
+          )}
+
+          <div className="pt-1 text-center">
+            <button
+              type="button"
+              onClick={onVersionClick}
+              className="text-[11px] text-slate-400 hover:text-slate-200 font-mono tabular-nums transition-colors cursor-pointer"
+              title="إصدار النظام"
+            >
+              {!isActuallyCollapsed ? `MeDo ERP · ${appVersion}` : appVersion}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {/* Desktop Sidebar (lg+) */}
+      <aside
+        className={`hidden lg:flex relative z-20 flex-col h-screen bg-[#0A192F] border-l border-[#1E3A8A]/50 transition-all duration-300 shrink-0 ${
+          isCollapsed ? "w-20" : "w-72"
+        }`}
+      >
+        {renderSidebarContent(false)}
+      </aside>
+
+      {/* Mobile Drawer (< lg) */}
+      {isMobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex justify-start" dir="rtl">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 w-80 max-w-[85vw] h-full bg-[#0A192F] border-l border-[#1E3A8A]/50 shadow-2xl flex flex-col transition-transform duration-300 translate-x-0">
+            {renderSidebarContent(true)}
+          </aside>
+        </div>
+      )}
+    </>
+  );
+};

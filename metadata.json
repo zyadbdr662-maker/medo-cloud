@@ -1,0 +1,8 @@
+{
+  "name": "Remix MeDo ERP System",
+  "description": "Comprehensive Enterprise Resource Planning system with 20 system units, advanced financial reports, and modular workflow management.",
+  "request_permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
