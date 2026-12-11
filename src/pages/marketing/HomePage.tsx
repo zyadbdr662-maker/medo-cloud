@@ -250,7 +250,7 @@ export const HomePage = () => {
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 relative z-10">
             <Link
-              to="/pricing"
+              to="/signup"
               className="w-full sm:w-auto bg-gradient-to-r from-[#d4af37] via-[#f1c40f] to-[#d4af37] hover:brightness-110 text-[#0a2540] px-9 py-4 rounded-2xl font-black text-base shadow-lg transition"
             >
               {lang === 'ar' ? 'جرب النظام مجاناً لمدة 30 يوماً' : 'Try Free for 30 Days'}
