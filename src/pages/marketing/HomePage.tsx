@@ -132,7 +132,7 @@ export const HomePage = () => {
           {/* Action CTA Buttons */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full sm:w-auto">
             <Link 
-              to="/pricing" 
+              to="/signup" 
               onClick={() => handleTrialClick('hero_free_trial')}
               className="group relative w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-gradient-to-r from-[#d4af37] via-[#f1c40f] to-[#d4af37] hover:brightness-110 text-[#0a2540] px-9 py-4 rounded-2xl text-base sm:text-lg font-black shadow-[0_10px_35px_rgba(212,175,55,0.4)] transition-all duration-300 transform hover:-translate-y-1 hover:shadow-[0_15px_45px_rgba(212,175,55,0.6)] border border-[#b8860b]"
             >
