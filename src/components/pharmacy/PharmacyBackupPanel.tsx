@@ -247,7 +247,9 @@ export const PharmacyBackupPanel: React.FC<PharmacyBackupPanelProps> = ({
   const [isExportingSql, setIsExportingSql] = useState(false);
   const [isExportingCsv, setIsExportingCsv] = useState(false);
   const [selectedCsvTable, setSelectedCsvTable] = useState<string>("pharmacy_medicines");
-  const [isImportingSql, setIsImportingSql] = useState(false);
+  const [isRestoringSql, setIsRestoringSql] = useState(false);
+  const [restoreProgress, setRestoreProgress] = useState(0);
+  const [restoreFileName, setRestoreFileName] = useState<string>("");
   const [isUploadingExternalCloud, setIsUploadingExternalCloud] = useState(false);
   const [isCloudBackupModalOpen, setIsCloudBackupModalOpen] = useState(false);
   const [externalConnections, setExternalConnections] = useState<ExternalDbConnection[]>([]);
@@ -803,28 +805,71 @@ export const PharmacyBackupPanel: React.FC<PharmacyBackupPanelProps> = ({
     }
   };
 
-  const handleImportSqlFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const playBellSound = () => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.3, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.5);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 1.5);
+    } catch {
+      // Audio context not permitted
+    }
+  };
+
+  const handleRestoreFromSQLFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
-    setIsImportingSql(true);
+    setIsRestoringSql(true);
+    setRestoreFileName(file.name);
+    setRestoreProgress(10);
     setCloudStatus(null);
+
+    const progressInterval = window.setInterval(() => {
+      setRestoreProgress((prev) => (prev >= 90 ? 90 : prev + 10));
+    }, 250);
+
     try {
       const sqlText = await file.text();
       const result = await importTenantDataFromSQL(sqlText, activeSlug);
+
       if (Object.keys(result.extractedLocalPayload).length > 0) {
         await onRestoreBackupJson(result.extractedLocalPayload);
       }
-      const msg = `تم استيراد ملف SQL بنجاح: ${result.totalRowsProcessed} سجل عبر ${result.importedTables.length} جدول.`;
+
+      window.clearInterval(progressInterval);
+      setRestoreProgress(100);
+
+      const msg = `تم استعادة النسخة بنجاح: ${result.totalRowsProcessed} سجل عبر ${result.importedTables.length} جدول.`;
       setCloudStatus({ type: "success", text: msg });
       onNotify("success", msg);
+
+      window.setTimeout(() => {
+        playBellSound();
+        setIsRestoringSql(false);
+        setRestoreProgress(0);
+        setRestoreFileName("");
+      }, 500);
     } catch (err: any) {
+      window.clearInterval(progressInterval);
+      setIsRestoringSql(false);
+      setRestoreProgress(0);
+      setRestoreFileName("");
       const msg = err?.message || "فشل قراءة أو استيراد ملف SQL.";
       setCloudStatus({ type: "error", text: msg });
       onNotify("error", msg);
-    } finally {
-      setIsImportingSql(false);
     }
   };
 
@@ -1356,18 +1401,46 @@ export const PharmacyBackupPanel: React.FC<PharmacyBackupPanelProps> = ({
                   />
                 </label>
 
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0A192F] border border-[#1E3A8A] hover:bg-[#1E3A8A]/50 text-white text-xs font-bold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5 text-[#C9A227]" />
-                  <span>{isImportingSql ? "جاري الاستيراد..." : "استيراد SQL (.sql)"}</span>
+                <label
+                  className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                    isRestoringSql
+                      ? "bg-[#112240] border border-[#C9A227]/50 text-[#C9A227] cursor-wait"
+                      : "bg-[#0A192F] hover:bg-[#1E3A8A]/60 border border-[#C9A227]/60 text-[#C9A227] cursor-pointer"
+                  }`}
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>
+                    {isRestoringSql
+                      ? `جاري الاستعادة... ${restoreProgress}%`
+                      : "استعادة نسخة (SQL Dump)"}
+                  </span>
                   <input
                     type="file"
                     accept=".sql"
-                    disabled={isImportingSql}
-                    onChange={handleImportSqlFile}
+                    disabled={isRestoringSql}
+                    onChange={handleRestoreFromSQLFile}
                     className="hidden"
                   />
                 </label>
               </div>
+
+              {isRestoringSql && (
+                <div className="bg-[#0A192F] border border-[#1E3A8A] rounded-lg p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <span className="truncate font-medium">ملف: {restoreFileName}</span>
+                    <span className="font-bold text-[#C9A227] tabular-nums">{restoreProgress}%</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-[#112240] rounded-full overflow-hidden border border-[#1E3A8A]/60">
+                    <div
+                      className="h-full bg-[#C9A227] transition-all duration-300 ease-out"
+                      style={{ width: `${restoreProgress}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    يرجى الانتظار حتى اكتمال فحص الجداول وإعادة بناء البيانات السحابية والمحلية...
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         )}

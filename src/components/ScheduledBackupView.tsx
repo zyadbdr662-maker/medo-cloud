@@ -26,11 +26,17 @@ interface ScheduledBackupViewProps {
   systemSettings: SystemSettings;
   onUpdateSystemSettings: (newSettings: SystemSettings) => void;
   fullState: ERPFullState;
+  onRestoreBackupJson?: (payload: any) => Promise<void> | void;
+  onNotify?: (type: "success" | "error", text: string) => void;
 }
 
 type TabType = "OVERVIEW" | "CLOUDS" | "SECURITY" | "EXPORT";
 
-export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({ fullState }) => {
+export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
+  fullState,
+  onRestoreBackupJson,
+  onNotify,
+}) => {
   const [activeTab, setActiveTab] = useState<TabType>("OVERVIEW");
   const [cloudStatus, setCloudStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
   
@@ -41,6 +47,9 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({ fullSt
   const [isUploading, setIsUploading] = useState(false);
   const [isExportingSql, setIsExportingSql] = useState(false);
   const [isImportingSql, setIsImportingSql] = useState(false);
+  const [isRestoringSql, setIsRestoringSql] = useState<boolean>(false);
+  const [restoreProgress, setRestoreProgress] = useState<number>(0);
+  const [restoreFileName, setRestoreFileName] = useState<string>("");
   const [isImportingJson, setIsImportingJson] = useState(false);
   const [lastBackupAt, setLastBackupAt] = useState<string>("");
 
@@ -117,25 +126,71 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({ fullSt
     }
   };
 
-  const handleImportSql = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // 1. دالة صوت الجرس (Web Audio API)
+  const playBellSound = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.5, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 1.5);
+      osc.start();
+      osc.stop(ctx.currentTime + 1.5);
+    } catch (e) {
+      console.error("Audio error", e);
+    }
+  };
+
+  // 2. دالة الاستعادة الحقيقية مع شريط التقدم
+  const handleRestoreFromSQLFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
+    setRestoreFileName(file.name);
     setIsImportingSql(true);
-    setCloudStatus(null);
+    setIsRestoringSql(true);
+    setRestoreProgress(0);
+    if (typeof setCloudStatus === "function") setCloudStatus(null);
+
+    const progressInterval = setInterval(() => {
+      setRestoreProgress((prev) => (prev >= 90 ? 90 : prev + 5));
+    }, 300);
 
     try {
       const sqlText = await file.text();
       const result = await importTenantDataFromSQL(sqlText, activeSlug);
-      if (Object.keys(result.extractedLocalPayload).length > 0) {
+
+      clearInterval(progressInterval);
+      setRestoreProgress(100);
+
+      if (onRestoreBackupJson && Object.keys(result.extractedLocalPayload).length > 0) {
+        await onRestoreBackupJson(result.extractedLocalPayload);
+      } else if (Object.keys(result.extractedLocalPayload).length > 0) {
         saveERPState(result.extractedLocalPayload);
         window.dispatchEvent(new Event("storage")); // تحديث الواجهة
       }
-      setCloudStatus({ type: "success", text: `✅ تم استيراد ${result.totalRowsProcessed} سجل بنجاح.` });
+
+      const msg = `✅ تم استعادة ملف SQL بنجاح: ${result.totalRowsProcessed} سجل عبر ${result.importedTables.length} جدول.`;
+      if (typeof setCloudStatus === "function") setCloudStatus({ type: "success", text: msg });
+      if (onNotify) onNotify("success", msg);
+
+      setTimeout(() => {
+        setIsRestoringSql(false);
+        setIsImportingSql(false);
+        playBellSound();
+      }, 500);
     } catch (err: any) {
-      setCloudStatus({ type: "error", text: err.message || "فشل استيراد ملف SQL." });
-    } finally {
+      clearInterval(progressInterval);
+      const msg = err?.message || "فشل استيراد ملف SQL.";
+      if (typeof setCloudStatus === "function") setCloudStatus({ type: "error", text: msg });
+      if (onNotify) onNotify("error", msg);
+      setIsRestoringSql(false);
       setIsImportingSql(false);
     }
   };
@@ -295,10 +350,38 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({ fullSt
                 <input type="file" accept=".json" onChange={handleImportJson} className="hidden" disabled={isImportingJson} />
               </label>
 
-              <label className="w-full py-2.5 bg-[#0A192F] hover:bg-[#1E3A8A]/60 border border-emerald-500/50 text-emerald-400 text-xs font-bold rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors">
-                <Upload className="w-4 h-4" /> {isImportingSql ? "جاري الاستيراد..." : "استيراد ملف SQL"}
-                <input type="file" accept=".sql" onChange={handleImportSql} className="hidden" disabled={isImportingSql} />
-              </label>
+              <div className="w-full flex flex-col gap-2 mt-2">
+                <label className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                  isRestoringSql || isImportingSql
+                    ? "bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed"
+                    : "bg-[#112240] border-[#C9A227]/50 hover:bg-[#C9A227]/10 text-[#C9A227]"
+                }`}>
+                  <Upload className="w-4 h-4" />
+                  <span>{isRestoringSql ? "جاري الاستعادة..." : "استعادة نسخة (SQL Dump)"}</span>
+                  <input
+                    type="file"
+                    accept=".sql"
+                    disabled={isRestoringSql || isImportingSql}
+                    onChange={handleRestoreFromSQLFile}
+                    className="hidden"
+                  />
+                </label>
+
+                {isRestoringSql && (
+                  <div className="w-full bg-[#0A192F] rounded-lg p-3 border border-[#1E3A8A] mt-2">
+                    <div className="flex justify-between text-xs text-[#C9A227] mb-1 font-bold">
+                      <span className="truncate max-w-[200px]" title={restoreFileName}>{restoreFileName}</span>
+                      <span>{restoreProgress}%</span>
+                    </div>
+                    <div className="w-full bg-[#112240] rounded-full h-2 overflow-hidden">
+                      <div
+                        className="bg-[#C9A227] h-full transition-all duration-300 ease-out"
+                        style={{ width: `${restoreProgress}%` }}
+                      ></div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
