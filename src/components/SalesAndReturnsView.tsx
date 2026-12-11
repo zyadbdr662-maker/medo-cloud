@@ -679,10 +679,13 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     }
 
     try {
+      const isCustUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        String(cust.id || "")
+      );
       const { data: freshCust, error: freshErr } = await supabase
         .from("customers")
         .select("credit_limit, credit_hold, current_balance")
-        .eq("id", cust.id)
+        .eq(isCustUuid ? "id" : "code", cust.id)
         .eq("tenant_slug", tenantSlug)
         .maybeSingle();
 

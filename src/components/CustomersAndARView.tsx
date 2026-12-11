@@ -517,8 +517,18 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
       return;
     }
 
+    const newUuid =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+            const r = (Math.random() * 16) | 0;
+            const v = c === "x" ? r : (r & 0x3) | 0x8;
+            return v.toString(16);
+          });
+
     const createdCustomer: CustomerWithCredit = {
-      id: `cust-${Date.now()}`,
+      id: newUuid,
+      code: `CUST-${Date.now().toString().slice(-6)}`,
       nameAr: newCustomerData.nameAr,
       nameEn: newCustomerData.nameEn || "",
       phone: newCustomerData.phone || "",
@@ -649,10 +659,14 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
         localStorage.getItem("medo_active_tenant_slug") ||
         "al-slam-con";
 
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const uuidIdsToDelete = idsToDelete.filter((id) => UUID_REGEX.test(id));
+      const legacyCodesToDelete = idsToDelete.filter((id) => !UUID_REGEX.test(id));
+
       const DELETE_CHUNK_SIZE = 200;
       let supabaseErrorMsg: string | null = null;
-      for (let i = 0; i < idsToDelete.length; i += DELETE_CHUNK_SIZE) {
-        const chunk = idsToDelete.slice(i, i + DELETE_CHUNK_SIZE);
+      for (let i = 0; i < uuidIdsToDelete.length; i += DELETE_CHUNK_SIZE) {
+        const chunk = uuidIdsToDelete.slice(i, i + DELETE_CHUNK_SIZE);
         const { error } = await supabase
           .from("customers")
           .delete()
@@ -661,6 +675,18 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
         if (error) {
           supabaseErrorMsg = error.message;
           console.warn("[CustomersAndARView] Supabase customers delete error:", error);
+        }
+      }
+      for (let i = 0; i < legacyCodesToDelete.length; i += DELETE_CHUNK_SIZE) {
+        const chunk = legacyCodesToDelete.slice(i, i + DELETE_CHUNK_SIZE);
+        const { error } = await supabase
+          .from("customers")
+          .delete()
+          .in("code", chunk)
+          .eq("tenant_slug", activeSlug);
+        if (error) {
+          supabaseErrorMsg = error.message;
+          console.warn("[CustomersAndARView] Supabase legacy customers delete error:", error);
         }
       }
 

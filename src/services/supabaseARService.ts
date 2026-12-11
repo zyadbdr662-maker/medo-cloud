@@ -72,16 +72,24 @@ export async function fetchCustomers(tenantSlug: string): Promise<Customer[]> {
   }
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidUuid(val: unknown): val is string {
+  return typeof val === "string" && UUID_REGEX.test(val.trim());
+}
+
 export async function upsertCustomer(customer: Customer, tenantSlug: string): Promise<boolean> {
   const isCreditHold = Boolean((customer as any).creditHold ?? (customer as any).credit_hold);
   setLocalCreditHold(tenantSlug, customer.id, isCreditHold);
 
-  const basePayload = {
-    id: customer.id,
+  const hasValidUuid = isValidUuid(customer.id);
+  const logicalCode = (customer as any).code || (!hasValidUuid ? customer.id : "");
+
+  const basePayloadWithoutId = {
     tenant_slug: tenantSlug,
     name_ar: customer.nameAr,
     name_en: customer.nameEn,
-    code: (customer as any).code || "",
+    code: logicalCode,
     phone: customer.phone,
     city: (customer as any).city || "",
     address: customer.address,
@@ -95,13 +103,56 @@ export async function upsertCustomer(customer: Customer, tenantSlug: string): Pr
   };
 
   try {
-    let { error } = await supabase
-      .from("customers")
-      .upsert({ ...basePayload, credit_hold: isCreditHold }, { onConflict: "id" });
+    if (hasValidUuid) {
+      const basePayload = { id: customer.id, ...basePayloadWithoutId };
+      let { error } = await supabase
+        .from("customers")
+        .upsert({ ...basePayload, credit_hold: isCreditHold }, { onConflict: "id" });
 
-    if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
-      const retry = await supabase.from("customers").upsert(basePayload, { onConflict: "id" });
-      error = retry.error;
+      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
+        const retry = await supabase.from("customers").upsert(basePayload, { onConflict: "id" });
+        error = retry.error;
+      }
+
+      if (error) { console.error("[SupabaseAR] upsertCustomer error:", error); return false; }
+      return true;
+    }
+
+    // Legacy non-UUID ID (e.g. cust-... or cust-imp-...): match by code within tenant or insert letting DB generate UUID
+    const { data: existing } = logicalCode
+      ? await supabase
+          .from("customers")
+          .select("id")
+          .eq("tenant_slug", tenantSlug)
+          .eq("code", logicalCode)
+          .maybeSingle()
+      : { data: null };
+
+    let error: any = null;
+    if (existing?.id) {
+      const res = await supabase
+        .from("customers")
+        .update({ ...basePayloadWithoutId, credit_hold: isCreditHold })
+        .eq("id", existing.id)
+        .eq("tenant_slug", tenantSlug);
+      error = res.error;
+      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
+        const retry = await supabase
+          .from("customers")
+          .update(basePayloadWithoutId)
+          .eq("id", existing.id)
+          .eq("tenant_slug", tenantSlug);
+        error = retry.error;
+      }
+    } else {
+      const res = await supabase
+        .from("customers")
+        .insert([{ ...basePayloadWithoutId, credit_hold: isCreditHold }]);
+      error = res.error;
+      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
+        const retry = await supabase.from("customers").insert([basePayloadWithoutId]);
+        error = retry.error;
+      }
     }
 
     if (error) { console.error("[SupabaseAR] upsertCustomer error:", error); return false; }
@@ -118,12 +169,15 @@ export async function bulkUpsertCustomers(customers: Customer[], tenantSlug: str
       setLocalCreditHold(tenantSlug, c.id, Boolean((c as any).creditHold ?? (c as any).credit_hold));
     });
 
-    const baseRows = customers.map(c => ({
-      id: c.id,
+    const uuidCustomers = customers.filter((c) => isValidUuid(c.id));
+    const nonUuidCustomers = customers.filter((c) => !isValidUuid(c.id));
+
+    const mapRow = (c: Customer, includeId: boolean) => ({
+      ...(includeId ? { id: c.id } : {}),
       tenant_slug: tenantSlug,
       name_ar: c.nameAr,
       name_en: c.nameEn,
-      code: (c as any).code || "",
+      code: (c as any).code || (!includeId ? c.id : ""),
       phone: c.phone,
       city: (c as any).city || "",
       address: c.address,
@@ -134,19 +188,38 @@ export async function bulkUpsertCustomers(customers: Customer[], tenantSlug: str
       status: c.status || "ACTIVE",
       currency: c.currency,
       updated_at: new Date().toISOString(),
-    }));
+    });
 
-    const rowsWithHold = customers.map((c, idx) => ({
-      ...baseRows[idx],
-      credit_hold: Boolean((c as any).creditHold ?? (c as any).credit_hold),
-    }));
+    if (uuidCustomers.length > 0) {
+      const baseRows = uuidCustomers.map((c) => mapRow(c, true));
+      const rowsWithHold = uuidCustomers.map((c, idx) => ({
+        ...baseRows[idx],
+        credit_hold: Boolean((c as any).creditHold ?? (c as any).credit_hold),
+      }));
 
-    let { error } = await supabase.from("customers").upsert(rowsWithHold, { onConflict: "id" });
-    if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
-      const retry = await supabase.from("customers").upsert(baseRows, { onConflict: "id" });
-      error = retry.error;
+      let { error } = await supabase.from("customers").upsert(rowsWithHold, { onConflict: "id" });
+      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
+        const retry = await supabase.from("customers").upsert(baseRows, { onConflict: "id" });
+        error = retry.error;
+      }
+      if (error) { console.error("[SupabaseAR] bulkUpsertCustomers error:", error); return false; }
     }
-    if (error) { console.error("[SupabaseAR] bulkUpsertCustomers error:", error); return false; }
+
+    if (nonUuidCustomers.length > 0) {
+      const baseRows = nonUuidCustomers.map((c) => mapRow(c, false));
+      const rowsWithHold = nonUuidCustomers.map((c, idx) => ({
+        ...baseRows[idx],
+        credit_hold: Boolean((c as any).creditHold ?? (c as any).credit_hold),
+      }));
+
+      let { error } = await supabase.from("customers").insert(rowsWithHold);
+      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
+        const retry = await supabase.from("customers").insert(baseRows);
+        error = retry.error;
+      }
+      if (error) { console.error("[SupabaseAR] bulkUpsertCustomers legacy insert error:", error); return false; }
+    }
+
     return true;
   } catch (err) {
     console.error("[SupabaseAR] bulkUpsertCustomers failed:", err);
@@ -156,7 +229,8 @@ export async function bulkUpsertCustomers(customers: Customer[], tenantSlug: str
 
 export async function deleteCustomer(id: string, tenantSlug: string): Promise<boolean> {
   try {
-    const { error } = await supabase.from("customers").delete().eq("id", id).eq("tenant_slug", tenantSlug);
+    const column = isValidUuid(id) ? "id" : "code";
+    const { error } = await supabase.from("customers").delete().eq(column, id).eq("tenant_slug", tenantSlug);
     return !error;
   } catch { return false; }
 }
@@ -199,11 +273,11 @@ export async function fetchInvoices(tenantSlug: string): Promise<Invoice[]> {
 
 export async function upsertInvoice(invoice: Invoice, tenantSlug: string): Promise<boolean> {
   try {
-    const { error } = await supabase.from("invoices").upsert({
-      id: invoice.id,
+    const payload: Record<string, any> = {
+      ...(isValidUuid(invoice.id) ? { id: invoice.id } : {}),
       tenant_slug: tenantSlug,
       invoice_number: invoice.invoiceNumber,
-      customer_id: invoice.customerId,
+      customer_id: isValidUuid(invoice.customerId) ? invoice.customerId : null,
       customer_name: (invoice as any).customerName || "",
       type: invoice.type,
       date: invoice.date,
@@ -215,7 +289,8 @@ export async function upsertInvoice(invoice: Invoice, tenantSlug: string): Promi
       notes: invoice.notes || "",
       reason: (invoice as any).reason || "",
       updated_at: new Date().toISOString(),
-    });
+    };
+    const { error } = await supabase.from("invoices").upsert(payload);
     if (error) { console.error("[SupabaseAR] upsertInvoice error:", error); return false; }
     return true;
   } catch (err) {
@@ -227,12 +302,21 @@ export async function upsertInvoice(invoice: Invoice, tenantSlug: string): Promi
 export async function bulkUpsertInvoices(invoices: Invoice[], tenantSlug: string): Promise<boolean> {
   try {
     const rows = invoices.map(i => ({
-      id: i.id, tenant_slug: tenantSlug, invoice_number: i.invoiceNumber,
-      customer_id: i.customerId, customer_name: (i as any).customerName || "",
-      type: i.type, date: i.date, total_amount: i.totalAmount || 0,
-      paid_amount: i.paidAmount || 0, remaining_amount: i.remainingAmount || 0,
-      status: i.status, currency: i.currency, notes: i.notes || "",
-      reason: (i as any).reason || "", updated_at: new Date().toISOString(),
+      ...(isValidUuid(i.id) ? { id: i.id } : {}),
+      tenant_slug: tenantSlug,
+      invoice_number: i.invoiceNumber,
+      customer_id: isValidUuid(i.customerId) ? i.customerId : null,
+      customer_name: (i as any).customerName || "",
+      type: i.type,
+      date: i.date,
+      total_amount: i.totalAmount || 0,
+      paid_amount: i.paidAmount || 0,
+      remaining_amount: i.remainingAmount || 0,
+      status: i.status,
+      currency: i.currency,
+      notes: i.notes || "",
+      reason: (i as any).reason || "",
+      updated_at: new Date().toISOString(),
     }));
     const { error } = await supabase.from("invoices").upsert(rows);
     if (error) { console.error("[SupabaseAR] bulkUpsertInvoices error:", error); return false; }

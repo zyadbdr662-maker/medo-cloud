@@ -26,6 +26,17 @@ import {
   AccountNature,
 } from "../types/erp";
 
+function generateSafeUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 // ==========================================
 // 1. Quick Add Customer Modal (إضافة عميل سريع)
 // ==========================================
@@ -61,7 +72,7 @@ export const QuickAddCustomerModal: React.FC<QuickAddCustomerModalProps> = ({
     const nextNumber = existingCustomers.length + 1;
     const code = `CUST-${nextNumber.toString().padStart(4, "0")}`;
     const newCustomer: Customer = {
-      id: `cust-${Date.now()}`,
+      id: generateSafeUuid(),
       code,
       nameAr: nameAr.trim(),
       nameEn: nameAr.trim(),
@@ -260,7 +271,7 @@ export const QuickAddVendorModal: React.FC<QuickAddVendorModalProps> = ({
     const nextNumber = existingVendors.length + 1;
     const code = `VEND-${nextNumber.toString().padStart(4, "0")}`;
     const newVendor: Vendor = {
-      id: `vend-${Date.now()}`,
+      id: generateSafeUuid(),
       code,
       nameAr: nameAr.trim(),
       nameEn: nameAr.trim(),

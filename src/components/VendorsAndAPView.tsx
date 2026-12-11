@@ -15,6 +15,17 @@ import { Toast } from "./Toast";
 import { supabase } from "../lib/supabaseClient";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 
+function generateSafeUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 interface VendorsAndAPViewProps {
   vendors: Vendor[];
   invoices: Invoice[];
@@ -88,7 +99,7 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
       .then((res) => {
         if (res.data && res.data.length > 0) {
           const fetched: Vendor[] = res.data.map((item: any) => ({
-            id: item.id || `vend-${Date.now()}`,
+            id: item.id || generateSafeUuid(),
             code: item.code || "VEND-0000",
             nameAr: item.name || item.nameAr || "مورد",
             nameEn: item.nameEn || "",
@@ -160,7 +171,7 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
 
     const nextCode = `VEND-${(vendors.length + 1).toString().padStart(4, "0")}`;
     const newVendor: Vendor = {
-      id: `vend-${Date.now()}`,
+      id: generateSafeUuid(),
       code: nextCode,
       nameAr: vendNameAr,
       nameEn: vendNameEn,

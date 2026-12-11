@@ -816,7 +816,13 @@ export class MohasibMigrationService {
         }
 
         const newCust: Customer = {
-          id: `CUST-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          id:
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (ch) => {
+                  const r = (Math.random() * 16) | 0;
+                  return (ch === "x" ? r : (r & 0x3) | 0x8).toString(16);
+                }),
           code: c.code,
           nameAr: c.name,
           nameEn: c.name,
@@ -863,7 +869,13 @@ export class MohasibMigrationService {
         }
 
         const newVend: Vendor = {
-          id: `VEND-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          id:
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (ch) => {
+                  const r = (Math.random() * 16) | 0;
+                  return (ch === "x" ? r : (r & 0x3) | 0x8).toString(16);
+                }),
           code: v.code,
           nameAr: v.name,
           nameEn: v.name,
