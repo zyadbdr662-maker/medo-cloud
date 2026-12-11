@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Analytics } from "@vercel/analytics/react";
 import App from "./App";
 import { SaaSAdminPortal } from "./pages/SaaSAdminPortal";
 import { TenantLoginPage } from "./pages/TenantLoginPage";
@@ -202,5 +203,6 @@ root.render(
         </TokenRedirectGuard>
       </LanguageProvider>
     </BrowserRouter>
+    <Analytics />
   </React.StrictMode>
 );
