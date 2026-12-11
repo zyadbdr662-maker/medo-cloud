@@ -259,7 +259,7 @@ export const BlogPostDetail = () => {
                 </div>
               </div>
               <a
-                href="/app"
+                href="/signup"
                 className="bg-[#0057D2] hover:bg-blue-600 text-white text-xs font-bold px-6 py-3 rounded-xl transition shadow-lg shadow-blue-900/40"
               >
                 تجربة النظام 14 يوماً مجاناً

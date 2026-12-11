@@ -101,7 +101,7 @@ export const BlogPage = () => {
 
           <div className="flex items-center gap-3">
             <a
-              href="/app"
+              href="/signup"
               className="px-4 py-2 bg-[#0057D2] hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-1.5"
             >
               <span>تجربة النظام مجاناً</span>
