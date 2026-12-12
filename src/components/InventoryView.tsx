@@ -45,6 +45,7 @@ import {
 } from "../utils/unitHierarchyUtils";
 import { universalPrint } from "../utils/printHelper";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
+import { WindowModal } from "./ui/WindowModal";
 
 interface InventoryViewProps {
   inventoryItems: InventoryItem[];
@@ -1067,23 +1068,31 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       )}
 
       {/* Stock Movement Ledger Modal (كشف حركة الصنف والعائد) */}
-      {isMovementModalOpen && selectedMovementItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-6 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-400 border border-teal-500/20"><History className="w-6 h-6" /></div>
-                <div>
-                  <h3 className="text-lg font-black text-white">كشف حركة الصنف وتحليل العائد</h3>
-                  <div className="text-xs text-teal-400 font-mono">{selectedMovementItem.code} - {selectedMovementItem.nameAr}</div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button onClick={handleOpenNewMovementForm} className="min-h-[40px] px-3 whitespace-nowrap flex items-center justify-center gap-1.5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-bold shadow-md transition"><Plus className="w-4 h-4" /><span>إضافة حركة مخزنية</span></button>
-                <button onClick={() => setIsMovementModalOpen(false)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-2 rounded-xl bg-[#112240] hover:bg-[#1E3A8A]/60 text-slate-300 hover:text-white border border-[#1E3A8A]/60 transition"><X className="w-5 h-5" /></button>
-              </div>
-            </div>
-            <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+      <WindowModal
+        isOpen={Boolean(isMovementModalOpen && selectedMovementItem)}
+        onClose={() => setIsMovementModalOpen(false)}
+        title="كشف حركة الصنف وتحليل العائد"
+        subtitle={
+          selectedMovementItem
+            ? `${selectedMovementItem.code} - ${selectedMovementItem.nameAr}`
+            : ""
+        }
+        icon={<History className="w-4 h-4 text-teal-400" />}
+        maxWidthClass="max-w-4xl"
+        headerActions={
+          <button
+            type="button"
+            onClick={handleOpenNewMovementForm}
+            className="min-h-[32px] px-3 whitespace-nowrap flex items-center justify-center gap-1.5 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-bold shadow-md transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>إضافة حركة مخزنية</span>
+          </button>
+        }
+        bodyClassName="space-y-5"
+      >
+        {selectedMovementItem && (
+            <div className="space-y-5">
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-[#0A192F]/60 p-4 rounded-xl border border-[#1E3A8A]/40">
                 <div><span className="text-[11px] text-slate-400">الكمية الحالية بالمستودع:</span><div className="text-lg font-black text-white mt-0.5">{formatNumberOnly(selectedMovementItem.quantityOnHand)} {selectedMovementItem.unit}</div></div>
                 <div><span className="text-[11px] text-slate-400">سعر التكلفة للوحدة:</span><div className="text-sm font-mono font-bold text-slate-200 mt-0.5">{formatMoney(selectedMovementItem.costPrice, selectedMovementItem.currency, currencies)}</div></div>
@@ -1129,19 +1138,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+        )}
+      </WindowModal>
 
       {/* New Stock Movement Modal Form */}
-      {isNewMovementModalOpen && selectedMovementItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 w-full max-w-md rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-6 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50">
-              <h3 className="text-base font-bold text-white">تسجيل حركة مخزنية جديدة</h3>
-              <button onClick={() => setIsNewMovementModalOpen(false)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
-            <form onSubmit={handleSaveStockMovement} className="p-6 space-y-4 text-xs">
+      <WindowModal
+        isOpen={Boolean(isNewMovementModalOpen && selectedMovementItem)}
+        onClose={() => setIsNewMovementModalOpen(false)}
+        title="تسجيل حركة مخزنية جديدة"
+        subtitle={selectedMovementItem ? `${selectedMovementItem.code} - ${selectedMovementItem.nameAr}` : ""}
+        icon={<History className="w-4 h-4" />}
+        maxWidthClass="max-w-md"
+      >
+        {selectedMovementItem && (
+            <form onSubmit={handleSaveStockMovement} className="space-y-4 text-xs">
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">نوع الحركة المخزنية:</label>
                 <select value={movementFormData.type} onChange={(e) => setMovementFormData({ ...movementFormData, type: e.target.value as StockMovementType })} className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 rounded-xl p-2.5 focus:border-[#C9A227]">
@@ -1164,19 +1174,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <button type="submit" className="min-h-[40px] px-3 whitespace-nowrap rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-bold">حفظ الحركة والتحديث</button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        )}
+      </WindowModal>
 
       {/* Add / Edit Inventory Item Modal */}
-      {isItemModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-6 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50">
-              <h3 className="text-base font-bold text-white">{editingItem ? "تعديل بيانات الصنف المخزني" : "إضافة صنف مخزني جديد"}</h3>
-              <button onClick={() => setIsItemModalOpen(false)} className="p-1 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
-            <form onSubmit={handleSaveItem} className="p-6 space-y-4 text-xs">
+      <WindowModal
+        isOpen={isItemModalOpen}
+        onClose={() => setIsItemModalOpen(false)}
+        title={editingItem ? "تعديل بيانات الصنف المخزني" : "إضافة صنف مخزني جديد"}
+        icon={<Package className="w-4 h-4" />}
+        maxWidthClass="max-w-xl"
+      >
+            <form onSubmit={handleSaveItem} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-slate-300 font-semibold mb-1">كود الصنف (SKU): *</label><input type="text" value={itemFormData.code} onChange={(e) => setItemFormData({ ...itemFormData, code: e.target.value })} className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 text-white rounded-xl p-2.5 font-mono focus:border-blue-500" required /></div>
                 <div><label className="block text-slate-300 font-semibold mb-1">اسم الصنف بالعربية: *</label><input type="text" value={itemFormData.nameAr} onChange={(e) => setItemFormData({ ...itemFormData, nameAr: e.target.value })} className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 text-white rounded-xl p-2.5 focus:border-blue-500" required /></div>
@@ -1240,19 +1249,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <button type="submit" disabled={isSavingItem} className="min-h-[40px] px-3 whitespace-nowrap rounded-xl bg-[#C9A227] hover:bg-[#b59020] disabled:opacity-60 text-[#0A192F] font-bold">{isSavingItem ? "جاري الحفظ..." : "حفظ البيانات"}</button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* CSV Import Preview Modal */}
-      {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-6 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50">
-              <div className="flex items-center gap-3"><FileSpreadsheet className="w-6 h-6 text-teal-400" /><h3 className="text-base font-bold text-white">معاينة استيراد الأصناف عبر Excel / CSV</h3></div>
-              <button onClick={() => setIsImportModalOpen(false)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="p-6 space-y-4 text-xs">
+      <WindowModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        title="معاينة استيراد الأصناف عبر Excel / CSV"
+        icon={<FileSpreadsheet className="w-4 h-4 text-teal-400" />}
+        maxWidthClass="max-w-3xl"
+      >
+            <div className="space-y-4 text-xs">
               <div className="bg-teal-950/40 border border-teal-800/50 p-3 rounded-xl text-teal-300">تم استخراج <strong>{importPreviewData.length}</strong> صنف جاهز للاستيراد وتحديث قاعدة البيانات.</div>
               {importErrors.length > 0 && (
                 <div className="bg-rose-950/40 border border-rose-800/50 p-3 rounded-xl text-rose-300 space-y-1">
@@ -1275,19 +1282,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <button type="button" onClick={handleConfirmImport} className="min-h-[40px] px-3 whitespace-nowrap rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-bold">تأكيد الاستيراد الحفظ النهائي</button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* Delete Single Item Modal */}
-      {itemToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-rose-900/60 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
-            <div className="p-5 border-b border-[#1E3A8A]/50 bg-rose-950/30 flex items-center justify-between">
-              <div className="flex items-center gap-2.5 text-rose-400"><div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/20"><Trash2 className="w-5 h-5" /></div><h3 className="font-bold text-base text-white">تأكيد مسح الصنف من المخزون والمستودعات</h3></div>
-              <button onClick={() => setItemToDelete(null)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E3A8A]/50 transition"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="p-6 space-y-4">
+      <WindowModal
+        isOpen={Boolean(itemToDelete)}
+        onClose={() => setItemToDelete(null)}
+        title="تأكيد مسح الصنف من المخزون والمستودعات"
+        icon={<Trash2 className="w-4 h-4 text-rose-400" />}
+        maxWidthClass="max-w-md"
+      >
+        {itemToDelete && (
+            <div className="space-y-4">
               <div className="p-4 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50 space-y-2 text-xs">
                 <div className="flex justify-between items-center text-slate-400 pb-1 border-b border-[#1E3A8A]/50"><span>اسم الصنف:</span><span className="font-bold text-white text-sm">{itemToDelete.nameAr}</span></div>
                 <div className="flex justify-between items-center text-slate-400"><span>كود الصنف (SKU):</span><span className="font-mono text-blue-400 font-bold">{itemToDelete.code}</span></div>
@@ -1301,19 +1307,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <button type="button" onClick={handleConfirmSingleDelete} className="min-h-[40px] px-3 whitespace-nowrap flex items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg shadow-rose-950/50 transition"><Trash2 className="w-4 h-4" /><span>تأكيد مسح الصنف</span></button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+        )}
+      </WindowModal>
 
       {/* Bulk / Clear Items Modal */}
-      {isClearModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-rose-900/60 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
-            <div className="p-5 border-b border-[#1E3A8A]/50 bg-gradient-to-r from-rose-950/60 via-slate-900 to-rose-950/30 flex items-center justify-between">
-              <div className="flex items-center gap-3"><div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400"><Trash2 className="w-5 h-5" /></div><div><h3 className="font-bold text-base text-white">مسح وتفريغ الأصناف من المخزون والمستودعات</h3><p className="text-xs text-slate-400 mt-0.5">اختر نطاق المسح المطلوب لمعالجة بيانات الأصناف والمستودعات</p></div></div>
-              <button onClick={() => setIsClearModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="p-6 space-y-4">
+      <WindowModal
+        isOpen={isClearModalOpen}
+        onClose={() => { setIsClearModalOpen(false); setClearConfirmText(""); }}
+        title="مسح وتفريغ الأصناف من المخزون والمستودعات"
+        subtitle="اختر نطاق المسح المطلوب لمعالجة بيانات الأصناف والمستودعات"
+        icon={<Trash2 className="w-4 h-4 text-rose-400" />}
+        maxWidthClass="max-w-lg"
+      >
+            <div className="space-y-4">
               <div className="space-y-2.5">
                 <label onClick={() => setClearScope("SELECTED")} className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${clearScope === "SELECTED" ? "bg-rose-950/30 border-rose-600/70 shadow-sm" : "bg-[#0A192F]/70 border-[#1E3A8A]/50 hover:border-[#1E3A8A]"} ${selectedItemIds.length === 0 ? "opacity-60" : ""}`}>
                   <input type="radio" name="clearScope" checked={clearScope === "SELECTED"} onChange={() => setClearScope("SELECTED")} className="mt-1 text-rose-600 focus:ring-rose-500" />
@@ -1364,9 +1370,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <button type="button" onClick={handleExecuteClearItems} disabled={(clearScope === "SELECTED" && selectedItemIds.length === 0) || (clearScope === "ZERO_STOCK" && zeroStockItems.length === 0) || (clearScope === "WAREHOUSE" && (clearTargetWarehouse === "ALL" || !clearTargetWarehouse)) || (clearScope === "ALL" && clearConfirmText.trim() !== "تأكيد" && clearConfirmText.trim() !== "مسح")} className="min-h-[40px] px-3 whitespace-nowrap flex items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg shadow-rose-950/50 transition"><Trash2 className="w-4 h-4" /><span>تنفيذ مسح الأصناف</span></button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* Unit Hierarchy Builder / Editor Modal */}
       <UnitHierarchyModal isOpen={isUnitHierarchyModalOpen} onClose={() => setIsUnitHierarchyModalOpen(false)} initialHierarchy={itemFormData.unitHierarchy} baseUnit={itemFormData.unit || "حبة"} itemName={itemFormData.nameAr || "الصنف المخزني"} itemCode={itemFormData.code} itemSellingPrice={Number(itemFormData.sellingPrice) || 0} itemCostPrice={Number(itemFormData.costPrice) || 0} currency={itemFormData.currency || displayCurrency} onSave={(hierarchy) => { setItemFormData((prev) => ({ ...prev, unit: hierarchy.baseUnit || prev.unit, unitHierarchy: hierarchy })); setIsUnitHierarchyModalOpen(false); }} />
@@ -1375,13 +1379,30 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       <MultiUnitInventoryReportModal isOpen={isMultiUnitReportOpen} onClose={() => setIsMultiUnitReportOpen(false)} inventoryItems={inventoryItems} currencies={currencies} companyName="شركة الزرقاء النبيلة" />
 
       {/* Quick Unit Breakdown Preview Modal for a specific Item */}
-      {activePreviewHierarchyItem && activePreviewHierarchyItem.unitHierarchy && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in" dir="rtl" onClick={() => setActivePreviewHierarchyItem(null)}>
-          <div className="bg-[#112240] border border-amber-500/50 rounded-2xl w-full max-w-lg p-5 shadow-2xl text-right animate-scale-up space-y-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between pb-3 border-b border-[#1E3A8A]/50">
-              <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400"><Layers className="w-5 h-5" /></div><div><h3 className="text-sm font-bold text-white">توزيعات ووحدات: {activePreviewHierarchyItem.nameAr}</h3><div className="text-[11px] text-slate-400 font-mono">{activePreviewHierarchyItem.code} | {activePreviewHierarchyItem.category}</div></div></div>
-              <button onClick={() => setActivePreviewHierarchyItem(null)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E3A8A]/50"><X className="w-4 h-4" /></button>
-            </div>
+      <WindowModal
+        isOpen={Boolean(activePreviewHierarchyItem && activePreviewHierarchyItem.unitHierarchy)}
+        onClose={() => setActivePreviewHierarchyItem(null)}
+        title={
+          activePreviewHierarchyItem
+            ? `توزيعات ووحدات: ${activePreviewHierarchyItem.nameAr}`
+            : "توزيعات ووحدات الصنف"
+        }
+        subtitle={
+          activePreviewHierarchyItem
+            ? `${activePreviewHierarchyItem.code} | ${activePreviewHierarchyItem.category}`
+            : ""
+        }
+        icon={<Layers className="w-4 h-4" />}
+        maxWidthClass="max-w-lg"
+        bodyClassName="space-y-4 text-right"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button type="button" onClick={() => setActivePreviewHierarchyItem(null)} className="min-h-[40px] px-3 whitespace-nowrap rounded-xl bg-[#112240] border border-[#1E3A8A]/60 hover:bg-[#1E3A8A]/50 text-slate-200 text-xs font-semibold">إغلاق</button>
+          </div>
+        }
+      >
+        {activePreviewHierarchyItem && activePreviewHierarchyItem.unitHierarchy && (
+          <>
             <div className="p-3 bg-amber-950/40 border border-amber-700/50 rounded-xl text-xs text-amber-300 font-mono text-center">معادلة الصنف: {formatHierarchyEquation(activePreviewHierarchyItem.unitHierarchy)}</div>
             <div className="space-y-2">
               <span className="text-xs font-bold text-slate-300">الرصيد الفعلي المتوفر بالمستودع بجميع الوحدات:</span>
@@ -1404,10 +1425,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </tbody>
               </table>
             </div>
-            <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2"><button type="button" onClick={() => setActivePreviewHierarchyItem(null)} className="min-h-[40px] px-3 whitespace-nowrap rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 hover:bg-[#1E3A8A]/50 text-slate-200 text-xs font-semibold">إغلاق</button></div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </WindowModal>
 
       {/* Units Manager Modal (إدارة الوحدات ومعاملات التحويل) */}
       <UnitsManagerModal

@@ -48,6 +48,7 @@ import { formatMoney } from "../services/erpStorage";
 import { generateZatcaQr } from "../utils/zatca";
 import { universalPrint } from "../utils/printHelper";
 import { BackButton } from "./common/BackButton";
+import { WindowModal } from "./ui/WindowModal";
 
 interface ElectronicInvoicingModuleProps {
   invoices: Invoice[];
@@ -1404,391 +1405,371 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
       )}
 
       {/* 9. Modal: Electronic Invoice Inspector */}
-      {showInspectorModal && inspectingInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] rounded-2xl border border-[#1E3A8A]/60 shadow-2xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 text-slate-200">
-            <div className="p-4.5 bg-[#0A192F] border-b border-[#1E3A8A]/60 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <QrCode className="w-5 h-5 text-[#C9A227]" />
-                <h3 className="font-bold text-sm">
-                  تفاصيل الفاتورة الإلكترونية والختم الرقمي ({inspectingInvoice.invoiceNumber})
-                </h3>
-              </div>
+      <WindowModal
+        isOpen={Boolean(showInspectorModal && inspectingInvoice)}
+        onClose={() => setShowInspectorModal(false)}
+        title={
+          inspectingInvoice
+            ? `تفاصيل الفاتورة الإلكترونية والختم الرقمي (${inspectingInvoice.invoiceNumber})`
+            : "تفاصيل الفاتورة الإلكترونية"
+        }
+        icon={<QrCode className="w-4 h-4" />}
+        maxWidthClass="max-w-2xl"
+        bodyClassName="space-y-6"
+        footer={
+          inspectingInvoice ? (
+            <div className="flex items-center justify-end gap-2">
               <button
-                onClick={() => setShowInspectorModal(false)}
-                className="w-8 h-8 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/50 text-slate-300 hover:text-white flex items-center justify-center text-sm cursor-pointer"
+                onClick={() => onPrintDocument("INVOICE", inspectingInvoice)}
+                className="px-4 py-2 rounded-xl bg-[#112240] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-200 text-xs font-bold transition-all cursor-pointer"
               >
-                ✕
+                طباعة الفاتورة
+              </button>
+              <button
+                onClick={() => handleDownloadXml(inspectingInvoice)}
+                className="px-4 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition-all cursor-pointer"
+              >
+                تنزيل ملف UBL XML
               </button>
             </div>
-
-            <div className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
-              <div className="flex flex-col sm:flex-row items-center gap-6 p-4 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50">
-                <div className="p-2.5 rounded-xl border border-[#C9A227]/40 shadow-sm bg-[#F8FAFC]">
-                  <QRCodeSVG
-                    value={
-                      inspectingInvoice.qrCodeData ||
-                      generateZatcaQr(
-                        sellerInfo.name,
-                        sellerInfo.vatNumber,
-                        (inspectingInvoice.date || "2026-04-18") + "T14:30:00Z",
-                        (inspectingInvoice.grandTotal || inspectingInvoice.totalAmount || 0).toString(),
-                        (inspectingInvoice.taxTotal || inspectingInvoice.taxAmount || 0).toString()
-                      )
-                    }
-                    size={160}
-                    level="M"
-                    bgColor="#F8FAFC"
-                    fgColor="#0A192F"
-                  />
-                </div>
-                <div className="space-y-1.5 text-xs">
-                  <div className="font-bold text-white text-sm">{inspectingInvoice.customerName || inspectingInvoice.partyName}</div>
-                  <div className="text-slate-400">المبلغ الإجمالي: <span className="font-bold text-emerald-400">{inspectingInvoice.grandTotal || inspectingInvoice.totalAmount} {inspectingInvoice.currency || "SAR"}</span></div>
-                  <div className="text-slate-400">ضريبة القيمة المضافة: <span className="font-bold text-[#C9A227]">{inspectingInvoice.taxTotal || inspectingInvoice.taxAmount} {inspectingInvoice.currency || "SAR"}</span></div>
-                  <div className="text-slate-400">تاريخ الإصدار: <span className="font-mono text-slate-200">{inspectingInvoice.date} 14:30:00</span></div>
-                  <div className="text-emerald-400 font-bold flex items-center gap-1 pt-1">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    <span>معتمدة من هيئة الزكاة والضريبة (ZATCA Cleared)</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-300">كود Base64 TLV المستخرج:</label>
-                <div className="p-3 bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl font-mono text-xs text-[#C9A227] break-all select-all">
-                  {inspectingInvoice.qrCodeData ||
+          ) : undefined
+        }
+      >
+        {inspectingInvoice && (
+          <>
+            <div className="flex flex-col sm:flex-row items-center gap-6 p-4 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50">
+              <div className="p-2.5 rounded-xl border border-[#C9A227]/40 shadow-sm bg-[#F8FAFC]">
+                <QRCodeSVG
+                  value={
+                    inspectingInvoice.qrCodeData ||
                     generateZatcaQr(
                       sellerInfo.name,
                       sellerInfo.vatNumber,
                       (inspectingInvoice.date || "2026-04-18") + "T14:30:00Z",
                       (inspectingInvoice.grandTotal || inspectingInvoice.totalAmount || 0).toString(),
                       (inspectingInvoice.taxTotal || inspectingInvoice.taxAmount || 0).toString()
-                    )}
+                    )
+                  }
+                  size={160}
+                  level="M"
+                  bgColor="#F8FAFC"
+                  fgColor="#0A192F"
+                />
+              </div>
+              <div className="space-y-1.5 text-xs">
+                <div className="font-bold text-white text-sm">{inspectingInvoice.customerName || inspectingInvoice.partyName}</div>
+                <div className="text-slate-400">المبلغ الإجمالي: <span className="font-bold text-emerald-400">{inspectingInvoice.grandTotal || inspectingInvoice.totalAmount} {inspectingInvoice.currency || "SAR"}</span></div>
+                <div className="text-slate-400">ضريبة القيمة المضافة: <span className="font-bold text-[#C9A227]">{inspectingInvoice.taxTotal || inspectingInvoice.taxAmount} {inspectingInvoice.currency || "SAR"}</span></div>
+                <div className="text-slate-400">تاريخ الإصدار: <span className="font-mono text-slate-200">{inspectingInvoice.date} 14:30:00</span></div>
+                <div className="text-emerald-400 font-bold flex items-center gap-1 pt-1">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <span>معتمدة من هيئة الزكاة والضريبة (ZATCA Cleared)</span>
                 </div>
               </div>
+            </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1E3A8A]/50">
-                <button
-                  onClick={() => onPrintDocument("INVOICE", inspectingInvoice)}
-                  className="px-4 py-2 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-200 text-xs font-bold transition-all cursor-pointer"
-                >
-                  طباعة الفاتورة
-                </button>
-                <button
-                  onClick={() => handleDownloadXml(inspectingInvoice)}
-                  className="px-4 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition-all cursor-pointer"
-                >
-                  تنزيل ملف UBL XML
-                </button>
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-300">كود Base64 TLV المستخرج:</label>
+              <div className="p-3 bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl font-mono text-xs text-[#C9A227] break-all select-all">
+                {inspectingInvoice.qrCodeData ||
+                  generateZatcaQr(
+                    sellerInfo.name,
+                    sellerInfo.vatNumber,
+                    (inspectingInvoice.date || "2026-04-18") + "T14:30:00Z",
+                    (inspectingInvoice.grandTotal || inspectingInvoice.totalAmount || 0).toString(),
+                    (inspectingInvoice.taxTotal || inspectingInvoice.taxAmount || 0).toString()
+                  )}
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </WindowModal>
 
       {/* 10. Modal: Quick Issue Electronic Invoice with Customers & Items Integration */}
-      {showQuickIssueModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#0A192F]/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] rounded-2xl border border-[#1E3A8A]/60 shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 my-auto text-slate-200">
-            {/* Modal Header */}
-            <div className="p-4 bg-[#0A192F] border-b border-[#1E3A8A]/60 text-white flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 flex items-center justify-center text-[#C9A227]">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm">إصدار فاتورة إلكترونية معتمدة (ZATCA Fatoora)</h3>
-                  <p className="text-[11px] text-slate-400">ربط مباشر مع سجلات العملاء ومخزون الأصناف</p>
-                </div>
-              </div>
+      <WindowModal
+        isOpen={showQuickIssueModal}
+        onClose={() => setShowQuickIssueModal(false)}
+        title="إصدار فاتورة إلكترونية معتمدة (ZATCA Fatoora)"
+        subtitle="ربط مباشر مع سجلات العملاء ومخزون الأصناف"
+        icon={<Sparkles className="w-4 h-4" />}
+        maxWidthClass="max-w-3xl"
+        bodyClassName="space-y-4 text-xs"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowQuickIssueModal(false)}
+              className="px-4 py-2.5 rounded-xl bg-[#112240] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-200 text-xs font-bold transition-all cursor-pointer"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              onClick={handleQuickIssue}
+              className="px-6 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black shadow-md transition-all cursor-pointer flex items-center gap-2"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>إصدار وتشفير الفاتورة في منظومة ZATCA</span>
+            </button>
+          </div>
+        }
+      >
+        {/* Top Row: Invoice Type & Payment Method & Currency */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Invoice Type */}
+          <div className="sm:col-span-1">
+            <label className="block font-bold text-slate-300 mb-1">نوع الفاتورة:</label>
+            <div className="grid grid-cols-2 gap-1.5">
               <button
-                onClick={() => setShowQuickIssueModal(false)}
-                className="w-8 h-8 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/50 text-slate-300 hover:text-white flex items-center justify-center text-sm cursor-pointer transition-colors"
+                type="button"
+                onClick={() => setQuickInvoiceType("B2B")}
+                className={`py-2 px-2 rounded-xl border text-center font-bold transition-all cursor-pointer ${
+                  quickInvoiceType === "B2B"
+                    ? "bg-sky-500/20 border-sky-400 text-sky-300 ring-1 ring-sky-400/50"
+                    : "bg-[#0A192F] border-[#1E3A8A]/50 text-slate-400 hover:text-white"
+                }`}
               >
-                ✕
+                B2B ضريبية
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickInvoiceType("B2C")}
+                className={`py-2 px-2 rounded-xl border text-center font-bold transition-all cursor-pointer ${
+                  quickInvoiceType === "B2C"
+                    ? "bg-emerald-500/20 border-emerald-400 text-emerald-300 ring-1 ring-emerald-400/50"
+                    : "bg-[#0A192F] border-[#1E3A8A]/50 text-slate-400 hover:text-white"
+                }`}
+              >
+                B2C مبسطة
               </button>
             </div>
+          </div>
 
-            <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              {/* Top Row: Invoice Type & Payment Method & Currency */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {/* Invoice Type */}
-                <div className="sm:col-span-1">
-                  <label className="block font-bold text-slate-300 mb-1">نوع الفاتورة:</label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setQuickInvoiceType("B2B")}
-                      className={`py-2 px-2 rounded-xl border text-center font-bold transition-all cursor-pointer ${
-                        quickInvoiceType === "B2B"
-                          ? "bg-sky-500/20 border-sky-400 text-sky-300 ring-1 ring-sky-400/50"
-                          : "bg-[#0A192F] border-[#1E3A8A]/50 text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      B2B ضريبية
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuickInvoiceType("B2C")}
-                      className={`py-2 px-2 rounded-xl border text-center font-bold transition-all cursor-pointer ${
-                        quickInvoiceType === "B2C"
-                          ? "bg-emerald-500/20 border-emerald-400 text-emerald-300 ring-1 ring-emerald-400/50"
-                          : "bg-[#0A192F] border-[#1E3A8A]/50 text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      B2C مبسطة
-                    </button>
-                  </div>
-                </div>
+          {/* Currency */}
+          <div>
+            <label className="block font-bold text-slate-300 mb-1">عملة الفاتورة:</label>
+            <select
+              value={quickCurrency}
+              onChange={(e) => setQuickCurrency(e.target.value as CurrencyCode)}
+              className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl p-2 font-bold text-slate-200 focus:outline-none focus:border-[#C9A227]"
+            >
+              <option value="SAR">ريال سعودي (SAR)</option>
+              <option value="YER">ريال يمني (YER)</option>
+              <option value="USD">دولار أمريكي (USD)</option>
+              <option value="AED">درهم إماراتي (AED)</option>
+            </select>
+          </div>
 
-                {/* Currency */}
-                <div>
-                  <label className="block font-bold text-slate-300 mb-1">عملة الفاتورة:</label>
-                  <select
-                    value={quickCurrency}
-                    onChange={(e) => setQuickCurrency(e.target.value as CurrencyCode)}
-                    className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl p-2 font-bold text-slate-200 focus:outline-none focus:border-[#C9A227]"
-                  >
-                    <option value="SAR">ريال سعودي (SAR)</option>
-                    <option value="YER">ريال يمني (YER)</option>
-                    <option value="USD">دولار أمريكي (USD)</option>
-                    <option value="AED">درهم إماراتي (AED)</option>
-                  </select>
-                </div>
-
-                {/* Payment Method */}
-                <div>
-                  <label className="block font-bold text-slate-300 mb-1">طريقة السداد:</label>
-                  <select
-                    value={quickPaymentMethod}
-                    onChange={(e) => setQuickPaymentMethod(e.target.value as InvoicePaymentMethod)}
-                    className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl p-2 font-bold text-slate-200 focus:outline-none focus:border-[#C9A227]"
-                  >
-                    <option value="CASH">نقداً (Cash)</option>
-                    <option value="BANK">تحويل بنكي / مدى (Bank)</option>
-                    <option value="CREDIT">آجل / ذمم مدينة (Credit)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Customer Selection Section */}
-              <div className="p-3.5 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-white font-bold">
-                    <UserCheck className="w-4 h-4 text-[#C9A227]" />
-                    <span>بيانات العميل / المشتري:</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400">اختر من القائمة أو أدخل يدوياً</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Registered Customer Dropdown */}
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">اختيار عميل مسجل:</label>
-                    <select
-                      value={selectedCustomerId}
-                      onChange={(e) => handleSelectCustomer(e.target.value)}
-                      className="w-full bg-[#112240] border border-[#1E3A8A]/60 rounded-xl p-2 font-medium text-slate-200 focus:outline-none focus:border-[#C9A227]"
-                    >
-                      <option value="">-- إدخال مخصص / عميل نقدي --</option>
-                      {customers.map((cust) => (
-                        <option key={cust.id} value={cust.id}>
-                          {cust.nameAr || cust.name} {cust.taxNumber ? `(ضريبي: ${cust.taxNumber})` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Customer Name Input */}
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">اسم العميل المطبوع بالفاتورة:</label>
-                    <input
-                      type="text"
-                      value={quickCustomerName}
-                      onChange={(e) => setQuickCustomerName(e.target.value)}
-                      placeholder="مثال: شركة الأعمال المتحدة للتجارة"
-                      className="w-full bg-[#112240] border border-[#1E3A8A]/60 rounded-xl p-2 font-bold text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#C9A227]"
-                    />
-                  </div>
-                </div>
-
-                {/* Buyer VAT (for B2B or Tax Invoices) */}
-                {quickInvoiceType === "B2B" && (
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">
-                      الرقم الضريبي للمشتري (15 خانة الزكاة والضريبة):
-                    </label>
-                    <input
-                      type="text"
-                      value={quickBuyerVat}
-                      onChange={(e) => setQuickBuyerVat(e.target.value)}
-                      placeholder="300000000000003"
-                      className="w-full bg-[#112240] border border-[#1E3A8A]/60 rounded-xl p-2 font-mono font-bold text-slate-200 focus:outline-none focus:border-[#C9A227]"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Items / Products Section */}
-              <div className="p-3.5 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-white font-bold">
-                    <Package className="w-4 h-4 text-sky-400" />
-                    <span>بنود الأصناف والخدمات ({quickItems.length}):</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddItemRow}
-                    className="flex items-center gap-1 px-3 py-1 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-[11px] font-black transition-all cursor-pointer shadow-sm"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>إضافة صنف آخر</span>
-                  </button>
-                </div>
-
-                {/* Items List */}
-                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                  {quickItems.map((itemRow, index) => {
-                    const rowLineTotal = (Number(itemRow.unitPrice) || 0) * (Number(itemRow.quantity) || 0);
-                    const rowTax = rowLineTotal * ((Number(itemRow.taxRate) || 0) / 100);
-                    return (
-                      <div
-                        key={itemRow.id}
-                        className="p-3 bg-[#112240] rounded-xl border border-[#1E3A8A]/50 shadow-sm space-y-2"
-                      >
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                          {/* Item Selector from Inventory */}
-                          <div className="sm:col-span-4">
-                            <label className="block text-[10px] text-slate-400 mb-0.5">اختيار من المخزون:</label>
-                            <select
-                              value={itemRow.itemId || ""}
-                              onChange={(e) => handleSelectInventoryItem(itemRow.id, e.target.value)}
-                              className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-medium text-slate-200"
-                            >
-                              <option value="">-- بند مخصص --</option>
-                              {inventoryItems.map((inv) => (
-                                <option key={inv.id} value={inv.id}>
-                                  {inv.nameAr || inv.name} ({inv.sellingPrice} ر.س)
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          {/* Item Description */}
-                          <div className="sm:col-span-3">
-                            <label className="block text-[10px] text-slate-400 mb-0.5">بيان الصنف:</label>
-                            <input
-                              type="text"
-                              value={itemRow.description}
-                              onChange={(e) => handleUpdateItemRow(itemRow.id, "description", e.target.value)}
-                              className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-bold text-slate-200"
-                              placeholder="اسم الصنف أو الخدمة"
-                            />
-                          </div>
-
-                          {/* Quantity */}
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-slate-400 mb-0.5">الكمية:</label>
-                            <input
-                              type="number"
-                              min="1"
-                              value={itemRow.quantity}
-                              onChange={(e) => handleUpdateItemRow(itemRow.id, "quantity", Number(e.target.value) || 1)}
-                              className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-mono font-bold text-slate-200 text-center"
-                            />
-                          </div>
-
-                          {/* Unit Price */}
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-slate-400 mb-0.5">السعر الفردي:</label>
-                            <input
-                              type="number"
-                              min="0"
-                              value={itemRow.unitPrice}
-                              onChange={(e) => handleUpdateItemRow(itemRow.id, "unitPrice", Number(e.target.value) || 0)}
-                              className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-mono font-bold text-slate-200 text-center"
-                            />
-                          </div>
-
-                          {/* Delete Action */}
-                          <div className="sm:col-span-1 flex justify-center pt-3 sm:pt-0">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItemRow(itemRow.id)}
-                              disabled={quickItems.length <= 1}
-                              className="w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/30 text-rose-400 disabled:opacity-30 flex items-center justify-center cursor-pointer transition-colors"
-                              title="حذف البند"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Row Subtotal Calculation details */}
-                        <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#1E3A8A]/40 text-slate-400 font-mono">
-                          <div className="flex items-center gap-2">
-                            <span>نسبة الضريبة:</span>
-                            <select
-                              value={itemRow.taxRate}
-                              onChange={(e) => handleUpdateItemRow(itemRow.id, "taxRate", Number(e.target.value))}
-                              className="bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 rounded px-1.5 py-0.5 text-[10px] font-bold"
-                            >
-                              <option value={15}>15% (KSA)</option>
-                              <option value={5}>5% (مخفضة)</option>
-                              <option value={0}>0% (معفاة)</option>
-                            </select>
-                          </div>
-                          <div className="flex items-center gap-3 font-semibold">
-                            <span className="text-slate-300">قبل الضريبة: {rowLineTotal.toLocaleString()} {quickCurrency}</span>
-                            <span className="text-[#C9A227]">الضريبة: {rowTax.toFixed(2)} {quickCurrency}</span>
-                            <span className="text-emerald-400 font-bold">الإجمالي: {(rowLineTotal + rowTax).toFixed(2)} {quickCurrency}</span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Summary Calculation Card */}
-              <div className="p-4 rounded-xl bg-[#0A192F] border border-[#C9A227]/40 space-y-1.5 font-mono text-xs">
-                <div className="flex justify-between text-slate-400">
-                  <span>المجموع قبل الضريبة (Subtotal):</span>
-                  <span className="font-bold text-slate-200">{quickSubtotal.toFixed(2)} {quickCurrency}</span>
-                </div>
-                <div className="flex justify-between text-slate-400">
-                  <span>إجمالي ضريبة القيمة المضافة (VAT):</span>
-                  <span className="font-bold text-[#C9A227]">{quickTotalTax.toFixed(2)} {quickCurrency}</span>
-                </div>
-                <div className="flex justify-between text-white font-black text-sm pt-2 border-t border-[#1E3A8A]/50">
-                  <span>المبلغ الإجمالي النهائي (Grand Total):</span>
-                  <span className="text-emerald-400">{quickGrandTotal.toFixed(2)} {quickCurrency}</span>
-                </div>
-              </div>
-
-              {/* Submit Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1E3A8A]/50 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowQuickIssueModal(false)}
-                  className="px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-200 font-bold transition-all cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="button"
-                  onClick={handleQuickIssue}
-                  className="px-6 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black shadow-md transition-all cursor-pointer flex items-center gap-2"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>إصدار وتشفير الفاتورة في منظومة ZATCA</span>
-                </button>
-              </div>
-            </div>
+          {/* Payment Method */}
+          <div>
+            <label className="block font-bold text-slate-300 mb-1">طريقة السداد:</label>
+            <select
+              value={quickPaymentMethod}
+              onChange={(e) => setQuickPaymentMethod(e.target.value as InvoicePaymentMethod)}
+              className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl p-2 font-bold text-slate-200 focus:outline-none focus:border-[#C9A227]"
+            >
+              <option value="CASH">نقداً (Cash)</option>
+              <option value="BANK">تحويل بنكي / مدى (Bank)</option>
+              <option value="CREDIT">آجل / ذمم مدينة (Credit)</option>
+            </select>
           </div>
         </div>
-      )}
+
+        {/* Customer Selection Section */}
+        <div className="p-3.5 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-white font-bold">
+              <UserCheck className="w-4 h-4 text-[#C9A227]" />
+              <span>بيانات العميل / المشتري:</span>
+            </div>
+            <span className="text-[10px] text-slate-400">اختر من القائمة أو أدخل يدوياً</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Registered Customer Dropdown */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-400 mb-1">اختيار عميل مسجل:</label>
+              <select
+                value={selectedCustomerId}
+                onChange={(e) => handleSelectCustomer(e.target.value)}
+                className="w-full bg-[#112240] border border-[#1E3A8A]/60 rounded-xl p-2 font-medium text-slate-200 focus:outline-none focus:border-[#C9A227]"
+              >
+                <option value="">-- إدخال مخصص / عميل نقدي --</option>
+                {customers.map((cust) => (
+                  <option key={cust.id} value={cust.id}>
+                    {cust.nameAr || cust.name} {cust.taxNumber ? `(ضريبي: ${cust.taxNumber})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Customer Name Input */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-400 mb-1">اسم العميل المطبوع بالفاتورة:</label>
+              <input
+                type="text"
+                value={quickCustomerName}
+                onChange={(e) => setQuickCustomerName(e.target.value)}
+                placeholder="مثال: شركة الأعمال المتحدة للتجارة"
+                className="w-full bg-[#112240] border border-[#1E3A8A]/60 rounded-xl p-2 font-bold text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#C9A227]"
+              />
+            </div>
+          </div>
+
+          {/* Buyer VAT (for B2B or Tax Invoices) */}
+          {quickInvoiceType === "B2B" && (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-400 mb-1">
+                الرقم الضريبي للمشتري (15 خانة الزكاة والضريبة):
+              </label>
+              <input
+                type="text"
+                value={quickBuyerVat}
+                onChange={(e) => setQuickBuyerVat(e.target.value)}
+                placeholder="300000000000003"
+                className="w-full bg-[#112240] border border-[#1E3A8A]/60 rounded-xl p-2 font-mono font-bold text-slate-200 focus:outline-none focus:border-[#C9A227]"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Items / Products Section */}
+        <div className="p-3.5 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-white font-bold">
+              <Package className="w-4 h-4 text-sky-400" />
+              <span>بنود الأصناف والخدمات ({quickItems.length}):</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleAddItemRow}
+              className="flex items-center gap-1 px-3 py-1 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-[11px] font-black transition-all cursor-pointer shadow-sm"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>إضافة صنف آخر</span>
+            </button>
+          </div>
+
+          {/* Items List */}
+          <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+            {quickItems.map((itemRow) => {
+              const rowLineTotal = (Number(itemRow.unitPrice) || 0) * (Number(itemRow.quantity) || 0);
+              const rowTax = rowLineTotal * ((Number(itemRow.taxRate) || 0) / 100);
+              return (
+                <div
+                  key={itemRow.id}
+                  className="p-3 bg-[#112240] rounded-xl border border-[#1E3A8A]/50 shadow-sm space-y-2"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    {/* Item Selector from Inventory */}
+                    <div className="sm:col-span-4">
+                      <label className="block text-[10px] text-slate-400 mb-0.5">اختيار من المخزون:</label>
+                      <select
+                        value={itemRow.itemId || ""}
+                        onChange={(e) => handleSelectInventoryItem(itemRow.id, e.target.value)}
+                        className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-medium text-slate-200"
+                      >
+                        <option value="">-- بند مخصص --</option>
+                        {inventoryItems.map((inv) => (
+                          <option key={inv.id} value={inv.id}>
+                            {inv.nameAr || inv.name} ({inv.sellingPrice} ر.س)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Item Description */}
+                    <div className="sm:col-span-3">
+                      <label className="block text-[10px] text-slate-400 mb-0.5">بيان الصنف:</label>
+                      <input
+                        type="text"
+                        value={itemRow.description}
+                        onChange={(e) => handleUpdateItemRow(itemRow.id, "description", e.target.value)}
+                        className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-bold text-slate-200"
+                        placeholder="اسم الصنف أو الخدمة"
+                      />
+                    </div>
+
+                    {/* Quantity */}
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] text-slate-400 mb-0.5">الكمية:</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={itemRow.quantity}
+                        onChange={(e) => handleUpdateItemRow(itemRow.id, "quantity", Number(e.target.value) || 1)}
+                        className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-mono font-bold text-slate-200 text-center"
+                      />
+                    </div>
+
+                    {/* Unit Price */}
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] text-slate-400 mb-0.5">السعر الفردي:</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={itemRow.unitPrice}
+                        onChange={(e) => handleUpdateItemRow(itemRow.id, "unitPrice", Number(e.target.value) || 0)}
+                        className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-mono font-bold text-slate-200 text-center"
+                      />
+                    </div>
+
+                    {/* Delete Action */}
+                    <div className="sm:col-span-1 flex justify-center pt-3 sm:pt-0">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItemRow(itemRow.id)}
+                        disabled={quickItems.length <= 1}
+                        className="w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/30 text-rose-400 disabled:opacity-30 flex items-center justify-center cursor-pointer transition-colors"
+                        title="حذف البند"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Row Subtotal Calculation details */}
+                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#1E3A8A]/40 text-slate-400 font-mono">
+                    <div className="flex items-center gap-2">
+                      <span>نسبة الضريبة:</span>
+                      <select
+                        value={itemRow.taxRate}
+                        onChange={(e) => handleUpdateItemRow(itemRow.id, "taxRate", Number(e.target.value))}
+                        className="bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 rounded px-1.5 py-0.5 text-[10px] font-bold"
+                      >
+                        <option value={15}>15% (KSA)</option>
+                        <option value={5}>5% (مخفضة)</option>
+                        <option value={0}>0% (معفاة)</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-3 font-semibold">
+                      <span className="text-slate-300">قبل الضريبة: {rowLineTotal.toLocaleString()} {quickCurrency}</span>
+                      <span className="text-[#C9A227]">الضريبة: {rowTax.toFixed(2)} {quickCurrency}</span>
+                      <span className="text-emerald-400 font-bold">الإجمالي: {(rowLineTotal + rowTax).toFixed(2)} {quickCurrency}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Summary Calculation Card */}
+        <div className="p-4 rounded-xl bg-[#0A192F] border border-[#C9A227]/40 space-y-1.5 font-mono text-xs">
+          <div className="flex justify-between text-slate-400">
+            <span>المجموع قبل الضريبة (Subtotal):</span>
+            <span className="font-bold text-slate-200">{quickSubtotal.toFixed(2)} {quickCurrency}</span>
+          </div>
+          <div className="flex justify-between text-slate-400">
+            <span>إجمالي ضريبة القيمة المضافة (VAT):</span>
+            <span className="font-bold text-[#C9A227]">{quickTotalTax.toFixed(2)} {quickCurrency}</span>
+          </div>
+          <div className="flex justify-between text-white font-black text-sm pt-2 border-t border-[#1E3A8A]/50">
+            <span>المبلغ الإجمالي النهائي (Grand Total):</span>
+            <span className="text-emerald-400">{quickGrandTotal.toFixed(2)} {quickCurrency}</span>
+          </div>
+        </div>
+      </WindowModal>
     </div>
   );
 };

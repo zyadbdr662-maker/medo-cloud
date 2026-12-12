@@ -14,6 +14,7 @@ import { fetchVendors, createVendor, deleteVendor } from "../services/vendorServ
 import { Toast } from "./Toast";
 import { supabase } from "../lib/supabaseClient";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
+import { WindowModal } from "./ui/WindowModal";
 
 function generateSafeUuid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -746,63 +747,57 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
       )}
 
       {/* Modal: Add Vendor */}
-      {showAddVendorModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4">
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 rounded-2xl p-6 w-full max-w-md shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3 mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-[#C9A227]" />
-                إضافة مورد جديد
-              </h3>
-              <button onClick={() => setShowAddVendorModal(false)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-400 hover:text-white rounded-lg"><X className="w-5 h-5" /></button>
-            </div>
-
-            <form onSubmit={handleSaveNewVendor} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">اسم المورد *</label>
-                <input
-                  type="text"
-                  placeholder="مثال: شركة الفا للتوريدات"
-                  value={vendNameAr}
-                  onChange={e => setVendNameAr(e.target.value)}
-                  className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-[#C9A227] transition-colors"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">رقم الهاتف</label>
-                <input
-                  type="text"
-                  placeholder="777123456"
-                  value={vendPhone}
-                  onChange={e => setVendPhone(e.target.value)}
-                  className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-[#C9A227] transition-colors"
-                  dir="ltr"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">المدينة</label>
-                <input
-                  type="text"
-                  placeholder="صنعاء"
-                  value={vendCity}
-                  onChange={e => setVendCity(e.target.value)}
-                  className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-[#C9A227] transition-colors"
-                />
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-[#1E3A8A]/50">
-                <button type="button" onClick={() => setShowAddVendorModal(false)} className="min-h-[40px] px-3 py-2 rounded-lg bg-[#0A192F] text-slate-200 border border-[#1E3A8A]/50 hover:bg-[#1E3A8A]/40 whitespace-nowrap transition-colors">إلغاء</button>
-                <button type="submit" className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors">
-                  <CheckCircle2 className="w-4 h-4" /> حفظ المورد
-                </button>
-              </div>
-            </form>
+      <WindowModal
+        isOpen={showAddVendorModal}
+        onClose={() => setShowAddVendorModal(false)}
+        title="إضافة مورد جديد"
+        icon={<Building2 className="w-4 h-4" />}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveNewVendor} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1">اسم المورد *</label>
+            <input
+              type="text"
+              placeholder="مثال: شركة الفا للتوريدات"
+              value={vendNameAr}
+              onChange={e => setVendNameAr(e.target.value)}
+              className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-[#C9A227] transition-colors"
+              required
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1">رقم الهاتف</label>
+            <input
+              type="text"
+              placeholder="777123456"
+              value={vendPhone}
+              onChange={e => setVendPhone(e.target.value)}
+              className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-[#C9A227] transition-colors"
+              dir="ltr"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1">المدينة</label>
+            <input
+              type="text"
+              placeholder="صنعاء"
+              value={vendCity}
+              onChange={e => setVendCity(e.target.value)}
+              className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-[#C9A227] transition-colors"
+            />
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-[#1E3A8A]/50">
+            <button type="button" onClick={() => setShowAddVendorModal(false)} className="min-h-[40px] px-3 py-2 rounded-lg bg-[#0A192F] text-slate-200 border border-[#1E3A8A]/50 hover:bg-[#1E3A8A]/40 whitespace-nowrap transition-colors">إلغاء</button>
+            <button type="submit" className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors">
+              <CheckCircle2 className="w-4 h-4" /> حفظ المورد
+            </button>
+          </div>
+        </form>
+      </WindowModal>
 
       {/* Toast */}
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}

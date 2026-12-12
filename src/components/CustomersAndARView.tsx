@@ -22,6 +22,7 @@ import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../s
 import { BalanceAttestationModal } from "./common/BalanceAttestationModal";
 import { ClientCorrespondenceModal } from "./common/ClientCorrespondenceModal";
 import { upsertCustomer } from "../services/supabaseARService";
+import { WindowModal } from "./ui/WindowModal";
 
 type CustomerWithCredit = Customer & {
   creditHold?: boolean;
@@ -1411,17 +1412,22 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
       </div>
 
       {/* Modal: SAP Fiori 360° */}
-      {selectedCustomer && (
-        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-4xl shadow-2xl flex flex-col my-8 max-h-[90vh]">
-            <div className="p-5 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F] shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-[#1E3A8A] flex items-center justify-center text-[#C9A227] font-bold text-xl border border-[#C9A227]/30">{(selectedCustomer.nameAr || "ع").substring(0, 1)}</div>
-                <div><h2 className="text-lg font-bold text-white">{selectedCustomer.nameAr || "عميل"}</h2><p className="text-xs text-slate-400">كود العميل: {selectedCustomer.id} | الهاتف: {selectedCustomer.phone || "غير مسجل"}</p></div>
-              </div>
-              <button onClick={() => setSelectedCustomer(null)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-white hover:bg-[#1E3A8A] rounded-lg transition-colors"><X className="w-5 h-5" /></button>
-            </div>
-
+      <WindowModal
+        isOpen={Boolean(selectedCustomer)}
+        onClose={() => setSelectedCustomer(null)}
+        title={selectedCustomer?.nameAr || "عميل"}
+        subtitle={
+          selectedCustomer
+            ? `كود العميل: ${selectedCustomer.id} | الهاتف: ${selectedCustomer.phone || "غير مسجل"}`
+            : ""
+        }
+        icon={<Users className="w-4 h-4" />}
+        maxWidthClass="max-w-4xl"
+        zIndexClass="z-[99999]"
+        bodyClassName="p-0 flex flex-col"
+      >
+        {selectedCustomer && (
+          <>
             <div className="flex flex-wrap items-center gap-2 px-6 pt-4 border-b border-[#1E3A8A]/50 shrink-0">
               <button onClick={() => setCustomer360Tab("OVERVIEW")} className={`min-h-[40px] pb-2 px-3 text-sm font-bold flex items-center gap-1.5 border-b-2 whitespace-nowrap transition-all ${customer360Tab === "OVERVIEW" ? "border-[#C9A227] text-[#C9A227]" : "border-transparent text-slate-400 hover:text-white"}`}><Briefcase className="w-4 h-4"/> النظرة المالية</button>
               <button onClick={() => setCustomer360Tab("COMMUNICATION")} className={`min-h-[40px] pb-2 px-3 text-sm font-bold flex items-center gap-1.5 border-b-2 whitespace-nowrap transition-all ${customer360Tab === "COMMUNICATION" ? "border-[#C9A227] text-[#C9A227]" : "border-transparent text-slate-400 hover:text-white"}`}><MessageSquare className="w-4 h-4"/> سجل التواصل ({getCustomerLogs(selectedCustomer.id).length})</button>
@@ -1531,72 +1537,85 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </WindowModal>
 
       {/* Modal: Add Communication Log */}
-      {isAddLogOpen && (
-        <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-md shadow-2xl my-8">
-            <div className="p-4 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F]">
-              <h3 className="font-bold text-white flex items-center gap-2"><MessageSquare className="w-4 h-4 text-[#C9A227]"/> تسجيل تفاعل جديد</h3>
-              <button onClick={() => setIsAddLogOpen(false)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-400 hover:text-white rounded-lg"><X className="w-4 h-4"/></button>
+      <WindowModal
+        isOpen={isAddLogOpen}
+        onClose={() => setIsAddLogOpen(false)}
+        title="تسجيل تفاعل جديد"
+        icon={<MessageSquare className="w-4 h-4" />}
+        maxWidthClass="max-w-md"
+        zIndexClass="z-[999999]"
+        bodyClassName="space-y-3"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button onClick={() => setIsAddLogOpen(false)} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-300 rounded-xl text-xs font-bold hover:bg-[#1E3A8A] whitespace-nowrap">إلغاء</button>
+            <button onClick={handleAddCommunicationLog} className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"><CheckCircle2 className="w-4 h-4"/> حفظ التفاعل</button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          {!selectedCustomer && (
+            <div>
+              <label className="block text-xs font-bold text-slate-300 mb-1">العميل</label>
+              <select value={logCustomerId} onChange={(e) => setLogCustomerId(e.target.value)} className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C9A227]">
+                <option value="">-- اختر العميل --</option>
+                {safeCustomers.map(c => <option key={c.id} value={c.id}>{c.nameAr || "عميل"}</option>)}
+              </select>
             </div>
-            <div className="p-4 space-y-3">
-              {!selectedCustomer && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">العميل</label>
-                  <select value={logCustomerId} onChange={(e) => setLogCustomerId(e.target.value)} className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C9A227]">
-                    <option value="">-- اختر العميل --</option>
-                    {safeCustomers.map(c => <option key={c.id} value={c.id}>{c.nameAr || "عميل"}</option>)}
-                  </select>
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">نوع التفاعل</label>
-                <select value={newLog.type} onChange={(e) => setNewLog({...newLog, type: e.target.value as any})} className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C9A227]">
-                  <option value="CALL">مكالمة هاتفية</option>
-                  <option value="WHATSAPP">واتساب</option>
-                  <option value="EMAIL">بريد إلكتروني</option>
-                  <option value="MEETING">اجتماع</option>
-                  <option value="VISIT">زيارة ميدانية</option>
-                  <option value="NOTE">ملاحظة</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">التاريخ</label>
-                <input type="date" value={newLog.date} onChange={(e) => setNewLog({...newLog, date: e.target.value})} className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C9A227]"/>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">ملخص التفاعل *</label>
-                <textarea rows={3} value={newLog.summary} onChange={(e) => setNewLog({...newLog, summary: e.target.value})} placeholder="مثال: تمت مناقشة الرصيد المستحق..." className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C9A227] resize-none"/>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-amber-400 mb-1">موعد المتابعة (اختياري)</label>
-                <input type="date" value={newLog.nextFollowUp} onChange={(e) => setNewLog({...newLog, nextFollowUp: e.target.value})} className="w-full bg-[#0A192F] border border-amber-900/50 rounded-xl px-3 py-2 text-xs text-amber-200 focus:outline-none focus:border-[#C9A227]"/>
-              </div>
-            </div>
-            <div className="p-4 border-t border-[#1E3A8A] flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-              <button onClick={() => setIsAddLogOpen(false)} className="min-h-[40px] px-3 py-2 bg-[#0A192F] text-slate-300 rounded-xl text-xs font-bold hover:bg-[#1E3A8A] whitespace-nowrap">إلغاء</button>
-              <button onClick={handleAddCommunicationLog} className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"><CheckCircle2 className="w-4 h-4"/> حفظ التفاعل</button>
-            </div>
+          )}
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1">نوع التفاعل</label>
+            <select value={newLog.type} onChange={(e) => setNewLog({...newLog, type: e.target.value as any})} className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C9A227]">
+              <option value="CALL">مكالمة هاتفية</option>
+              <option value="WHATSAPP">واتساب</option>
+              <option value="EMAIL">بريد إلكتروني</option>
+              <option value="MEETING">اجتماع</option>
+              <option value="VISIT">زيارة ميدانية</option>
+              <option value="NOTE">ملاحظة</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1">التاريخ</label>
+            <input type="date" value={newLog.date} onChange={(e) => setNewLog({...newLog, date: e.target.value})} className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C9A227]"/>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1">ملخص التفاعل *</label>
+            <textarea rows={3} value={newLog.summary} onChange={(e) => setNewLog({...newLog, summary: e.target.value})} placeholder="مثال: تمت مناقشة الرصيد المستحق..." className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C9A227] resize-none"/>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-amber-400 mb-1">موعد المتابعة (اختياري)</label>
+            <input type="date" value={newLog.nextFollowUp} onChange={(e) => setNewLog({...newLog, nextFollowUp: e.target.value})} className="w-full bg-[#0A192F] border border-amber-900/50 rounded-xl px-3 py-2 text-xs text-amber-200 focus:outline-none focus:border-[#C9A227]"/>
           </div>
         </div>
-      )}
+      </WindowModal>
 
       {/* Modal: Import Customers */}
-      {isImportModalOpen && (
-        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-4xl shadow-2xl flex flex-col my-8 max-h-[90vh]">
-            <div className="p-5 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F] shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#1E3A8A] text-[#C9A227] flex items-center justify-center border border-[#C9A227]/30"><Upload className="w-5 h-5" /></div>
-                <div><h2 className="text-lg font-bold text-white">استيراد العملاء (SAP LSMW)</h2><p className="text-xs text-slate-400">يدعم آلاف العملاء — معالجة على دفعات</p></div>
-              </div>
-              <button onClick={() => { setIsImportModalOpen(false); handleResetImport(); }} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-white hover:bg-[#1E3A8A] rounded-lg transition-colors"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="p-6 overflow-y-auto space-y-6">
+      <WindowModal
+        isOpen={isImportModalOpen}
+        onClose={() => { setIsImportModalOpen(false); handleResetImport(); }}
+        title="استيراد العملاء (SAP LSMW)"
+        subtitle="يدعم آلاف العملاء — معالجة على دفعات"
+        icon={<Upload className="w-4 h-4" />}
+        maxWidthClass="max-w-4xl"
+        zIndexClass="z-[99999]"
+        bodyClassName="space-y-6"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button onClick={() => { setIsImportModalOpen(false); handleResetImport(); }} disabled={isProcessing} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-300 rounded-xl text-xs font-bold hover:bg-[#1E3A8A] whitespace-nowrap transition-colors disabled:opacity-50">إلغاء</button>
+            {importStage === "PREVIEW" && (
+              <button onClick={handleResetImport} disabled={isProcessing} className="min-h-[40px] px-3 py-2 bg-[#112240] text-amber-300 border border-amber-900/50 rounded-xl text-xs font-bold hover:bg-[#1E3A8A] whitespace-nowrap transition-colors disabled:opacity-50">إعادة الرفع</button>
+            )}
+            <button onClick={handleExecuteImport} disabled={importedData.length === 0 || isProcessing || isParsing} className={`min-h-[40px] px-5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-all ${importedData.length > 0 && !isProcessing && !isParsing ? "bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white shadow-lg border border-[#C9A227]/30" : "bg-slate-800 text-slate-500 cursor-not-allowed"}`}>
+              {isProcessing ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"/> جاري التنفيذ...</> : <><CheckCircle2 className="w-4 h-4 text-[#C9A227]"/> تنفيذ الاستيراد</>}
+            </button>
+          </div>
+        }
+      >
+            <div className="space-y-6">
               <div className="bg-[#0A192F] border border-[#1E3A8A] rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div><h3 className="text-sm font-bold text-white">الخطوة 1: تحميل القالب</h3><p className="text-xs text-slate-400 mt-1">قالب Excel (.xlsx) و CSV جاهز لاستيراد بيانات العملاء.</p></div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1671,29 +1690,24 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                 </div>
               )}
             </div>
-
-            <div className="p-5 border-t border-[#1E3A8A] flex flex-col-reverse sm:flex-row sm:justify-end gap-2 bg-[#0A192F] shrink-0">
-              <button onClick={() => { setIsImportModalOpen(false); handleResetImport(); }} disabled={isProcessing} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-300 rounded-xl text-xs font-bold hover:bg-[#1E3A8A] whitespace-nowrap transition-colors disabled:opacity-50">إلغاء</button>
-              {importStage === "PREVIEW" && (
-                <button onClick={handleResetImport} disabled={isProcessing} className="min-h-[40px] px-3 py-2 bg-[#112240] text-amber-300 border border-amber-900/50 rounded-xl text-xs font-bold hover:bg-[#1E3A8A] whitespace-nowrap transition-colors disabled:opacity-50">إعادة الرفع</button>
-              )}
-              <button onClick={handleExecuteImport} disabled={importedData.length === 0 || isProcessing || isParsing} className={`min-h-[40px] px-5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-all ${importedData.length > 0 && !isProcessing && !isParsing ? "bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white shadow-lg border border-[#C9A227]/30" : "bg-slate-800 text-slate-500 cursor-not-allowed"}`}>
-                {isProcessing ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"/> جاري التنفيذ...</> : <><CheckCircle2 className="w-4 h-4 text-[#C9A227]"/> تنفيذ الاستيراد</>}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* Modal: Add Customer */}
-      {isAddCustomerModalOpen && (
-        <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-md shadow-2xl my-8">
-            <div className="p-4 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F]">
-              <h3 className="font-bold text-white flex items-center gap-2"><Users className="w-4 h-4 text-[#C9A227]"/> إضافة عميل جديد</h3>
-              <button onClick={() => setIsAddCustomerModalOpen(false)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-400 hover:text-white rounded-lg"><X className="w-4 h-4"/></button>
-            </div>
-            <div className="p-4 space-y-3">
+      <WindowModal
+        isOpen={isAddCustomerModalOpen}
+        onClose={() => setIsAddCustomerModalOpen(false)}
+        title="إضافة عميل جديد"
+        icon={<Users className="w-4 h-4" />}
+        maxWidthClass="max-w-md"
+        zIndexClass="z-[999999]"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button onClick={() => setIsAddCustomerModalOpen(false)} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-200 border border-[#1E3A8A]/50 rounded-lg text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap">إلغاء</button>
+            <button onClick={handleSaveNewCustomer} className="min-h-[40px] px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"><CheckCircle2 className="w-4 h-4"/> حفظ العميل</button>
+          </div>
+        }
+      >
+            <div className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">الاسم بالعربي *</label>
                 <input type="text" value={newCustomerData.nameAr || ""} onChange={(e) => setNewCustomerData({...newCustomerData, nameAr: e.target.value})} className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#C9A227]" placeholder="مثال: شركة الفا التجارية" />
@@ -1743,25 +1757,27 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                 />
               </label>
             </div>
-            <div className="p-4 border-t border-[#1E3A8A]/50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-              <button onClick={() => setIsAddCustomerModalOpen(false)} className="min-h-[40px] px-3 py-2 bg-[#0A192F] text-slate-200 border border-[#1E3A8A]/50 rounded-lg text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap">إلغاء</button>
-              <button onClick={handleSaveNewCustomer} className="min-h-[40px] px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"><CheckCircle2 className="w-4 h-4"/> حفظ العميل</button>
-            </div>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* 🟢 Modal: Edit Customer */}
-      {isEditCustomerModalOpen && editingCustomer && (
-        <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-md shadow-2xl my-8">
-            <div className="p-4 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F]">
-              <h3 className="font-bold text-white flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-[#C9A227]" /> تعديل بيانات العميل
-              </h3>
-              <button onClick={() => setIsEditCustomerModalOpen(false)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-400 hover:text-white rounded-lg"><X className="w-4 h-4"/></button>
-            </div>
-            <div className="p-4 space-y-3">
+      <WindowModal
+        isOpen={Boolean(isEditCustomerModalOpen && editingCustomer)}
+        onClose={() => setIsEditCustomerModalOpen(false)}
+        title="تعديل بيانات العميل"
+        icon={<Pencil className="w-4 h-4" />}
+        maxWidthClass="max-w-md"
+        zIndexClass="z-[999999]"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button onClick={() => setIsEditCustomerModalOpen(false)} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-200 border border-[#1E3A8A]/50 rounded-lg text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap">إلغاء</button>
+            <button onClick={handleSaveEditCustomer} className="min-h-[40px] px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer">
+              <CheckCircle2 className="w-4 h-4" /> حفظ التعديلات
+            </button>
+          </div>
+        }
+      >
+        {editingCustomer && (
+            <div className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">الاسم بالعربي *</label>
                 <input type="text" value={editingCustomer.nameAr || ""} onChange={(e) => setEditingCustomer({...editingCustomer, nameAr: e.target.value})} className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#C9A227]" />
@@ -1818,36 +1834,49 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                 />
               </label>
             </div>
-            <div className="p-4 border-t border-[#1E3A8A]/50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-              <button onClick={() => setIsEditCustomerModalOpen(false)} className="min-h-[40px] px-3 py-2 bg-[#0A192F] text-slate-200 border border-[#1E3A8A]/50 rounded-lg text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap">إلغاء</button>
-              <button onClick={handleSaveEditCustomer} className="min-h-[40px] px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer">
-                <CheckCircle2 className="w-4 h-4" /> حفظ التعديلات
+        )}
+      </WindowModal>
+
+      {/* 🟢 Modal: Duplicate Cleaner */}
+      <WindowModal
+        isOpen={isDuplicateModalOpen}
+        onClose={() => setIsDuplicateModalOpen(false)}
+        title="تنظيف العملاء المكررين (Duplicate Cleaner)"
+        subtitle="الكشف التلقائي عبر تطابق الاسم العربي (بعد توحيد الهمزات) أو رقم الهاتف"
+        icon={<Sparkles className="w-4 h-4" />}
+        maxWidthClass="max-w-4xl"
+        zIndexClass="z-[99999]"
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-400">
+              المحدد للحذف الآن: <strong className="text-rose-400 font-mono">{duplicateSelectedIds.size}</strong>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsDuplicateModalOpen(false)}
+                className="min-h-[40px] px-4 py-2 bg-[#112240] text-slate-200 border border-[#1E3A8A]/60 rounded-xl text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap cursor-pointer"
+              >
+                إغلاق
+              </button>
+              <button
+                type="button"
+                disabled={duplicateSelectedIds.size === 0}
+                onClick={() => requestSafeDelete(Array.from(duplicateSelectedIds), "DUPLICATES")}
+                className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap ${
+                  duplicateSelectedIds.size > 0
+                    ? "bg-rose-600 hover:bg-rose-500 text-white shadow-lg cursor-pointer"
+                    : "bg-slate-800 text-slate-500 cursor-not-allowed"
+                }`}
+              >
+                <Trash2 className="w-4 h-4" />
+                حذف المحدد الآمن ({duplicateSelectedIds.size})
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* 🟢 Modal: Duplicate Cleaner */}
-      {isDuplicateModalOpen && (
-        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-4xl shadow-2xl flex flex-col my-8 max-h-[90vh]">
-            <div className="p-5 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F] shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-[#C9A227] flex items-center justify-center border border-[#C9A227]/30">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-bold text-white">تنظيف العملاء المكررين (Duplicate Cleaner)</h2>
-                  <p className="text-xs text-slate-400">الكشف التلقائي عبر تطابق الاسم العربي (بعد توحيد الهمزات) أو رقم الهاتف</p>
-                </div>
-              </div>
-              <button onClick={() => setIsDuplicateModalOpen(false)} className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-white hover:bg-[#1E3A8A] rounded-lg transition-colors">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-4">
+        }
+      >
+            <div className="space-y-4">
               {/* Summary Strip */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="p-3.5 bg-[#0A192F] border border-[#1E3A8A] rounded-xl">
@@ -1988,91 +2017,19 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                 </>
               )}
             </div>
-
-            <div className="p-4 border-t border-[#1E3A8A] flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 bg-[#0A192F] shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsDuplicateModalOpen(false)}
-                className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-300 rounded-xl text-xs font-bold hover:bg-[#1E3A8A] whitespace-nowrap"
-              >
-                إغلاق
-              </button>
-              {duplicateAnalysis.groups.length > 0 && (
-                <button
-                  type="button"
-                  disabled={duplicateSelectedIds.size === 0}
-                  onClick={() => requestSafeDelete(Array.from(duplicateSelectedIds), "DUPLICATES")}
-                  className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                    duplicateSelectedIds.size > 0
-                      ? "bg-rose-600 hover:bg-rose-500 text-white shadow-lg"
-                      : "bg-slate-800 text-slate-500 cursor-not-allowed"
-                  }`}
-                >
-                  <Trash2 className="w-4 h-4" /> حذف المكررين المحددين ({duplicateSelectedIds.size})
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* 🟢 Modal: Safe Delete Confirmation (Type DELETE) */}
-      {deleteConfirmModal?.isOpen && (
-        <div className="fixed inset-0 z-[9999999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] border border-rose-500/40 rounded-2xl w-full max-w-md shadow-2xl my-8 overflow-hidden">
-            <div className="p-4 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F]">
-              <h3 className="font-bold text-rose-400 flex items-center gap-2 text-sm">
-                <ShieldAlert className="w-5 h-5" /> تأكيد الحذف الآمن
-              </h3>
-              <button
-                onClick={() => { setDeleteConfirmModal(null); setDeleteConfirmText(""); }}
-                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-400 hover:text-white rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4 text-xs">
-              <div className="p-3 bg-rose-950/30 border border-rose-500/30 rounded-xl text-slate-200 space-y-1.5">
-                <p className="font-bold text-white">
-                  سيتم حذف <span className="text-rose-400 font-mono">{deleteConfirmModal.targetIds.length}</span> عميل نهائياً من النظام وقاعدة البيانات:
-                </p>
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  {deleteConfirmModal.targetNames.slice(0, 5).join("، ")}
-                  {deleteConfirmModal.targetNames.length > 5 && ` ... و (${deleteConfirmModal.targetNames.length - 5}) آخرين`}
-                </p>
-              </div>
-
-              {deleteConfirmModal.blockedDetails.length > 0 && (
-                <div className="p-3 bg-amber-950/30 border border-amber-500/40 rounded-xl text-amber-200 space-y-1">
-                  <p className="font-bold text-amber-300">
-                    تم استثناء {deleteConfirmModal.blockedDetails.length} عميل تلقائياً (محميون محاسبياً):
-                  </p>
-                  <ul className="list-disc pr-4 text-[11px] space-y-0.5 max-h-24 overflow-y-auto">
-                    {deleteConfirmModal.blockedDetails.slice(0, 5).map((b) => (
-                      <li key={b.id}>{b.name}: {b.reason}</li>
-                    ))}
-                    {deleteConfirmModal.blockedDetails.length > 5 && (
-                      <li>... و ({deleteConfirmModal.blockedDetails.length - 5}) عملاء آخرين</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-
-              <div>
-                <label className="block font-bold text-slate-300 mb-1.5">
-                  هل أنت متأكد؟ اكتب <span className="text-rose-400 font-mono">DELETE</span> للتأكيد:
-                </label>
-                <input
-                  type="text"
-                  value={deleteConfirmText}
-                  onChange={(e) => setDeleteConfirmText(e.target.value)}
-                  placeholder="DELETE"
-                  dir="ltr"
-                  className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-rose-500"
-                />
-              </div>
-            </div>
-            <div className="p-4 border-t border-[#1E3A8A] flex flex-col-reverse sm:flex-row sm:justify-end gap-2 bg-[#0A192F]">
+      <WindowModal
+        isOpen={Boolean(deleteConfirmModal?.isOpen)}
+        onClose={() => { setDeleteConfirmModal(null); setDeleteConfirmText(""); }}
+        title="تأكيد الحذف الآمن"
+        icon={<ShieldAlert className="w-4 h-4 text-rose-400" />}
+        maxWidthClass="max-w-md"
+        zIndexClass="z-[9999999]"
+        footer={
+          deleteConfirmModal ? (
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <button
                 type="button"
                 disabled={isDeletingCustomers}
@@ -2095,9 +2052,53 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                 {isDeletingCustomers ? "جاري الحذف..." : "تأكيد الحذف النهائي"}
               </button>
             </div>
+          ) : undefined
+        }
+      >
+        {deleteConfirmModal && (
+          <div className="space-y-4 text-xs">
+            <div className="p-3 bg-rose-950/30 border border-rose-500/30 rounded-xl text-slate-200 space-y-1.5">
+              <p className="font-bold text-white">
+                سيتم حذف <span className="text-rose-400 font-mono">{deleteConfirmModal.targetIds.length}</span> عميل نهائياً من النظام وقاعدة البيانات:
+              </p>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                {deleteConfirmModal.targetNames.slice(0, 5).join("، ")}
+                {deleteConfirmModal.targetNames.length > 5 && ` ... و (${deleteConfirmModal.targetNames.length - 5}) آخرين`}
+              </p>
+            </div>
+
+            {deleteConfirmModal.blockedDetails.length > 0 && (
+              <div className="p-3 bg-amber-950/30 border border-amber-500/40 rounded-xl text-amber-200 space-y-1">
+                <p className="font-bold text-amber-300">
+                  تم استثناء {deleteConfirmModal.blockedDetails.length} عميل تلقائياً (محميون محاسبياً):
+                </p>
+                <ul className="list-disc pr-4 text-[11px] space-y-0.5 max-h-24 overflow-y-auto">
+                  {deleteConfirmModal.blockedDetails.slice(0, 5).map((b) => (
+                    <li key={b.id}>{b.name}: {b.reason}</li>
+                  ))}
+                  {deleteConfirmModal.blockedDetails.length > 5 && (
+                    <li>... و ({deleteConfirmModal.blockedDetails.length - 5}) عملاء آخرين</li>
+                  )}
+                </ul>
+              </div>
+            )}
+
+            <div>
+              <label className="block font-bold text-slate-300 mb-1.5">
+                هل أنت متأكد؟ اكتب <span className="text-rose-400 font-mono">DELETE</span> للتأكيد:
+              </label>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                dir="ltr"
+                className="w-full bg-[#0A192F] border border-[#1E3A8A] rounded-xl px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-rose-500"
+              />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </WindowModal>
       <BalanceAttestationModal
         isOpen={Boolean(attestationCustomer)}
         onClose={() => setAttestationCustomer(null)}

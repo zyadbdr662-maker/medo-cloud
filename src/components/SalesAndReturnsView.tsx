@@ -73,6 +73,7 @@ import { QuickAddCustomerModal, QuickAddItemModal } from "./QuickAddModals";
 import { ElectronicInvoicingModule } from "./ElectronicInvoicingModule";
 import { ColumnCustomizer, useColumnVisibility, ColumnDef } from "./ColumnCustomizer";
 import { Combobox, ComboboxOption } from "./Combobox";
+import { WindowModal } from "./ui/WindowModal";
 
 interface SalesAndReturnsViewProps {
   invoices?: Invoice[];
@@ -1839,12 +1840,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       )}
 
       {/* CREATE INVOICE OR RETURN MODAL */}
-      {showAddInvoiceModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#0A192F]/85 backdrop-blur-md overflow-y-auto animate-in fade-in">
-          <div
-            className="bg-[#112240] border border-[#1E3A8A]/50 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden my-4 text-right animate-in zoom-in-95 max-h-[92vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <WindowModal
+        isOpen={showAddInvoiceModal}
+        onClose={() => setShowAddInvoiceModal(false)}
+        title={invType === "SALES" ? "إنشاء فاتورة مبيعات جديدة (Sales Invoice)" : "تسجيل مرتجع مبيعات (Sales Return)"}
+        icon={<ShoppingBag className="w-4 h-4" />}
+        maxWidthClass="max-w-4xl"
+        bodyClassName="p-0 flex flex-col text-right"
+      >
             <FormNavigationBar
               title={invType === "SALES" ? "إنشاء فاتورة مبيعات جديدة (Sales Invoice)" : "تسجيل مرتجع مبيعات (Sales Return)"}
               onBack={() => setShowAddInvoiceModal(false)}
@@ -2920,29 +2923,23 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
               </div>
             </form>
             </div>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* DETAILS MODAL */}
-      {selectedInvoiceDetails && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div
-            className="bg-[#112240] border border-[#1E3A8A]/50 rounded-2xl w-full max-w-2xl shadow-2xl p-6 text-right animate-in zoom-in-95 space-y-4 max-h-[92vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1E3A8A]/50">
-              <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <FileText className="w-5 h-5 text-[#C9A227]" />
-                <span>تفاصيل الفاتورة: {selectedInvoiceDetails.invoiceNumber}</span>
-              </h3>
-              <button
-                onClick={() => setSelectedInvoiceDetails(null)}
-                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-300 hover:text-white transition-colors cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
+      <WindowModal
+        isOpen={Boolean(selectedInvoiceDetails)}
+        onClose={() => setSelectedInvoiceDetails(null)}
+        title={
+          selectedInvoiceDetails
+            ? `تفاصيل الفاتورة: ${selectedInvoiceDetails.invoiceNumber}`
+            : "تفاصيل الفاتورة"
+        }
+        icon={<FileText className="w-4 h-4" />}
+        maxWidthClass="max-w-2xl"
+        bodyClassName="space-y-4 text-right"
+      >
+        {selectedInvoiceDetails && (
+          <>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 bg-[#0A192F] rounded-xl border border-[#1E3A8A]/50">
@@ -3076,9 +3073,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 طباعة الفاتورة
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </WindowModal>
 
       {/* Modal: Quick Add Customer */}
       <QuickAddCustomerModal
@@ -3128,100 +3125,99 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       />
 
       {/* FEATURE 1: Modal: Profitability Guard Override Warning */}
-      {showProfitGuardModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[#112240] border border-rose-950/80 rounded-2xl w-full max-w-md p-6 shadow-2xl relative space-y-4 animate-in zoom-in-95 duration-200">
-            <div className="flex items-start gap-3.5 pb-2 border-b border-rose-900/20">
-              <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-400">
-                <AlertCircle className="w-6 h-6 animate-pulse" />
+      <WindowModal
+        isOpen={showProfitGuardModal}
+        onClose={() => {
+          setShowProfitGuardModal(false);
+          setManagerPasscode("");
+          setPasscodeError("");
+        }}
+        title="درع حماية الأمان والربحية 🚨"
+        subtitle="تم رصد أصناف مسعرة بأقل من تكلفة الشراء الفعلية!"
+        icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
+        maxWidthClass="max-w-md"
+        bodyClassName="space-y-4"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowProfitGuardModal(false);
+                setManagerPasscode("");
+                setPasscodeError("");
+              }}
+              className="min-h-[40px] px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium whitespace-nowrap transition-colors"
+            >
+              إلغاء وتعديل
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (managerPasscode === "1234") {
+                  executeSave();
+                } else {
+                  setPasscodeError("❌ رمز المرور غير صحيح! يرجى إدخال رمز المدير المعتمد (1234).");
+                }
+              }}
+              className="flex-1 min-h-[40px] px-3 py-2.5 bg-gradient-to-r from-rose-700 to-red-600 hover:from-rose-600 hover:to-red-500 text-white rounded-xl text-xs font-extrabold shadow-lg whitespace-nowrap transition-all active:scale-95"
+            >
+              🔓 اعتماد وتجاوز الأمان
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-2 bg-[#0A192F] p-3 rounded-xl border border-[#1E3A8A]/50">
+          <div className="text-[10px] text-slate-400 font-bold mb-1">الأصناف المخالفة لسياسة الهامش:</div>
+          {invItems.map((item) => {
+            const orig = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
+            if (!orig || (item.unitPrice || 0) >= (orig.costPrice || 0)) return null;
+            const itemDeficit = (orig.costPrice || 0) - (item.unitPrice || 0);
+            return (
+              <div key={item.id} className="flex justify-between items-center text-[11px] border-b border-[#1E3A8A]/50 last:border-0 pb-1.5 pt-1">
+                <span className="text-slate-300 font-medium">{item.description || "صنف غير مسمى"}</span>
+                <div className="flex items-center gap-1.5 text-right font-mono">
+                  <span className="text-slate-500">التكلفة: {orig.costPrice}</span>
+                  <span className="text-rose-400 font-bold">البيع: {item.unitPrice}</span>
+                  <span className="text-rose-500 font-bold bg-rose-950/40 px-1 rounded">-{itemDeficit}</span>
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-extrabold text-white">درع حماية الأمان والربحية 🚨</h3>
-                <p className="text-[11px] text-rose-300 mt-0.5">تم رصد أصناف مسعرة بأقل من تكلفة الشراء الفعلية!</p>
-              </div>
-            </div>
+            );
+          })}
+        </div>
 
-            <div className="space-y-2 bg-[#0A192F] p-3 rounded-xl border border-[#1E3A8A]/50">
-              <div className="text-[10px] text-slate-400 font-bold mb-1">الأصناف المخالفة لسياسة الهامش:</div>
-              {invItems.map((item) => {
-                const orig = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
-                if (!orig || (item.unitPrice || 0) >= (orig.costPrice || 0)) return null;
-                const itemDeficit = (orig.costPrice || 0) - (item.unitPrice || 0);
-                return (
-                  <div key={item.id} className="flex justify-between items-center text-[11px] border-b border-[#1E3A8A]/50 last:border-0 pb-1.5 pt-1">
-                    <span className="text-slate-300 font-medium">{item.description || "صنف غير مسمى"}</span>
-                    <div className="flex items-center gap-1.5 text-right font-mono">
-                      <span className="text-slate-500">التكلفة: {orig.costPrice}</span>
-                      <span className="text-rose-400 font-bold">البيع: {item.unitPrice}</span>
-                      <span className="text-rose-500 font-bold bg-rose-950/40 px-1 rounded">-{itemDeficit}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        <div className="space-y-3">
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">سبب الاستثناء (البيع بالخسارة):</label>
+            <select
+              value={overrideReason}
+              onChange={(e) => setOverrideReason(e.target.value)}
+              className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-slate-200 transition-colors"
+            >
+              <option value="تخفيضات خاصة بالعميل وتصفية كميات بموافقة الإدارة">تخفيضات خاصة بالعميل وتصفية كميات بموافقة الإدارة</option>
+              <option value="بيع عينات ترويجية للعملاء">بيع عينات ترويجية للعملاء</option>
+              <option value="تلف جزئي أو تاريخ صلاحية قريب">تلف جزئي أو تاريخ صلاحية قريب</option>
+              <option value="اتفاقية تجارية متبادلة مع المورد">اتفاقية تجارية متبادلة مع المورد</option>
+            </select>
+          </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">سبب الاستثناء (البيع بالخسارة):</label>
-                <select
-                  value={overrideReason}
-                  onChange={(e) => setOverrideReason(e.target.value)}
-                  className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-slate-200 transition-colors"
-                >
-                  <option value="تخفيضات خاصة بالعميل وتصفية كميات بموافقة الإدارة">تخفيضات خاصة بالعميل وتصفية كميات بموافقة الإدارة</option>
-                  <option value="بيع عينات ترويجية للعملاء">بيع عينات ترويجية للعملاء</option>
-                  <option value="تلف جزئي أو تاريخ صلاحية قريب">تلف جزئي أو تاريخ صلاحية قريب</option>
-                  <option value="اتفاقية تجارية متبادلة مع المورد">اتفاقية تجارية متبادلة مع المورد</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">رمز التحقق لتجاوز المدير (Supervisor Passcode):</label>
-                <input
-                  type="password"
-                  placeholder="أدخل الرمز لتأكيد الإذن (الافتراضي: 1234)"
-                  value={managerPasscode}
-                  onChange={(e) => {
-                    setManagerPasscode(e.target.value);
-                    setPasscodeError("");
-                  }}
-                  className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs font-mono text-center text-white transition-colors"
-                />
-                {passcodeError && (
-                  <p className="text-[10px] text-rose-400 mt-1">{passcodeError}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowProfitGuardModal(false);
-                  setManagerPasscode("");
-                  setPasscodeError("");
-                }}
-                className="min-h-[40px] px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium whitespace-nowrap transition-colors"
-              >
-                إلغاء وتعديل
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (managerPasscode === "1234") {
-                    executeSave();
-                  } else {
-                    setPasscodeError("❌ رمز المرور غير صحيح! يرجى إدخال رمز المدير المعتمد (1234).");
-                  }
-                }}
-                className="flex-1 min-h-[40px] px-3 py-2.5 bg-gradient-to-r from-rose-700 to-red-600 hover:from-rose-600 hover:to-red-500 text-white rounded-xl text-xs font-extrabold shadow-lg whitespace-nowrap transition-all active:scale-95"
-              >
-                🔓 اعتماد وتجاوز الأمان
-              </button>
-            </div>
+          <div>
+            <label className="block text-[11px] text-slate-400 mb-1">رمز التحقق لتجاوز المدير (Supervisor Passcode):</label>
+            <input
+              type="password"
+              placeholder="أدخل الرمز لتأكيد الإذن (الافتراضي: 1234)"
+              value={managerPasscode}
+              onChange={(e) => {
+                setManagerPasscode(e.target.value);
+                setPasscodeError("");
+              }}
+              className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs font-mono text-center text-white transition-colors"
+            />
+            {passcodeError && (
+              <p className="text-[10px] text-rose-400 mt-1">{passcodeError}</p>
+            )}
           </div>
         </div>
-      )}
+      </WindowModal>
     </div>
   );
 };
