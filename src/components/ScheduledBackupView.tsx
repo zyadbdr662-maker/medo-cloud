@@ -273,6 +273,32 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
     if (rows.length === 0) return { error: null };
 
+    const sanitizedRows = rows.map((record) => {
+      const hasEmptyName =
+        record.name === null ||
+        record.name === undefined ||
+        String(record.name).trim() === "";
+
+      if (!hasEmptyName) {
+        return record;
+      }
+
+      // 1. معالجة جدول العملاء
+      if (tableName === "customers") {
+        return { ...record, name: "عميل مستورد (بدون اسم)" };
+      }
+      // 2. معالجة جدول الموردين
+      if (tableName === "suppliers") {
+        return { ...record, name: "مورد مستورد (بدون اسم)" };
+      }
+      // 3. معالجة جدول الأصناف
+      if (tableName === "products" || tableName === "inventory") {
+        return { ...record, name: "صنف مستورد (بدون اسم)" };
+      }
+
+      return record;
+    });
+
     if (!validColumnsCache.has(tableName)) {
       try {
         const { data: sample, error: sampleErr } = await client
@@ -295,10 +321,10 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
     }
     const removedColumns = removedColumnsCache.get(tableName)!;
 
-    const maxAttempts = Math.max(25, Object.keys(rows[0] || {}).length + 5);
+    const maxAttempts = Math.max(25, Object.keys(sanitizedRows[0] || {}).length + 5);
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const filteredChunk = filterRowsToColumns(rows, validColumns, removedColumns);
+      const filteredChunk = filterRowsToColumns(sanitizedRows, validColumns, removedColumns);
       const hasValidRows = filteredChunk.some((r) => Object.keys(r).length > 0);
       if (!hasValidRows) {
         return { error: null };
