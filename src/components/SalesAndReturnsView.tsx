@@ -74,6 +74,7 @@ import { ElectronicInvoicingModule } from "./ElectronicInvoicingModule";
 import { ColumnCustomizer, useColumnVisibility, ColumnDef } from "./ColumnCustomizer";
 import { Combobox, ComboboxOption } from "./Combobox";
 import { WindowModal } from "./ui/WindowModal";
+import { convertToBaseUnit, formatStockDistribution } from "../utils/unitConversion";
 
 interface SalesAndReturnsViewProps {
   invoices?: Invoice[];
@@ -636,8 +637,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           updated.selectedUnit = val;
           updated.unitConversionFactor = factor;
           const qty = Number(updated.quantity) || 0;
-          updated.baseUnitQuantity = qty * factor;
-          updated.unitHierarchyBreakdown = `${qty} ${val} = ${updated.baseUnitQuantity} ${matchedInv.unitHierarchy.baseUnit || matchedInv.unit}`;
+          const baseUnitName = matchedInv.unitHierarchy.baseUnit || matchedInv.unit || "حبة";
+          updated.baseUnitQuantity = convertToBaseUnit(qty, val, baseUnitName, factor);
+          updated.unitHierarchyBreakdown = `${qty} ${val} = ${updated.baseUnitQuantity} ${baseUnitName}`;
 
           // If the selected level has a predefined unit price, auto-populate it
           if (lvl?.defaultSellingPrice && lvl.defaultSellingPrice > 0) {
@@ -653,9 +655,11 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           updated.total = qty * price;
 
           const factor = updated.unitConversionFactor || 1;
-          updated.baseUnitQuantity = qty * factor;
+          const baseUnitName = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
+          const currentUnit = updated.selectedUnit || baseUnitName;
+          updated.baseUnitQuantity = convertToBaseUnit(qty, currentUnit, baseUnitName, factor);
           if (matchedInv?.unitHierarchy?.baseUnit) {
-            updated.unitHierarchyBreakdown = `${qty} ${updated.selectedUnit || matchedInv.unit} = ${updated.baseUnitQuantity} ${matchedInv.unitHierarchy.baseUnit}`;
+            updated.unitHierarchyBreakdown = `${qty} ${currentUnit} = ${updated.baseUnitQuantity} ${baseUnitName}`;
           }
         }
 
