@@ -220,6 +220,127 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
     });
   };
 
+  const extractMissingColumnName = (err: { message?: string; details?: string; hint?: string } | null): string | null => {
+    if (!err) return null;
+    const text = `${err.message || ""} ${err.details || ""} ${err.hint || ""}`;
+    const pgrstMatch = text.match(/Could not find the ['"]([a-zA-Z0-9_]+)['"] column/i);
+    if (pgrstMatch?.[1]) return pgrstMatch[1];
+
+    const pgMatch = text.match(/column\s+["']?([a-zA-Z0-9_]+)["']?\s+(?:of relation\s+["']?[^"']+["']?\s+)?does not exist/i);
+    if (pgMatch?.[1]) return pgMatch[1];
+
+    const genericColMatch = text.match(/['"]([a-zA-Z0-9_]+)['"]\s+column/i);
+    if (genericColMatch?.[1]) return genericColMatch[1];
+
+    return null;
+  };
+
+  const filterRowsToColumns = (
+    rows: Record<string, any>[],
+    validColumns: string[] | null,
+    removedColumns: Set<string>
+  ): Record<string, any>[] => {
+    const allowedSet = validColumns ? new Set(validColumns) : null;
+    return rows.map((row) => {
+      const filtered: Record<string, any> = {};
+      for (const [key, value] of Object.entries(row)) {
+        if (removedColumns.has(key)) continue;
+        if (allowedSet && !allowedSet.has(key)) continue;
+        filtered[key] = value;
+      }
+      return filtered;
+    });
+  };
+
+  const upsertChunkWithSchemaFiltering = async (params: {
+    client: SupabaseClient;
+    tableName: string;
+    rows: Record<string, any>[];
+    conflictTarget?: string;
+    allowInsertFallback?: boolean;
+    validColumnsCache: Map<string, string[] | null>;
+    removedColumnsCache: Map<string, Set<string>>;
+  }): Promise<{ error: any | null }> => {
+    const {
+      client,
+      tableName,
+      rows,
+      conflictTarget,
+      allowInsertFallback = false,
+      validColumnsCache,
+      removedColumnsCache,
+    } = params;
+
+    if (rows.length === 0) return { error: null };
+
+    if (!validColumnsCache.has(tableName)) {
+      try {
+        const { data: sample, error: sampleErr } = await client
+          .from(tableName)
+          .select("*")
+          .limit(1);
+        if (!sampleErr && Array.isArray(sample) && sample.length > 0) {
+          validColumnsCache.set(tableName, Object.keys(sample[0]));
+        } else {
+          validColumnsCache.set(tableName, null);
+        }
+      } catch {
+        validColumnsCache.set(tableName, null);
+      }
+    }
+
+    const validColumns = validColumnsCache.get(tableName) ?? null;
+    if (!removedColumnsCache.has(tableName)) {
+      removedColumnsCache.set(tableName, new Set<string>());
+    }
+    const removedColumns = removedColumnsCache.get(tableName)!;
+
+    const maxAttempts = Math.max(25, Object.keys(rows[0] || {}).length + 5);
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const filteredChunk = filterRowsToColumns(rows, validColumns, removedColumns);
+      const hasValidRows = filteredChunk.some((r) => Object.keys(r).length > 0);
+      if (!hasValidRows) {
+        return { error: null };
+      }
+
+      const canUpsert =
+        Boolean(conflictTarget) &&
+        filteredChunk.every(
+          (r) =>
+            r[conflictTarget!] !== undefined &&
+            r[conflictTarget!] !== null &&
+            r[conflictTarget!] !== ""
+        );
+
+      let result;
+      if (canUpsert) {
+        result = await client
+          .from(tableName)
+          .upsert(filteredChunk, { onConflict: conflictTarget! });
+      } else if (allowInsertFallback) {
+        result = await client.from(tableName).insert(filteredChunk);
+      } else {
+        result = await client.from(tableName).upsert(filteredChunk);
+      }
+
+      if (!result.error) {
+        return { error: null };
+      }
+
+      const badCol = extractMissingColumnName(result.error);
+      if (badCol && !removedColumns.has(badCol)) {
+        console.warn(`[Restore Schema Filter] Dropping unknown column "${badCol}" from table "${tableName}".`);
+        removedColumns.add(badCol);
+        continue;
+      }
+
+      return { error: result.error };
+    }
+
+    return { error: new Error(`تعذر تصفية جميع الأعمدة غير المتوافقة في جدول ${tableName}.`) };
+  };
+
   const toDeterministicUuid = (seed: string): string => {
     if (isValidUuid(seed)) return seed.toLowerCase();
     let h1 = 0xdeadbeef;
@@ -550,6 +671,8 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
       const CHUNK_SIZE = 100;
       let processedSoFar = 0;
       const jsonRestoreIdMap = new Map<string, string>();
+      const validColumnsCache = new Map<string, string[] | null>();
+      const removedColumnsCache = new Map<string, Set<string>>();
 
       for (const batch of batches) {
         for (let i = 0; i < batch.rows.length; i += CHUNK_SIZE) {
@@ -557,20 +680,15 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
           const validatedChunk = validateChunkUuids(chunk, jsonRestoreIdMap);
           const startRecordNumber = processedSoFar + 1;
 
-          const canUpsert =
-            Boolean(batch.conflictTarget) &&
-            validatedChunk.every(
-              (r) =>
-                r[batch.conflictTarget!] !== undefined &&
-                r[batch.conflictTarget!] !== null &&
-                r[batch.conflictTarget!] !== ""
-            );
-
-          const { error } = canUpsert
-            ? await supabase
-                .from(batch.tableName)
-                .upsert(validatedChunk, { onConflict: batch.conflictTarget! })
-            : await supabase.from(batch.tableName).insert(validatedChunk);
+          const { error } = await upsertChunkWithSchemaFiltering({
+            client: supabase,
+            tableName: batch.tableName,
+            rows: validatedChunk,
+            conflictTarget: batch.conflictTarget,
+            allowInsertFallback: true,
+            validColumnsCache,
+            removedColumnsCache,
+          });
 
           if (error) {
             throw new Error(
@@ -935,6 +1053,8 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
       if (totalRows > 0) {
         const CHUNK_SIZE = 100;
         const badrIdMap = new Map<string, string>();
+        const validColumnsCache = new Map<string, string[] | null>();
+        const removedColumnsCache = new Map<string, Set<string>>();
 
         for (const tableName of orderedTableNames) {
           const cfg = BADR_TENANT_TABLES.find((t) => t.table === tableName);
@@ -950,16 +1070,15 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
             const chunk = preparedRows.slice(i, i + CHUNK_SIZE);
             const validatedChunk = validateChunkUuids(chunk, badrIdMap);
 
-            const canUpsert =
-              Boolean(onConflict) &&
-              validatedChunk.every(
-                (r) =>
-                  r[onConflict] !== undefined && r[onConflict] !== null && r[onConflict] !== ""
-              );
-
-            const { error } = canUpsert
-              ? await supabase.from(tableName).upsert(validatedChunk, { onConflict })
-              : await supabase.from(tableName).upsert(validatedChunk);
+            const { error } = await upsertChunkWithSchemaFiltering({
+              client: supabase,
+              tableName,
+              rows: validatedChunk,
+              conflictTarget: onConflict,
+              allowInsertFallback: false,
+              validColumnsCache,
+              removedColumnsCache,
+            });
 
             if (error) {
               throw new Error(
