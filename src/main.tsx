@@ -21,6 +21,8 @@ import { SecureGatewayView } from "./pages/SecureGatewayView";
 import { FilesVaultPage } from "./pages/FilesVaultPage";
 import { IsolatedStorefront } from "./components/store/IsolatedStorefront";
 import { StoreOwnerBackoffice } from "./components/store/StoreOwnerBackoffice";
+import { EcommerceStorePage } from "./pages/EcommerceStorePage";
+import { PosPage } from "./pages/PosPage";
 
 function getStoredTenantSlug(): string {
   if (typeof window === "undefined") return "";
@@ -165,6 +167,8 @@ root.render(
             <Route path="/store-admin/:tenantSlug" element={<StoreOwnerBackoffice />} />
             <Route path="/backoffice" element={<StoreOwnerBackoffice />} />
             <Route path="/backoffice/:tenantSlug" element={<StoreOwnerBackoffice />} />
+            <Route path="/ecommerce" element={<EcommerceStorePage />} />
+            <Route path="/pos" element={<PosPage />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/about" element={<AboutPage />} />

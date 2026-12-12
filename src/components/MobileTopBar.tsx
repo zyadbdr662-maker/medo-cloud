@@ -3,6 +3,7 @@ import { Menu, Bell, User, ArrowRight } from "lucide-react";
 import { NavTab } from "./Sidebar";
 import { ERPUser } from "../types/erp";
 import { MeDoLogo } from "./MeDoLogo";
+import { OnlineStatusBadge } from "./common/OnlineStatusBadge";
 
 interface MobileTopBarProps {
   activeTab: NavTab | "HOME_HUB";
@@ -78,8 +79,9 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           </div>
         </div>
 
-        {/* الجزء الأيسر: الإشعارات والمستخدم */}
+        {/* الجزء الأيسر: حالة الاتصال، الإشعارات والمستخدم */}
         <div className="flex items-center gap-2 shrink-0">
+          <OnlineStatusBadge compact />
           <button
             type="button"
             onClick={onOpenNotifications}

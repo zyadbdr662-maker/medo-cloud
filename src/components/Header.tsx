@@ -15,6 +15,7 @@ import { ModuleErrorBoundary } from "./common/ModuleErrorBoundary";
 import { usePlan } from "../context/PlanContext";
 import { supabase } from "../lib/supabaseClient";
 import { MeDoLogo } from "./MeDoLogo";
+import { OnlineStatusBadge } from "./common/OnlineStatusBadge";
 
 const isValidArabicTenantDisplay = (name: string | null | undefined, slug: string): boolean => {
   const clean = (name || "").trim();
@@ -189,8 +190,9 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* 3. الجزء الأيسر: الأدوات، النقاط، الإشعارات، والمستخدم */}
+      {/* 3. الجزء الأيسر: مؤشر الاتصال، الأدوات، النقاط، الإشعارات، والمستخدم */}
       <div className="flex flex-wrap items-center gap-2 lg:gap-3">
+        <OnlineStatusBadge />
 
         {/* مؤشر رصيد نقاط العمليات (FUE) */}
         <div className="flex items-center gap-1.5">

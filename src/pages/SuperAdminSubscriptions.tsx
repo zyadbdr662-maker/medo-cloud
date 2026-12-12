@@ -56,6 +56,12 @@ import {
 import { supabase } from "../lib/supabaseClient";
 import { SystemBackupPanel } from "../components/modules/SystemBackupPanel";
 import { MarketingAdminView } from "../components/MarketingAdminView";
+import {
+  StorePublishRequestRecord,
+  approveStorePublishRequest,
+  fetchPendingStorePublishRequests,
+  rejectStorePublishRequest,
+} from "../services/storefrontService";
 
 const ProjectMapViewer = React.lazy(() => import("../components/ProjectMapViewer"));
 import {
@@ -3126,7 +3132,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
 
   const [isAdminMobileMenuOpen, setIsAdminMobileMenuOpen] = useState<boolean>(false);
 
-  // إدارة المتاجر الإلكترونية (store_settings)
+  // إدارة المتاجر الإلكترونية (store_settings) + طلبات نشر المتاجر (store_publish_requests)
+  const [storesSubTab, setStoresSubTab] = useState<"LIST" | "PUBLISH_REQUESTS">("LIST");
   const [storesList, setStoresList] = useState<AdminStoreItem[]>([]);
   const [loadingStores, setLoadingStores] = useState<boolean>(false);
   const [storesSearch, setStoresSearch] = useState<string>("");
@@ -3135,6 +3142,11 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const [storeFormDesc, setStoreFormDesc] = useState<string>("");
   const [storeFormActive, setStoreFormActive] = useState<boolean>(true);
   const [savingStore, setSavingStore] = useState<boolean>(false);
+  const [publishRequests, setPublishRequests] = useState<StorePublishRequestRecord[]>([]);
+  const [loadingPublishRequests, setLoadingPublishRequests] = useState<boolean>(false);
+  const [processingPublishReqId, setProcessingPublishReqId] = useState<string | null>(null);
+  const [rejectPublishModalReq, setRejectPublishModalReq] = useState<StorePublishRequestRecord | null>(null);
+  const [rejectPublishReason, setRejectPublishReason] = useState<string>("");
 
   // طلبات التسجيل الواردة من الموقع التسويقي
   const [registrationRequests, setRegistrationRequests] = useState<RegistrationRequest[]>([]);
@@ -4459,10 +4471,78 @@ export const SuperAdminSubscriptions: React.FC = () => {
     }
   };
 
+  const fetchPublishRequests = useCallback(async () => {
+    setLoadingPublishRequests(true);
+    try {
+      const pending = await fetchPendingStorePublishRequests();
+      setPublishRequests(pending);
+    } catch {
+      setPublishRequests([]);
+    } finally {
+      setLoadingPublishRequests(false);
+    }
+  }, []);
+
+  const handleApprovePublishRequest = async (req: StorePublishRequestRecord) => {
+    setProcessingPublishReqId(req.id);
+    try {
+      await approveStorePublishRequest(req.id, req.tenant_slug);
+      setPublishRequests((prev) => prev.filter((item) => item.id !== req.id));
+      await logAudit(
+        "approve_store_publish",
+        `اعتماد طلب نشر المتجر للمنشأة (${req.tenant_slug})`
+      );
+      showToast(
+        "success",
+        `تم اعتماد نشر متجر "${req.company_name || req.store_name || req.tenant_slug}" بنجاح!`
+      );
+      await fetchStores();
+    } catch (err: any) {
+      showToast("error", err?.message || "تعذر اعتماد طلب نشر المتجر");
+    } finally {
+      setProcessingPublishReqId(null);
+    }
+  };
+
+  const handleConfirmRejectPublishRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectPublishModalReq) return;
+    if (!rejectPublishReason.trim()) {
+      showToast("error", "يرجى إدخال سبب رفض طلب النشر");
+      return;
+    }
+    setProcessingPublishReqId(rejectPublishModalReq.id);
+    try {
+      await rejectStorePublishRequest(
+        rejectPublishModalReq.id,
+        rejectPublishModalReq.tenant_slug,
+        rejectPublishReason
+      );
+      setPublishRequests((prev) =>
+        prev.filter((item) => item.id !== rejectPublishModalReq.id)
+      );
+      await logAudit(
+        "reject_store_publish",
+        `رفض طلب نشر المتجر للمنشأة (${rejectPublishModalReq.tenant_slug}) - السبب: ${rejectPublishReason.trim()}`
+      );
+      showToast(
+        "success",
+        `تم رفض طلب نشر المتجر للمنشأة (${rejectPublishModalReq.tenant_slug}).`
+      );
+      setRejectPublishModalReq(null);
+      setRejectPublishReason("");
+    } catch (err: any) {
+      showToast("error", err?.message || "تعذر رفض طلب النشر");
+    } finally {
+      setProcessingPublishReqId(null);
+    }
+  };
+
   useEffect(() => {
     fetchData();
     fetchRegistrationRequests();
-  }, [fetchData, fetchRegistrationRequests]);
+    fetchPublishRequests();
+  }, [fetchData, fetchRegistrationRequests, fetchPublishRequests]);
 
   useEffect(() => {
     if (activeMainTab === "private_tenants") {
@@ -4471,8 +4551,9 @@ export const SuperAdminSubscriptions: React.FC = () => {
       fetchRegistrationRequests();
     } else if (activeMainTab === "stores") {
       fetchStores();
+      fetchPublishRequests();
     }
-  }, [activeMainTab, fetchPrivatePharmacies, fetchRegistrationRequests, fetchStores]);
+  }, [activeMainTab, fetchPrivatePharmacies, fetchRegistrationRequests, fetchStores, fetchPublishRequests]);
 
   const handleApprovePayment = async (paymentId: string | number, tenantSlug: string, planType: string, billingCycle: string) => {
     if (!window.confirm(`هل أنت متأكد من اعتماد الدفعة وتمديد اشتراك (${tenantSlug})؟`)) return;
@@ -5401,6 +5482,8 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   id: "stores",
                   label: `إدارة المتاجر (${storesList.length})`,
                   icon: <Store className="w-4 h-4 shrink-0" />,
+                  badge: publishRequests.length > 0 ? publishRequests.length : undefined,
+                  badgeClass: "bg-rose-600 text-white",
                 },
                 {
                   id: "billing",
@@ -5479,7 +5562,13 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                     <span>{tab.label}</span>
                   </span>
                   {"badge" in tab && tab.badge ? (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black tabular-nums">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                        "badgeClass" in tab && tab.badgeClass
+                          ? tab.badgeClass
+                          : "bg-amber-500 text-slate-950"
+                      }`}
+                    >
                       {tab.badge}
                     </span>
                   ) : null}
@@ -5543,6 +5632,11 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         >
           <Store className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
           <span>إدارة المتاجر</span>
+          {publishRequests.length > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black tabular-nums">
+              {publishRequests.length}
+            </span>
+          )}
         </button>
 
         <button
@@ -6452,6 +6546,144 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           ======================================================== */}
       {activeMainTab === "stores" && (
         <div className="space-y-5">
+          {/* شريط التبويبات الفرعية لإدارة المتاجر وطلبات النشر */}
+          <div className="flex flex-wrap items-center gap-2 bg-[#112240] border border-[#1E3A5F] rounded-2xl p-2 w-fit">
+            <button
+              type="button"
+              onClick={() => setStoresSubTab("LIST")}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer ${
+                storesSubTab === "LIST"
+                  ? "bg-[#C9A227] text-[#0A192F] font-black"
+                  : "text-slate-300 hover:bg-[#0A192F]/70"
+              }`}
+            >
+              <Store className="w-4 h-4" />
+              <span>قائمة المتاجر ({storesList.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setStoresSubTab("PUBLISH_REQUESTS");
+                fetchPublishRequests();
+              }}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer ${
+                storesSubTab === "PUBLISH_REQUESTS"
+                  ? "bg-[#C9A227] text-[#0A192F] font-black"
+                  : "text-slate-300 hover:bg-[#0A192F]/70"
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>طلبات النشر</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                  publishRequests.length > 0
+                    ? "bg-rose-600 text-white"
+                    : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                {publishRequests.length}
+              </span>
+            </button>
+          </div>
+
+          {storesSubTab === "PUBLISH_REQUESTS" ? (
+            <div className="space-y-4">
+              <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+                <div>
+                  <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-[#C9A227]" />
+                    <span>طلبات نشر المتاجر الإلكترونية (10$ / شهر)</span>
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1">
+                    مراجعة واعتماد أو رفض طلبات نشر المتاجر الواردة من المنشآت في جدول store_publish_requests.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={fetchPublishRequests}
+                  disabled={loadingPublishRequests}
+                  className="px-3.5 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A5F] hover:border-[#C9A227] text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingPublishRequests ? "animate-spin text-[#C9A227]" : ""}`} />
+                  <span>تحديث الطلبات</span>
+                </button>
+              </div>
+
+              {loadingPublishRequests ? (
+                <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-10 text-center text-slate-400 text-xs">
+                  <RefreshCw className="w-6 h-6 animate-spin text-[#C9A227] mx-auto mb-2" />
+                  <span>جاري تحميل طلبات النشر المعلقة...</span>
+                </div>
+              ) : publishRequests.length === 0 ? (
+                <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-10 text-center text-slate-400 text-xs space-y-2">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
+                  <p className="font-bold text-slate-200">لا توجد طلبات نشر متاجر قيد الانتظار حالياً</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {publishRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-5 space-y-4 shadow-lg"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-black text-white truncate">
+                            {req.company_name || req.store_name || req.tenant_slug}
+                          </h3>
+                          <div className="text-xs font-mono text-[#C9A227] mt-0.5" dir="ltr">
+                            tenant: {req.tenant_slug}
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold shrink-0">
+                          قيد المراجعة · {req.monthly_fee ?? 10}$/شهر
+                        </span>
+                      </div>
+
+                      {req.notes && (
+                        <div className="bg-[#0A192F] border border-[#1E3A5F] rounded-xl p-3 text-xs text-slate-300 leading-relaxed">
+                          {req.notes}
+                        </div>
+                      )}
+
+                      <div className="text-[11px] text-slate-400 flex items-center justify-between pt-2 border-t border-[#1E3A5F]/60">
+                        <span>
+                          تاريخ الطلب: {new Date(req.created_at).toLocaleString("ar-YE")}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={processingPublishReqId === req.id}
+                          onClick={() => handleApprovePublishRequest(req)}
+                          className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>اعتماد</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={processingPublishReqId === req.id}
+                          onClick={() => {
+                            setRejectPublishModalReq(req);
+                            setRejectPublishReason("");
+                          }}
+                          className="flex-1 py-2.5 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/50 text-rose-300 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <XCircle className="w-4 h-4" />
+                          <span>رفض</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
             <div>
               <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
@@ -6655,6 +6887,8 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
               </>
             );
           })()}
+            </>
+          )}
         </div>
       )}
 
@@ -8405,6 +8639,67 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                 >
                   <Save className="w-4 h-4" />
                   <span>{savingStore ? "جاري الحفظ..." : "حفظ التعديلات"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* نافذة رفض طلب نشر المتجر الإلكتروني مع إدخال السبب */}
+      {rejectPublishModalReq && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 my-auto">
+            <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
+              <div>
+                <h3 className="text-base font-black text-white">رفض طلب نشر المتجر</h3>
+                <p className="text-xs font-mono text-[#C9A227] mt-0.5" dir="ltr">
+                  {rejectPublishModalReq.tenant_slug}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectPublishModalReq(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white bg-[#0A192F] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmRejectPublishRequest} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-300 font-bold mb-1.5">
+                  سبب رفض طلب النشر *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rejectPublishReason}
+                  onChange={(e) => setRejectPublishReason(e.target.value)}
+                  placeholder="أدخل سبب الرفض ليظهر لمدير المنشأة..."
+                  className="w-full bg-[#0A192F] border border-[#1E3A5F] focus:border-rose-500 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 outline-none"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-[#1E3A5F] flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setRejectPublishModalReq(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={processingPublishReqId === rejectPublishModalReq.id}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer disabled:opacity-50"
+                >
+                  <XCircle className="w-4 h-4" />
+                  <span>
+                    {processingPublishReqId === rejectPublishModalReq.id
+                      ? "جاري الرفض..."
+                      : "تأكيد الرفض"}
+                  </span>
                 </button>
               </div>
             </form>

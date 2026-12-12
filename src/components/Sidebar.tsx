@@ -41,6 +41,7 @@ import {
   ShieldCheck,
   KeyRound,
 } from "lucide-react";
+import { useNavigate, useLocation } from "react-router-dom";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { MeDoLogo } from "./MeDoLogo";
 import { TenantIsolationService } from "../services/tenantIsolationService";
@@ -73,7 +74,16 @@ export type NavTab =
   | "LEGAL_DOCUMENTS" | "AI_ASSISTANT" | "DATA_MIGRATION"
   | "EXECUTIVE_MASTER_SUITE" | "SUPER_ADMIN_SUBSCRIPTIONS" | "SUBSCRIPTION_PLANS"
   | "SAAS_PLATFORM" | "TEAM_MANAGEMENT" | "SUBSCRIPTION_BILLING"
-  | "HUAWEI_CLOUD" | "ALIBABA_CLOUD" | "QQ_CLOUD";
+  | "HUAWEI_CLOUD" | "ALIBABA_CLOUD" | "QQ_CLOUD" | "ECOMMERCE";
+
+const EcommerceEmojiIcon: React.FC<{ className?: string }> = ({ className = "" }) => (
+  <span
+    className={`inline-flex items-center justify-center text-sm leading-none ${className}`}
+    aria-hidden="true"
+  >
+    🛍️
+  </span>
+);
 
 interface SidebarItemConfig {
   id: NavTab;
@@ -127,6 +137,7 @@ const SIDEBAR_GROUPS: SidebarGroupConfig[] = [
     icon: ShoppingBag,
     items: [
       { id: "SALES_RETURNS", label: "المبيعات والمرتجعات", labelEn: "Sales & Returns", icon: ShoppingBag },
+      { id: "ECOMMERCE", label: "المتجر الإلكتروني", labelEn: "E-Commerce Store", icon: EcommerceEmojiIcon },
       { id: "CUSTOMERS_AR", label: "العملاء والمدينون (AR)", labelEn: "Customers & AR", icon: Users },
       { id: "CLIENT_EXCHANGE", label: "الصرافة والتحويلات", labelEn: "Exchange & Remittances", icon: ArrowLeftRight },
     ],
@@ -235,6 +246,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   enabledModules = {},
   onNavigateTab,
 }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [internalCollapsed, setInternalCollapsed] = React.useState(false);
   const isCollapsed =
     externalSetCollapsed !== undefined ? Boolean(externalCollapsed) : internalCollapsed;
@@ -242,6 +255,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [expandedGroups, setExpandedGroups] = React.useState<string[]>([
     "overview",
     "financial",
+    "sales",
   ]);
 
   const toggleGroup = (groupId: string) => {
@@ -502,6 +516,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const filteredGroups = SIDEBAR_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
+      if (item.id === "ECOMMERCE") return true;
       if (enabledModules && enabledModules[item.id] === false) return false;
       if (item.id === "DASHBOARD") return true;
       return resolvedAllowedModules.includes(item.id);
@@ -509,6 +524,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   })).filter((group) => group.items.length > 0);
 
   const handleTabChange = (id: NavTab, label: string) => {
+    if (id === "ECOMMERCE") {
+      navigate("/ecommerce");
+      if (onCloseMobile) onCloseMobile();
+      return;
+    }
+
     const isUnlocked =
       id === "DASHBOARD" ||
       resolvedAllowedModules.includes(id) ||
@@ -697,9 +718,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     {group.items.map((item) => {
                       const ItemIcon = item.icon;
-                      const isActive = activeTab === item.id;
+                      const isActive =
+                        item.id === "ECOMMERCE"
+                          ? location.pathname === "/ecommerce"
+                          : activeTab === item.id;
                       const isUnlocked =
                         item.id === "DASHBOARD" ||
+                        item.id === "ECOMMERCE" ||
                         resolvedAllowedModules.includes(item.id) ||
                         isTabUnlocked(item.id);
                       const badgeCount =

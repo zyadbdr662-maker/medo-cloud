@@ -1283,3 +1283,207 @@ export function buildProductShareLinks(params: {
     telegramShareUrl: `https://t.me/share/url?url=${encodeURIComponent(params.storeUrl)}&text=${encodeURIComponent(params.product.name)}`,
   };
 }
+
+export interface StorePublishRequestRecord {
+  id: string;
+  tenant_slug: string;
+  store_name?: string | null;
+  company_name?: string | null;
+  owner_name?: string | null;
+  phone?: string | null;
+  status: "pending" | "approved" | "rejected" | string;
+  monthly_fee?: number | null;
+  rejection_reason?: string | null;
+  notes?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  reviewed_at?: string | null;
+}
+
+export async function fetchLatestStorePublishRequest(
+  tenantSlug: string
+): Promise<StorePublishRequestRecord | null> {
+  const activeSlug = normalizeStoreTenantSlug(tenantSlug);
+  try {
+    const { data, error } = await withQueryTimeout(
+      supabase
+        .from("store_publish_requests")
+        .select("*")
+        .eq("tenant_slug", activeSlug)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      5000
+    );
+
+    if (error || !data) {
+      return null;
+    }
+
+    return data as StorePublishRequestRecord;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitStorePublishRequest(params: {
+  tenantSlug: string;
+  storeName: string;
+  notes?: string;
+}): Promise<StorePublishRequestRecord> {
+  const activeSlug = normalizeStoreTenantSlug(params.tenantSlug);
+  const cleanName = (params.storeName || activeSlug).trim();
+
+  // التحقق من عدم وجود طلب قيد المراجعة حالياً لنفس المنشأة
+  const existing = await fetchLatestStorePublishRequest(activeSlug);
+  if (existing?.status === "pending") {
+    return existing;
+  }
+  if (existing?.status === "approved") {
+    return existing;
+  }
+
+  const fullPayload = {
+    tenant_slug: activeSlug,
+    store_name: cleanName,
+    company_name: cleanName,
+    status: "pending",
+    monthly_fee: 10,
+    notes: (params.notes || "طلب نشر المتجر الإلكتروني (10$ / شهر)").trim(),
+  };
+
+  let res = await withQueryTimeout(
+    supabase
+      .from("store_publish_requests")
+      .insert([fullPayload])
+      .select()
+      .single(),
+    6000
+  );
+
+  if (res.error && isMissingSchemaColumnError(res.error)) {
+    const minimalPayload = {
+      tenant_slug: activeSlug,
+      status: "pending",
+    };
+    res = await withQueryTimeout(
+      supabase
+        .from("store_publish_requests")
+        .insert([minimalPayload])
+        .select()
+        .single(),
+      6000
+    );
+  }
+
+  if (res.error || !res.data) {
+    throw new Error(
+      res.error?.message || "تعذر إرسال طلب نشر المتجر إلى قاعدة البيانات."
+    );
+  }
+
+  return res.data as StorePublishRequestRecord;
+}
+
+export async function fetchPendingStorePublishRequests(): Promise<
+  StorePublishRequestRecord[]
+> {
+  try {
+    const { data, error } = await withQueryTimeout(
+      supabase
+        .from("store_publish_requests")
+        .select("*")
+        .eq("status", "pending")
+        .order("created_at", { ascending: false }),
+      6000
+    );
+
+    if (error || !Array.isArray(data)) {
+      return [];
+    }
+
+    return data as StorePublishRequestRecord[];
+  } catch {
+    return [];
+  }
+}
+
+export async function approveStorePublishRequest(
+  requestId: string,
+  tenantSlug: string
+): Promise<void> {
+  const activeSlug = normalizeStoreTenantSlug(tenantSlug);
+  const nowIso = new Date().toISOString();
+
+  let res = await supabase
+    .from("store_publish_requests")
+    .update({
+      status: "approved",
+      rejection_reason: null,
+      reviewed_at: nowIso,
+      updated_at: nowIso,
+    })
+    .eq("id", requestId)
+    .eq("tenant_slug", activeSlug);
+
+  if (res.error && isMissingSchemaColumnError(res.error)) {
+    res = await supabase
+      .from("store_publish_requests")
+      .update({ status: "approved" })
+      .eq("id", requestId)
+      .eq("tenant_slug", activeSlug);
+  }
+
+  if (res.error) {
+    throw new Error(res.error.message || "تعذر اعتماد طلب نشر المتجر.");
+  }
+
+  // تفعيل المتجر في store_settings إن كان مسجلاً
+  try {
+    await supabase
+      .from("store_settings")
+      .update({ is_store_active: true, updated_at: nowIso })
+      .eq("tenant_slug", activeSlug);
+  } catch {
+    // ignore if store_settings row doesn't exist yet
+  }
+}
+
+export async function rejectStorePublishRequest(
+  requestId: string,
+  tenantSlug: string,
+  reason: string
+): Promise<void> {
+  const activeSlug = normalizeStoreTenantSlug(tenantSlug);
+  const cleanReason = reason.trim();
+  if (!cleanReason) {
+    throw new Error("يرجى إدخال سبب رفض طلب النشر.");
+  }
+
+  const nowIso = new Date().toISOString();
+  let res = await supabase
+    .from("store_publish_requests")
+    .update({
+      status: "rejected",
+      rejection_reason: cleanReason,
+      reviewed_at: nowIso,
+      updated_at: nowIso,
+    })
+    .eq("id", requestId)
+    .eq("tenant_slug", activeSlug);
+
+  if (res.error && isMissingSchemaColumnError(res.error)) {
+    res = await supabase
+      .from("store_publish_requests")
+      .update({
+        status: "rejected",
+        rejection_reason: cleanReason,
+      })
+      .eq("id", requestId)
+      .eq("tenant_slug", activeSlug);
+  }
+
+  if (res.error) {
+    throw new Error(res.error.message || "تعذر رفض طلب نشر المتجر.");
+  }
+}

@@ -1,6 +1,16 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { FormNavigationBar } from "./FormNavigationBar";
 import { BackButton } from "./common/BackButton";
+import { OnlineStatusBadge } from "./common/OnlineStatusBadge";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import {
+  OFFLINE_SALES_UPDATED_EVENT,
+  cachePosCatalog,
+  enqueueOfflineSale,
+  getPendingOfflineSales,
+  loadCachedPosCatalog,
+  syncPendingOfflineSales,
+} from "../services/offlinePosStorage";
 import { createInvoice, fetchInvoices } from "../services/invoiceService";
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { supabase } from "../lib/supabaseClient";
@@ -82,11 +92,11 @@ interface SalesAndReturnsViewProps {
 
 export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   invoices = [],
-  customers = [],
+  customers: propCustomers = [],
   accounts = [],
   cashVaults = [],
   bankAccounts = [],
-  inventoryItems = [],
+  inventoryItems: propInventoryItems = [],
   currencies = [],
   displayCurrency,
   onSaveInvoice,
@@ -95,6 +105,26 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   onPrintDocument,
   onShareDocument,
 }) => {
+  const isOnline = useOnlineStatus();
+  const [cachedProducts, setCachedProducts] = useState<InventoryItem[]>([]);
+  const [cachedCustomers, setCachedCustomers] = useState<Customer[]>([]);
+  const [pendingOfflineInvoices, setPendingOfflineInvoices] = useState<Invoice[]>([]);
+  const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
+  const [offlineSyncNotice, setOfflineSyncNotice] = useState<{
+    type: "success" | "warning" | "error";
+    text: string;
+  } | null>(null);
+
+  const customers = useMemo(() => {
+    if (!isOnline && cachedCustomers.length > 0) return cachedCustomers;
+    return propCustomers.length > 0 ? propCustomers : cachedCustomers;
+  }, [isOnline, propCustomers, cachedCustomers]);
+
+  const inventoryItems = useMemo(() => {
+    if (!isOnline && cachedProducts.length > 0) return cachedProducts;
+    return propInventoryItems.length > 0 ? propInventoryItems : cachedProducts;
+  }, [isOnline, propInventoryItems, cachedProducts]);
+
   const [activeTab, setActiveTab] = useState<"ALL" | "SALES" | "RETURNS" | "EXPENSES" | "EINVOICE">("ALL");
 
   const SALES_COLUMNS: ColumnDef[] = [
@@ -190,8 +220,142 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     return localStorage.getItem("medo_active_tenant_slug") || "medo-tech";
   }, []);
 
-  // جلب الفواتير من Supabase عند تحميل الشاشة
+  // تخزين المنتجات والعملاء في localforage عند الاتصال، والقراءة منها عند انقطاع الإنترنت
   useEffect(() => {
+    const tenantSlug = getActiveTenantSlug();
+    if (!tenantSlug) return;
+    if (isOnline && (propInventoryItems.length > 0 || propCustomers.length > 0)) {
+      void cachePosCatalog(tenantSlug, propInventoryItems, propCustomers);
+    }
+  }, [isOnline, propInventoryItems, propCustomers, getActiveTenantSlug]);
+
+  useEffect(() => {
+    let mounted = true;
+    const tenantSlug = getActiveTenantSlug();
+    if (!tenantSlug) return;
+
+    const refreshOfflineData = async () => {
+      try {
+        const [{ products, customers: storedCustomers }, queued] = await Promise.all([
+          loadCachedPosCatalog(tenantSlug),
+          getPendingOfflineSales(tenantSlug),
+        ]);
+        if (!mounted) return;
+        setCachedProducts(products);
+        setCachedCustomers(storedCustomers);
+        setPendingOfflineInvoices(queued.map((q) => q.invoice));
+      } catch {
+        // ignore localforage read failure
+      }
+    };
+
+    void refreshOfflineData();
+    const handleQueueUpdate = () => {
+      void refreshOfflineData();
+    };
+    window.addEventListener(OFFLINE_SALES_UPDATED_EVENT, handleQueueUpdate);
+    return () => {
+      mounted = false;
+      window.removeEventListener(OFFLINE_SALES_UPDATED_EVENT, handleQueueUpdate);
+    };
+  }, [getActiveTenantSlug, isOnline]);
+
+  const mapCloudRowsToInvoices = useCallback(
+    (data: any[]): Invoice[] =>
+      data.map((dbInv: any) => ({
+        id: dbInv.id || `inv-${dbInv.invoice_number}`,
+        invoiceNumber: dbInv.invoice_number || "INV-CLOUD",
+        type:
+          dbInv.invoice_number?.startsWith("RET-") || dbInv.status === "returned"
+            ? "SALES_RETURN"
+            : "SALES",
+        date:
+          dbInv.date ||
+          dbInv.created_at?.split("T")[0] ||
+          new Date().toISOString().split("T")[0],
+        dueDate: dbInv.due_date || undefined,
+        customerId: dbInv.customer_id || undefined,
+        partyId: dbInv.customer_id || undefined,
+        partyName:
+          customers.find((c) => c.id === dbInv.customer_id)?.nameAr || "عميل عام",
+        customerName:
+          customers.find((c) => c.id === dbInv.customer_id)?.nameAr || "عميل عام",
+        currency: displayCurrency || "YER_SANAA",
+        exchangeRate: 1,
+        items: [],
+        subtotal: Number(dbInv.total_amount) || 0,
+        discountTotal: 0,
+        discountAmount: 0,
+        taxTotal: 0,
+        taxAmount: 0,
+        taxRate: 0,
+        salesExpenseAmount: 0,
+        grandTotal: Number(dbInv.total_amount) || 0,
+        totalAmount: Number(dbInv.total_amount) || 0,
+        paidAmount:
+          dbInv.status === "paid" || dbInv.status === "PAID"
+            ? Number(dbInv.total_amount)
+            : 0,
+        remainingAmount:
+          dbInv.status === "paid" || dbInv.status === "PAID"
+            ? 0
+            : Number(dbInv.total_amount),
+        paymentMethod: (dbInv.payment_method?.toUpperCase() ||
+          "CASH") as InvoicePaymentMethod,
+        status: (dbInv.status?.toUpperCase() || "PAID") as any,
+        notes: dbInv.notes || "",
+      })),
+    [customers, displayCurrency]
+  );
+
+  const handleSyncOfflineQueue = useCallback(async () => {
+    if (!isOnline || isSyncingOffline) return;
+    const tenantSlug = getActiveTenantSlug();
+    if (!tenantSlug) return;
+
+    const queued = await getPendingOfflineSales(tenantSlug);
+    if (queued.length === 0) return;
+
+    setIsSyncingOffline(true);
+    try {
+      const result = await syncPendingOfflineSales(tenantSlug);
+      const remaining = await getPendingOfflineSales(tenantSlug);
+      setPendingOfflineInvoices(remaining.map((r) => r.invoice));
+
+      if (result.syncedCount > 0) {
+        const refreshed = await fetchInvoices(tenantSlug).catch(() => ({
+          data: null,
+          error: null,
+        }));
+        if (refreshed.data && Array.isArray(refreshed.data)) {
+          setCloudInvoices(mapCloudRowsToInvoices(refreshed.data));
+        } else {
+          setCloudInvoices((prev) => [...result.syncedInvoices, ...prev]);
+        }
+        setOfflineSyncNotice({
+          type: "success",
+          text: `تمت مزامنة ${result.syncedCount} فاتورة أوفلاين إلى السحابة وتنظيف الذاكرة المحلية بنجاح.`,
+        });
+      } else if (result.errors.length > 0) {
+        setOfflineSyncNotice({
+          type: "warning",
+          text: `تعذر مزامنة بعض الفواتير (${result.errors[0]}). ستتم إعادة المحاولة تلقائياً.`,
+        });
+      }
+    } finally {
+      setIsSyncingOffline(false);
+    }
+  }, [getActiveTenantSlug, isOnline, isSyncingOffline, mapCloudRowsToInvoices]);
+
+  // مزامنة تلقائية عند عودة الاتصال بالإنترنت
+  useEffect(() => {
+    if (!isOnline) return;
+    void handleSyncOfflineQueue();
+  }, [isOnline, handleSyncOfflineQueue]);
+
+  // جلب الفواتير من Supabase عند تحميل الشاشة (في حالة الاتصال فقط)
+  useEffect(() => {
+    if (!isOnline) return;
     const tenantSlug = getActiveTenantSlug();
     if (!tenantSlug) return;
 
@@ -202,34 +366,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           return;
         }
         if (data && Array.isArray(data)) {
-          const mapped: Invoice[] = data.map((dbInv: any) => ({
-            id: dbInv.id || `inv-${dbInv.invoice_number}`,
-            invoiceNumber: dbInv.invoice_number || "INV-CLOUD",
-            type: (dbInv.invoice_number?.startsWith("RET-") || dbInv.status === "returned") ? "SALES_RETURN" : "SALES",
-            date: dbInv.date || dbInv.created_at?.split("T")[0] || new Date().toISOString().split("T")[0],
-            dueDate: dbInv.due_date || undefined,
-            customerId: dbInv.customer_id || undefined,
-            partyId: dbInv.customer_id || undefined,
-            partyName: customers.find((c) => c.id === dbInv.customer_id)?.nameAr || "عميل عام",
-            customerName: customers.find((c) => c.id === dbInv.customer_id)?.nameAr || "عميل عام",
-            currency: displayCurrency || "YER_SANAA",
-            exchangeRate: 1,
-            items: [],
-            subtotal: Number(dbInv.total_amount) || 0,
-            discountTotal: 0,
-            discountAmount: 0,
-            taxTotal: 0,
-            taxAmount: 0,
-            taxRate: 0,
-            salesExpenseAmount: 0,
-            grandTotal: Number(dbInv.total_amount) || 0,
-            totalAmount: Number(dbInv.total_amount) || 0,
-            paidAmount: (dbInv.status === "paid" || dbInv.status === "PAID") ? Number(dbInv.total_amount) : 0,
-            remainingAmount: (dbInv.status === "paid" || dbInv.status === "PAID") ? 0 : Number(dbInv.total_amount),
-            paymentMethod: (dbInv.payment_method?.toUpperCase() || "CASH") as InvoicePaymentMethod,
-            status: (dbInv.status?.toUpperCase() || "PAID") as any,
-            notes: dbInv.notes || "",
-          }));
+          const mapped = mapCloudRowsToInvoices(data);
           setCloudInvoices(mapped);
           console.log(`✅ تم جلب ${mapped.length} فاتورة بنجاح من Supabase للمنشأة [${tenantSlug}].`);
         }
@@ -237,18 +374,19 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       .catch((err) => {
         console.warn("⚠️ خطأ في استدعاء fetchInvoices:", err);
       });
-  }, [customers, displayCurrency, getActiveTenantSlug]);
+  }, [isOnline, getActiveTenantSlug, mapCloudRowsToInvoices]);
 
-  // دمج فواتير state_data المحلية مع فواتير Supabase السحابية لضمان عدم فقدان أي بيانات
+  // دمج فواتير الأوفلاين و state_data المحلية مع فواتير Supabase السحابية لضمان عدم فقدان أي بيانات
   const mergedInvoices = useMemo(() => {
-    if (!cloudInvoices || cloudInvoices.length === 0) return invoices;
     const map = new Map<string, Invoice>();
-    // أولاً: فواتير state_data المحلية
-    for (const inv of invoices) {
+    for (const inv of pendingOfflineInvoices) {
       const key = inv.invoiceNumber || inv.id;
       if (key) map.set(key, inv);
     }
-    // ثانياً: فواتير Supabase
+    for (const inv of invoices) {
+      const key = inv.invoiceNumber || inv.id;
+      if (key && !map.has(key)) map.set(key, inv);
+    }
     for (const inv of cloudInvoices) {
       const key = inv.invoiceNumber || inv.id;
       if (key && !map.has(key)) {
@@ -256,7 +394,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       }
     }
     return Array.from(map.values());
-  }, [invoices, cloudInvoices]);
+  }, [pendingOfflineInvoices, invoices, cloudInvoices]);
 
   // --- High-Performance Eager Pricing Index (O(M) single-pass indexing, O(1) instant lookups) ---
   const pricingIndex = useMemo(() => {
@@ -868,36 +1006,68 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       total: Number(item.total) || 0,
     }));
 
-    alert("جاري محاولة حفظ الفاتورة...");
+    // في وضع عدم الاتصال: الحفظ في localforage تحت مفتاح pending_offline_sales
+    if (!isOnline) {
+      const nextQueue = await enqueueOfflineSale({
+        tenant_slug: tenantSlug,
+        invoice: newInvoice,
+        invoiceData,
+        itemsData,
+      });
+      setPendingOfflineInvoices(
+        nextQueue
+          .filter((item) => item.tenant_slug === tenantSlug.toLowerCase().trim())
+          .map((item) => item.invoice)
+      );
+      setOfflineSyncNotice({
+        type: "warning",
+        text: `تم حفظ الفاتورة (${nextNum}) في الذاكرة المحلية (وضع الأوفلاين) وستُرفع تلقائياً إلى السحابة فور عودة الإنترنت.`,
+      });
+      setShowAddInvoiceModal(false);
+      setShowProfitGuardModal(false);
+      setManagerPasscode("");
+      setPasscodeError("");
+      return;
+    }
+
+    // عند الاتصال: الحفظ في Supabase مع احتياطي محلي عند فشل الشبكة
     createInvoice(invoiceData, itemsData)
-      .then((res) => {
+      .then(async (res) => {
         if (res.error) {
-          alert("فشل حفظ الفاتورة: " + JSON.stringify(res.error?.message || res.error || "خطأ غير معروف"));
-          console.warn("⚠️ تحذير: تم حفظ الفاتورة محلياً في النظام، ولكن تعذر المزامنة السحابية مع Supabase:", res.error);
+          const nextQueue = await enqueueOfflineSale({
+            tenant_slug: tenantSlug,
+            invoice: newInvoice,
+            invoiceData,
+            itemsData,
+          });
+          setPendingOfflineInvoices(
+            nextQueue
+              .filter((item) => item.tenant_slug === tenantSlug.toLowerCase().trim())
+              .map((item) => item.invoice)
+          );
+          setOfflineSyncNotice({
+            type: "warning",
+            text: `تم حفظ الفاتورة (${nextNum}) محلياً للمزامنة التلقائية بعد تعذر الوصول المؤقت للسحابة.`,
+          });
+          console.warn("⚠️ تم حفظ الفاتورة محلياً في pending_offline_sales للمزامنة لاحقاً:", res.error);
         } else {
           console.log("✅ تم حفظ الفاتورة وبنودها بنجاح في Supabase:", res.data);
           setCloudInvoices((prev) => [newInvoice, ...prev]);
+          setOfflineSyncNotice({
+            type: "success",
+            text: `تم إصدار ومزامنة الفاتورة (${nextNum}) في السحابة بنجاح.`,
+          });
 
-          // ✅ إرسال إشعار واتساب تلقائي
+          // إرسال إشعار واتساب تلقائي إن توفر رقم العميل
           const customer = customers.find((c) => c.id === invCustomerId);
-
-          if (!customer) {
-            alert("تنبيه: لم يتم العثور على العميل في النظام!");
-          } else if (!customer.phone || customer.phone.trim() === "") {
-            alert(
-              "تنبيه: العميل [" +
-                (customer.nameAr || customer.name) +
-                "] لا يملك رقم هاتف مسجل! يرجى إضافة رقم الهاتف في شاشة العملاء أولاً."
-            );
-          } else {
-            // حساب الأرصدة السابقة والحالية والمتبقية
-            const previousBalance = customer.currentBalance !== undefined ? customer.currentBalance : ((customer as any).balance || 0);
+          if (customer && customer.phone && customer.phone.trim() !== "") {
+            const previousBalance =
+              customer.currentBalance !== undefined
+                ? customer.currentBalance
+                : (customer as any).balance || 0;
             const currentPaid = Number(invPaidAmount) || 0;
             const currentRemaining = Number(invGrandTotal) - currentPaid;
             const remainingBalance = previousBalance + currentRemaining;
-
-            // إظهار رقم الهاتف الذي سيتم الإرسال إليه
-            alert("جاري إرسال الواتساب إلى الرقم: " + customer.phone);
 
             supabase.functions
               .invoke("send-whatsapp", {
@@ -914,25 +1084,29 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                   remainingBalance: remainingBalance,
                 },
               })
-              .then(({ data, error }) => {
-                if (error) {
-                  console.error("WhatsApp Error:", error);
-                  alert("فشل إرسال الواتساب: " + error.message);
-                } else {
-                  console.log("WhatsApp Success:", data);
-                  // لا نضع تنبيه نجاح هنا لتجنب الإزعاج، يكفي أن الرسالة ستصل
-                }
-              })
               .catch((err) => {
-                console.error("Network Error:", err);
-                alert("خطأ في الاتصال: " + err.message);
+                console.error("WhatsApp Error:", err);
               });
           }
         }
       })
-      .catch((err) => {
-        alert("فشل حفظ الفاتورة. تحقق من البيانات.");
-        console.warn("⚠️ خطأ غير متوقع أثناء إرسال الفاتورة إلى Supabase (الفاتورة محفوظة محلياً):", err);
+      .catch(async (err) => {
+        const nextQueue = await enqueueOfflineSale({
+          tenant_slug: tenantSlug,
+          invoice: newInvoice,
+          invoiceData,
+          itemsData,
+        });
+        setPendingOfflineInvoices(
+          nextQueue
+            .filter((item) => item.tenant_slug === tenantSlug.toLowerCase().trim())
+            .map((item) => item.invoice)
+        );
+        setOfflineSyncNotice({
+          type: "warning",
+          text: `تم حفظ الفاتورة (${nextNum}) محلياً للمزامنة التلقائية عند استقرار الاتصال.`,
+        });
+        console.warn("⚠️ تعذر الاتصال بالسحابة؛ تم حفظ الفاتورة في pending_offline_sales:", err);
       });
 
     setShowAddInvoiceModal(false);
@@ -1001,6 +1175,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full lg:w-auto">
+          <OnlineStatusBadge tenantSlug={getActiveTenantSlug()} className="min-h-[40px] justify-center" />
           <BackButton className="min-h-[40px] px-3 whitespace-nowrap" />
           {/* Electronic Invoicing & Barcode Quick Button */}
           <button
@@ -1033,6 +1208,51 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* إشعار حالة المزامنة والعمل دون اتصال */}
+      {(offlineSyncNotice || pendingOfflineInvoices.length > 0 || !isOnline) && (
+        <div
+          className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-bold ${
+            offlineSyncNotice?.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-300"
+              : !isOnline || offlineSyncNotice?.type === "warning"
+              ? "bg-amber-500/10 border-amber-500/40 text-amber-200"
+              : "bg-[#112240] border-[#1E3A8A] text-slate-200"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>
+              {offlineSyncNotice?.text ||
+                (!isOnline
+                  ? "أنت تعمل الآن دون اتصال بالإنترنت — يتم استخدام المنتجات والعملاء المخزنة محلياً وحفظ الفواتير للمزامنة التلقائية."
+                  : `توجد ${pendingOfflineInvoices.length} فاتورة أوفلاين بانتظار المزامنة مع السحابة.`)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {pendingOfflineInvoices.length > 0 && isOnline && (
+              <button
+                type="button"
+                disabled={isSyncingOffline}
+                onClick={handleSyncOfflineQueue}
+                className="px-3.5 py-1.5 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-[11px] cursor-pointer disabled:opacity-60"
+              >
+                {isSyncingOffline ? "جاري المزامنة..." : "مزامنة الفواتير الآن"}
+              </button>
+            )}
+            {offlineSyncNotice && (
+              <button
+                type="button"
+                onClick={() => setOfflineSyncNotice(null)}
+                className="px-2.5 py-1 rounded-lg bg-[#0A192F] border border-[#1E3A8A] text-slate-300 hover:text-white text-[11px] cursor-pointer"
+              >
+                إخفاء
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
