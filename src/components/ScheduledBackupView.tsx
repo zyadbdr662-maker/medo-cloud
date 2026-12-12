@@ -8,7 +8,9 @@ import {
 import { SystemSettings } from "../types/erp";
 import { ERPFullState, exportERPDataAsJSON, saveERPState } from "../services/erpStorage";
 import { encryptBackupData, generateSecureRandomKey } from "../services/cryptoBackup";
-import { exportTenantDataAsSQL, importTenantDataFromSQL } from "../services/sqlDumpService";
+import { exportTenantDataAsSQL } from "../services/sqlDumpService";
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { decode, encode } from "@msgpack/msgpack";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
@@ -46,11 +48,20 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
   
   const [isUploading, setIsUploading] = useState(false);
   const [isExportingSql, setIsExportingSql] = useState(false);
-  const [isImportingSql, setIsImportingSql] = useState(false);
-  const [isRestoringSql, setIsRestoringSql] = useState<boolean>(false);
+  const [selectedJsonFile, setSelectedJsonFile] = useState<File | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
+  const [isRestoring, setIsRestoring] = useState<boolean>(false);
   const [restoreProgress, setRestoreProgress] = useState<number>(0);
-  const [restoreFileName, setRestoreFileName] = useState<string>("");
-  const [isImportingJson, setIsImportingJson] = useState(false);
+  const [processedRecords, setProcessedRecords] = useState<number>(0);
+  const [totalRecords, setTotalRecords] = useState<number>(0);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [isExportingBadr, setIsExportingBadr] = useState<boolean>(false);
+  const [isImportingBadr, setIsImportingBadr] = useState<boolean>(false);
+  const [isDraggingBadr, setIsDraggingBadr] = useState<boolean>(false);
+  const [pendingBadrFile, setPendingBadrFile] = useState<File | null>(null);
+  const [badrProgress, setBadrProgress] = useState<number>(0);
+  const [badrStatusText, setBadrStatusText] = useState<string>("");
+  const [badrError, setBadrError] = useState<string | null>(null);
   const [lastBackupAt, setLastBackupAt] = useState<string>("");
 
   const activeSlug = localStorage.getItem("medo_active_tenant_slug") || "medo-tech";
@@ -146,73 +157,755 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
     }
   };
 
-  // 2. دالة الاستعادة الحقيقية مع شريط التقدم
-  const handleRestoreFromSQLFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+  const isValidUuid = (val: unknown): val is string =>
+    typeof val === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+
+  const toDeterministicUuid = (seed: string): string => {
+    if (isValidUuid(seed)) return seed.toLowerCase();
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let i = 0; i < seed.length; i++) {
+      const ch = seed.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    const p1 = ((h1 >>> 0) ^ (h2 >>> 0)).toString(16).padStart(8, "0").slice(0, 8);
+    const p2 = ((h1 >>> 16) & 0xffff).toString(16).padStart(4, "0");
+    const p3 = (0x4000 | ((h2 >>> 16) & 0x0fff)).toString(16).padStart(4, "0");
+    const p4 = (0x8000 | ((h1 ^ h2) & 0x3fff)).toString(16).padStart(4, "0");
+    let tail = "";
+    for (let i = 0; i < seed.length && tail.length < 12; i++) {
+      tail += seed.charCodeAt(i).toString(16).padStart(2, "0");
+    }
+    const p5 = (tail + p1 + p2).slice(0, 12).padEnd(12, "0");
+    return `${p1}-${p2}-${p3}-${p4}-${p5}`;
+  };
+
+  const readJsonFileWithFileReader = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const content = event.target?.result;
+        if (typeof content === "string") {
+          resolve(content);
+        } else {
+          reject(new Error("تعذر قراءة محتوى ملف JSON."));
+        }
+      };
+      reader.onerror = () => reject(new Error("حدث خطأ أثناء قراءة الملف عبر FileReader."));
+      reader.readAsText(file);
+    });
+
+  const handleSelectRestoreFile = (file: File | null) => {
     if (!file) return;
-
-    setRestoreFileName(file.name);
-    setIsImportingSql(true);
-    setIsRestoringSql(true);
+    if (!file.name.toLowerCase().endsWith(".json")) {
+      const msg = "يرجى اختيار ملف بصيغة .json فقط.";
+      setRestoreError(msg);
+      setCloudStatus({ type: "error", text: msg });
+      return;
+    }
+    setSelectedJsonFile(file);
+    setRestoreError(null);
+    setCloudStatus(null);
     setRestoreProgress(0);
-    if (typeof setCloudStatus === "function") setCloudStatus(null);
+    setProcessedRecords(0);
+    setTotalRecords(0);
+  };
 
-    const progressInterval = setInterval(() => {
-      setRestoreProgress((prev) => (prev >= 90 ? 90 : prev + 5));
-    }, 300);
+  // 2. دالة الاستعادة على دفعات (100 سجل لكل دفعة) عبر FileReader و Supabase
+  const handleStartChunkedRestore = async () => {
+    if (!selectedJsonFile || isRestoring) return;
+
+    setIsRestoring(true);
+    setRestoreError(null);
+    setCloudStatus(null);
+    setRestoreProgress(0);
+    setProcessedRecords(0);
+    setTotalRecords(0);
 
     try {
-      const sqlText = await file.text();
-      const result = await importTenantDataFromSQL(sqlText, activeSlug);
-
-      clearInterval(progressInterval);
-      setRestoreProgress(100);
-
-      if (onRestoreBackupJson && Object.keys(result.extractedLocalPayload).length > 0) {
-        await onRestoreBackupJson(result.extractedLocalPayload);
-      } else if (Object.keys(result.extractedLocalPayload).length > 0) {
-        saveERPState(result.extractedLocalPayload);
-        window.dispatchEvent(new Event("storage")); // تحديث الواجهة
+      if (!supabase) {
+        throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
       }
 
-      const msg = `✅ تم استعادة ملف SQL بنجاح: ${result.totalRowsProcessed} سجل عبر ${result.importedTables.length} جدول.`;
-      if (typeof setCloudStatus === "function") setCloudStatus({ type: "success", text: msg });
-      if (onNotify) onNotify("success", msg);
+      const rawText = await readJsonFileWithFileReader(selectedJsonFile);
+      let parsed: any;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        throw new Error("ملف JSON غير صالح أو تالف ولا يمكن تحليله.");
+      }
 
-      setTimeout(() => {
-        setIsRestoringSql(false);
-        setIsImportingSql(false);
-        playBellSound();
-      }, 500);
+      type TableBatch = {
+        tableName: string;
+        conflictTarget?: string;
+        rows: Record<string, any>[];
+      };
+
+      const batches: TableBatch[] = [];
+      let erpLocalPayload: Record<string, any> | null = null;
+
+      if (Array.isArray(parsed)) {
+        if (parsed.length === 0) {
+          throw new Error("ملف JSON فارغ ولا يحتوي على أي سجلات.");
+        }
+        const sample = parsed[0] || {};
+        let targetTable = "customers";
+        if ("entry_number" in sample) targetTable = "journal_entries";
+        else if ("invoice_number" in sample) targetTable = "invoices";
+        else if ("voucher_number" in sample) targetTable = "vouchers";
+        else if ("sku" in sample || "selling_price" in sample) targetTable = "inventory";
+
+        const normalizedRows = parsed.map((row: Record<string, any>) => {
+          const item: Record<string, any> = { ...row, tenant_slug: activeSlug };
+          if (targetTable === "customers" || targetTable === "invoices" || targetTable === "journal_entries") {
+            if (item.id !== undefined && !isValidUuid(item.id)) {
+              if (targetTable === "customers" && !item.code) item.code = String(item.id);
+              delete item.id;
+            }
+          }
+          return item;
+        });
+        batches.push({ tableName: targetTable, conflictTarget: "id", rows: normalizedRows });
+      } else if (parsed && typeof parsed === "object" && typeof parsed.table === "string" && Array.isArray(parsed.rows)) {
+        if (parsed.rows.length === 0) {
+          throw new Error("قائمة السجلات داخل الملف فارغة.");
+        }
+        batches.push({
+          tableName: parsed.table,
+          conflictTarget: "id",
+          rows: parsed.rows.map((r: Record<string, any>) => ({ ...r, tenant_slug: activeSlug })),
+        });
+      } else if (parsed && typeof parsed === "object") {
+        const erp =
+          parsed.schema === "MeDoERP.TenantBackup.v2" && parsed.erpState
+            ? parsed.erpState
+            : parsed;
+        erpLocalPayload = erp;
+
+        if (Array.isArray(erp.branches) && erp.branches.length > 0) {
+          batches.push({
+            tableName: "branches",
+            conflictTarget: "id",
+            rows: erp.branches.map((b: any) => ({
+              id: String(b.id),
+              tenant_slug: activeSlug,
+              branch_name: b.nameAr || b.nameEn || b.code || "فرع",
+              branch_code: b.code || String(b.id),
+              address: b.address || b.city || null,
+              phone: b.phone || null,
+              is_active: b.status !== "INACTIVE",
+            })),
+          });
+        }
+
+        if (Array.isArray(erp.inventoryItems) && erp.inventoryItems.length > 0) {
+          batches.push({
+            tableName: "inventory",
+            conflictTarget: "id",
+            rows: erp.inventoryItems.map((item: any) => ({
+              id: String(item.id),
+              tenant_slug: activeSlug,
+              name: item.nameAr || item.name || item.nameEn || item.code || "صنف",
+              sku: item.sku || item.code || null,
+              unit: item.unit || null,
+              selling_price: Number(item.sellingPrice ?? item.salePrice ?? 0),
+              cost_price: Number(item.costPrice ?? item.unitCost ?? 0),
+              quantity: Number(item.quantityOnHand ?? 0),
+            })),
+          });
+        }
+
+        if (Array.isArray(erp.customers) && erp.customers.length > 0) {
+          batches.push({
+            tableName: "customers",
+            conflictTarget: "id",
+            rows: erp.customers.map((c: any) => {
+              const hasUuid = isValidUuid(c.id);
+              const row: Record<string, any> = {
+                tenant_slug: activeSlug,
+                name_ar: c.nameAr || c.name || "",
+                name_en: c.nameEn || null,
+                code: c.code || (!hasUuid && c.id ? String(c.id) : null),
+                phone: c.phone || null,
+                city: c.city || null,
+                address: c.address || null,
+                credit_limit: Number(c.creditLimit ?? 0),
+                opening_balance: Number(c.openingBalance ?? 0),
+                current_balance: Number(c.currentBalance ?? 0),
+                gl_account_id: c.glAccountId || null,
+                status: c.status || "ACTIVE",
+                currency: c.currency || "YER_SANAA",
+              };
+              if (hasUuid) row.id = c.id;
+              return row;
+            }),
+          });
+        }
+
+        if (Array.isArray(erp.vendors) && erp.vendors.length > 0) {
+          batches.push({
+            tableName: "vendors",
+            conflictTarget: "id",
+            rows: erp.vendors.map((v: any) => ({
+              id: isValidUuid(v.id) ? v.id : toDeterministicUuid(String(v.id || v.code || v.nameAr || "vendor")),
+              tenant_slug: activeSlug,
+              name: v.nameAr || v.name || v.nameEn || "",
+              code: v.code || null,
+              phone: v.phone || null,
+              address: v.address || v.city || null,
+              balance: Number(v.currentBalance ?? 0),
+            })),
+          });
+        }
+
+        if (Array.isArray(erp.invoices) && erp.invoices.length > 0) {
+          batches.push({
+            tableName: "invoices",
+            conflictTarget: "id",
+            rows: erp.invoices.map((inv: any) => {
+              const row: Record<string, any> = {
+                tenant_slug: activeSlug,
+                branch_id: inv.branchId || null,
+                invoice_number: inv.invoiceNumber || null,
+                customer_id: isValidUuid(inv.customerId) ? inv.customerId : null,
+                customer_name: inv.customerName || inv.partyName || null,
+                vendor_id: inv.vendorId || null,
+                type: inv.type || "SALES",
+                invoice_type: inv.type || "SALES",
+                date: inv.date || null,
+                invoice_date: inv.billingDate || inv.date || null,
+                total_amount: Number(inv.totalAmount ?? inv.grandTotal ?? 0),
+                paid_amount: Number(inv.paidAmount ?? 0),
+                remaining_amount: Number(inv.remainingAmount ?? 0),
+                status: inv.status || "UNPAID",
+                currency: inv.currency || "YER_SANAA",
+                notes: inv.notes || null,
+                reason: inv.returnReason || null,
+              };
+              if (isValidUuid(inv.id)) row.id = inv.id;
+              return row;
+            }),
+          });
+        }
+
+        if (Array.isArray(erp.vouchers) && erp.vouchers.length > 0) {
+          batches.push({
+            tableName: "vouchers",
+            conflictTarget: "id",
+            rows: erp.vouchers.map((v: any) => ({
+              id: String(v.id),
+              tenant_slug: activeSlug,
+              branch_id: v.branchId || null,
+              voucher_number: v.voucherNumber || null,
+              customer_id: v.customerId || null,
+              vendor_id: v.vendorId || null,
+              type: v.type || null,
+              date: v.date || null,
+              amount: Number(v.amount ?? 0),
+              currency: v.currency || "YER_SANAA",
+              payment_method: v.paymentMethod || null,
+              notes: v.notes || v.description || null,
+              allocations: Array.isArray(v.allocations) ? v.allocations : [],
+            })),
+          });
+        }
+
+        if (Array.isArray(erp.journalEntries) && erp.journalEntries.length > 0) {
+          const jeRows: Record<string, any>[] = [];
+          const lineRows: Record<string, any>[] = [];
+          erp.journalEntries.forEach((je: any, jeIdx: number) => {
+            const jeId = toDeterministicUuid(String(je.id || je.entryNumber || `je-${jeIdx}`));
+            jeRows.push({
+              id: jeId,
+              tenant_slug: activeSlug,
+              branch_id: je.branchId || null,
+              entry_number: je.entryNumber || `JE-${jeIdx + 1}`,
+              date: je.date || "",
+              description: je.description || null,
+              total_debit: Number(je.totalDebit ?? 0),
+              total_credit: Number(je.totalCredit ?? 0),
+              status: String(je.status || "posted").toLowerCase(),
+              reference: je.reference || null,
+              currency: je.currency || "YER_SANAA",
+            });
+            if (Array.isArray(je.lines)) {
+              je.lines.forEach((ln: any, lnIdx: number) => {
+                lineRows.push({
+                  id: toDeterministicUuid(String(ln.id || `${jeId}-line-${lnIdx}`)),
+                  journal_id: jeId,
+                  account_code: ln.accountCode || ln.accountId || null,
+                  account_name: ln.accountNameAr || ln.accountName || null,
+                  debit: Number(ln.debit ?? 0),
+                  credit: Number(ln.credit ?? 0),
+                  description: ln.memo || ln.description || null,
+                });
+              });
+            }
+          });
+          batches.push({ tableName: "journal_entries", conflictTarget: "id", rows: jeRows });
+          if (lineRows.length > 0) {
+            batches.push({ tableName: "journal_lines", conflictTarget: "id", rows: lineRows });
+          }
+        }
+
+        if (Array.isArray(erp.expenses) && erp.expenses.length > 0) {
+          batches.push({
+            tableName: "expenses",
+            conflictTarget: "id",
+            rows: erp.expenses.map((ex: any) => ({ ...ex, tenant_slug: activeSlug })),
+          });
+        }
+
+        if (Array.isArray(erp.revenues) && erp.revenues.length > 0) {
+          batches.push({
+            tableName: "revenues",
+            conflictTarget: "id",
+            rows: erp.revenues.map((rv: any) => ({ ...rv, tenant_slug: activeSlug })),
+          });
+        }
+
+        if (batches.length > 0 || erp.accounts || erp.systemSettings) {
+          batches.push({
+            tableName: "tenant_states",
+            conflictTarget: "tenant_slug",
+            rows: [
+              {
+                tenant_slug: activeSlug,
+                state_data: erp,
+                updated_at: new Date().toISOString(),
+              },
+            ],
+          });
+        }
+      }
+
+      const totalCount = batches.reduce((acc, b) => acc + b.rows.length, 0);
+      if (totalCount === 0) {
+        throw new Error("ملف JSON لا يحتوي على سجلات أو جداول مدعومة للاستعادة.");
+      }
+
+      setTotalRecords(totalCount);
+
+      const CHUNK_SIZE = 100;
+      let processedSoFar = 0;
+
+      for (const batch of batches) {
+        for (let i = 0; i < batch.rows.length; i += CHUNK_SIZE) {
+          const chunk = batch.rows.slice(i, i + CHUNK_SIZE);
+          const startRecordNumber = processedSoFar + 1;
+
+          const canUpsert =
+            Boolean(batch.conflictTarget) &&
+            chunk.every(
+              (r) =>
+                r[batch.conflictTarget!] !== undefined &&
+                r[batch.conflictTarget!] !== null &&
+                r[batch.conflictTarget!] !== ""
+            );
+
+          const { error } = canUpsert
+            ? await supabase
+                .from(batch.tableName)
+                .upsert(chunk, { onConflict: batch.conflictTarget! })
+            : await supabase.from(batch.tableName).insert(chunk);
+
+          if (error) {
+            throw new Error(
+              `فشل في السجل رقم ${startRecordNumber} (جدول ${batch.tableName}): ${error.message}`
+            );
+          }
+
+          processedSoFar += chunk.length;
+          setProcessedRecords(processedSoFar);
+          const pct = Math.min(100, Math.round((processedSoFar / totalCount) * 100));
+          setRestoreProgress(pct);
+        }
+      }
+
+      if (erpLocalPayload) {
+        if (onRestoreBackupJson) {
+          await onRestoreBackupJson(erpLocalPayload);
+        } else {
+          saveERPState(erpLocalPayload, activeSlug);
+          window.dispatchEvent(new Event("storage")); // تحديث الواجهة
+        }
+      }
+
+      setRestoreProgress(100);
+      setProcessedRecords(totalCount);
+      playBellSound();
+
+      const successMsg = `✅ تمت استعادة ${totalCount} سجل على دفعات بنجاح.`;
+      setCloudStatus({ type: "success", text: successMsg });
+      if (onNotify) onNotify("success", successMsg);
+      setSelectedJsonFile(null);
     } catch (err: any) {
-      clearInterval(progressInterval);
-      const msg = err?.message || "فشل استيراد ملف SQL.";
-      if (typeof setCloudStatus === "function") setCloudStatus({ type: "error", text: msg });
-      if (onNotify) onNotify("error", msg);
-      setIsRestoringSql(false);
-      setIsImportingSql(false);
+      const errMsg = err?.message || "حدث خطأ غير متوقع أثناء الاستعادة.";
+      setRestoreError(errMsg);
+      setCloudStatus({ type: "error", text: errMsg });
+      if (onNotify) onNotify("error", errMsg);
+    } finally {
+      setIsRestoring(false);
     }
   };
 
-  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  // =========================================================================
+  // 3. النسخة الاحتياطية الشاملة لكامل النظام بصيغة .BADR (MessagePack + ZIP)
+  // =========================================================================
+  const BADR_TENANT_TABLES: Array<{
+    table: string;
+    onConflict: string;
+    hasTenantSlug: boolean;
+    parentTable?: string;
+    parentFk?: string;
+  }> = [
+    // جداول المنشأة الأساسية
+    { table: "branches", onConflict: "id", hasTenantSlug: true },
+    { table: "warehouses", onConflict: "id", hasTenantSlug: true },
+    { table: "tenant_users", onConflict: "id", hasTenantSlug: true },
+    // جداول المحاسبة
+    { table: "chart_of_accounts", onConflict: "id", hasTenantSlug: true },
+    { table: "fiscal_years", onConflict: "id", hasTenantSlug: true },
+    { table: "fiscal_opening_balances", onConflict: "id", hasTenantSlug: true },
+    { table: "fiscal_year_closings", onConflict: "id", hasTenantSlug: true },
+    { table: "fiscal_closing_entries", onConflict: "id", hasTenantSlug: true },
+    { table: "journal_entries", onConflict: "id", hasTenantSlug: true },
+    { table: "journal_lines", onConflict: "id", hasTenantSlug: false, parentTable: "journal_entries", parentFk: "journal_id" },
+    { table: "journal_entry_lines", onConflict: "id", hasTenantSlug: true },
+    { table: "pricing_conditions", onConflict: "id", hasTenantSlug: true },
+    { table: "customers", onConflict: "id", hasTenantSlug: true },
+    { table: "vendors", onConflict: "id", hasTenantSlug: true },
+    { table: "suppliers", onConflict: "id", hasTenantSlug: true },
+    { table: "employees", onConflict: "id", hasTenantSlug: true },
+    { table: "wallets", onConflict: "id", hasTenantSlug: true },
+    { table: "tenant_wallets", onConflict: "id", hasTenantSlug: true },
+    { table: "invoices", onConflict: "id", hasTenantSlug: true },
+    { table: "invoice_items", onConflict: "id", hasTenantSlug: false, parentTable: "invoices", parentFk: "invoice_id" },
+    { table: "vouchers", onConflict: "id", hasTenantSlug: true },
+    { table: "receipts", onConflict: "id", hasTenantSlug: true },
+    { table: "expenses", onConflict: "id", hasTenantSlug: true },
+    { table: "revenues", onConflict: "id", hasTenantSlug: true },
+    // جداول المخزون والمشتريات ونقاط البيع والمنشأة/الصيدلية
+    { table: "products", onConflict: "id", hasTenantSlug: true },
+    { table: "inventory", onConflict: "id", hasTenantSlug: true },
+    { table: "inventory_documents", onConflict: "id", hasTenantSlug: true },
+    { table: "purchase_requests", onConflict: "id", hasTenantSlug: true },
+    { table: "purchase_orders", onConflict: "id", hasTenantSlug: true },
+    { table: "purchase_order_items", onConflict: "id", hasTenantSlug: false, parentTable: "purchase_orders", parentFk: "purchase_order_id" },
+    { table: "goods_receipts", onConflict: "id", hasTenantSlug: true },
+    { table: "goods_receipt_items", onConflict: "id", hasTenantSlug: false, parentTable: "goods_receipts", parentFk: "goods_receipt_id" },
+    { table: "purchases", onConflict: "id", hasTenantSlug: true },
+    { table: "purchase_items", onConflict: "id", hasTenantSlug: true },
+    { table: "pos_shifts", onConflict: "id", hasTenantSlug: true },
+    { table: "pos_sales", onConflict: "id", hasTenantSlug: true },
+    { table: "pos_sale_items", onConflict: "id", hasTenantSlug: true },
+    { table: "pharmacy_settings", onConflict: "tenant_slug", hasTenantSlug: true },
+    { table: "pharmacy_medicines", onConflict: "id", hasTenantSlug: true },
+    { table: "pharmacy_customers", onConflict: "id", hasTenantSlug: true },
+    { table: "pharmacy_suppliers", onConflict: "id", hasTenantSlug: true },
+    { table: "pharmacy_vouchers", onConflict: "id", hasTenantSlug: true },
+    { table: "pharmacy_sales", onConflict: "id", hasTenantSlug: true },
+    { table: "pharmacy_sale_items", onConflict: "id", hasTenantSlug: false, parentTable: "pharmacy_sales", parentFk: "sale_id" },
+    { table: "pharmacy_audit_logs", onConflict: "id", hasTenantSlug: true },
+    // المتجر والأرشفة وسجلات التدقيق وحالة المنشأة
+    { table: "store_settings", onConflict: "tenant_slug", hasTenantSlug: true },
+    { table: "store_orders", onConflict: "id", hasTenantSlug: true },
+    { table: "vault_folders", onConflict: "id", hasTenantSlug: true },
+    { table: "vault_files", onConflict: "id", hasTenantSlug: true },
+    { table: "audit_logs", onConflict: "id", hasTenantSlug: true },
+    { table: "tenant_modules", onConflict: "id", hasTenantSlug: true },
+    { table: "tenant_states", onConflict: "tenant_slug", hasTenantSlug: true },
+  ];
 
-    setIsImportingJson(true);
+  const handleExportBadr = async () => {
+    if (isExportingBadr) return;
+    setIsExportingBadr(true);
+    setBadrError(null);
     setCloudStatus(null);
 
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      saveERPState(parsed);
-      window.dispatchEvent(new Event("storage")); // تحديث الواجهة
-      setCloudStatus({ type: "success", text: "✅ تم استيراد ملف JSON بنجاح." });
+      if (!supabase) {
+        throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+      }
+
+      const tablesData: Record<string, Record<string, any>[]> = {};
+      let totalFetchedRows = 0;
+
+      for (const cfg of BADR_TENANT_TABLES) {
+        try {
+          const collected: Record<string, any>[] = [];
+
+          if (cfg.hasTenantSlug) {
+            const pageSize = 1000;
+            let from = 0;
+            while (true) {
+              const { data, error } = await supabase
+                .from(cfg.table)
+                .select("*")
+                .eq("tenant_slug", activeSlug)
+                .range(from, from + pageSize - 1);
+
+              if (error) break;
+              const batch = Array.isArray(data) ? data : [];
+              collected.push(...batch);
+              if (batch.length < pageSize) break;
+              from += pageSize;
+            }
+          } else if (cfg.parentTable && cfg.parentFk) {
+            const parentRows = tablesData[cfg.parentTable] || [];
+            const parentIds = parentRows.map((r) => String(r.id)).filter(Boolean);
+            for (let i = 0; i < parentIds.length; i += 150) {
+              const idChunk = parentIds.slice(i, i + 150);
+              const { data, error } = await supabase
+                .from(cfg.table)
+                .select("*")
+                .in(cfg.parentFk, idChunk);
+              if (!error && Array.isArray(data)) {
+                collected.push(...data);
+              }
+            }
+          }
+
+          if (collected.length > 0) {
+            tablesData[cfg.table] = collected;
+            totalFetchedRows += collected.length;
+          }
+        } catch {
+          // تجاهل الجداول غير المنشأة في قاعدة البيانات بصمت
+        }
+      }
+
+      // تضمين الحالة المحلية الكاملة (المحاسبة + الصيدلية/المحافظ إن وجدت)
+      let localWallets: any[] = [];
+      let pharmacySnapshot: any = null;
+      try {
+        const rawWallets = localStorage.getItem(`medo_tenant_wallets_${activeSlug}`);
+        if (rawWallets) localWallets = JSON.parse(rawWallets);
+      } catch {
+        // ignore
+      }
+      try {
+        const rawPharm = localStorage.getItem(`medo_pharmacy_fallback_snap_v1_${activeSlug}`);
+        if (rawPharm) pharmacySnapshot = JSON.parse(rawPharm);
+      } catch {
+        // ignore
+      }
+
+      const payload = {
+        format: "MEDO_BADR_ARCHIVE_V1",
+        tenant_slug: activeSlug,
+        exported_at: new Date().toISOString(),
+        total_rows: totalFetchedRows,
+        tables: tablesData,
+        localSnapshot: {
+          erpState: fullState,
+          tenantWallets: localWallets,
+          pharmacySnapshot,
+        },
+      };
+
+      // التحويل إلى MessagePack ثم الضغط بصيغة ZIP داخل ملف .BADR
+      const encodedMsgPack = encode(payload);
+      const manifest = {
+        format: "MEDO_BADR_ARCHIVE_V1",
+        tenant_slug: activeSlug,
+        exported_at: payload.exported_at,
+        tables: Object.keys(tablesData),
+        total_rows: totalFetchedRows,
+      };
+      const zippedArchive = zipSync({
+        "backup.msgpack": encodedMsgPack,
+        "manifest.json": strToU8(JSON.stringify(manifest, null, 2)),
+      });
+
+      const now = new Date();
+      const pad2 = (n: number) => String(n).padStart(2, "0");
+      const timestampPart = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}_${pad2(now.getHours())}-${pad2(now.getMinutes())}`;
+      const safeSlug = activeSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const fileName = `BACKUP_${safeSlug}_${timestampPart}.BADR`;
+
+      const blob = new Blob([new Uint8Array(zippedArchive)], { type: "application/x-badr" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      const msg = `✅ تم تصدير النسخة الاحتياطية الشاملة (${fileName}) بنجاح (${Object.keys(tablesData).length} جدول · ${totalFetchedRows} سجل).`;
+      setCloudStatus({ type: "success", text: msg });
+      if (onNotify) onNotify("success", msg);
     } catch (err: any) {
-      setCloudStatus({ type: "error", text: "ملف JSON غير صالح." });
+      const errMsg = err?.message || "تعذر إنشاء النسخة الاحتياطية الشاملة (.BADR).";
+      setBadrError(errMsg);
+      setCloudStatus({ type: "error", text: errMsg });
+      if (onNotify) onNotify("error", errMsg);
     } finally {
-      setIsImportingJson(false);
+      setIsExportingBadr(false);
+    }
+  };
+
+  const handleSelectBadrFile = (file: File | null) => {
+    if (!file) return;
+    if (!file.name.endsWith(".BADR")) {
+      const msg = "يرجى اختيار ملف بامتداد .BADR (بحروف كبيرة) فقط.";
+      setBadrError(msg);
+      setCloudStatus({ type: "error", text: msg });
+      return;
+    }
+    setBadrError(null);
+    setCloudStatus(null);
+    setBadrProgress(0);
+    setBadrStatusText("");
+    setPendingBadrFile(file);
+  };
+
+  const handleImportBadr = async (file: File) => {
+    if (!file.name.endsWith(".BADR")) {
+      const msg = "يرجى اختيار ملف بامتداد .BADR (بحروف كبيرة) فقط.";
+      setBadrError(msg);
+      setCloudStatus({ type: "error", text: msg });
+      return;
+    }
+
+    setPendingBadrFile(null);
+    setIsImportingBadr(true);
+    setBadrError(null);
+    setCloudStatus(null);
+    setBadrProgress(0);
+    setBadrStatusText("جاري فك ضغط وقراءة أرشيف .BADR...");
+
+    try {
+      if (!supabase) {
+        throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+      }
+
+      const arrayBuffer = await file.arrayBuffer();
+      const unzipped = unzipSync(new Uint8Array(arrayBuffer));
+      const msgPackEntry =
+        unzipped["backup.msgpack"] ||
+        Object.entries(unzipped).find(([name]) => name.endsWith(".msgpack"))?.[1];
+
+      if (!msgPackEntry) {
+        throw new Error("ملف .BADR لا يحتوي على بيانات backup.msgpack صالحة.");
+      }
+
+      const decoded = decode(msgPackEntry) as Record<string, any>;
+      const tablesMap: Record<string, any[]> =
+        decoded?.tables && typeof decoded.tables === "object" ? decoded.tables : {};
+
+      const orderedTableNames = [
+        ...BADR_TENANT_TABLES.map((t) => t.table).filter(
+          (name) => Array.isArray(tablesMap[name]) && tablesMap[name].length > 0
+        ),
+        ...Object.keys(tablesMap).filter(
+          (name) =>
+            !BADR_TENANT_TABLES.some((t) => t.table === name) &&
+            Array.isArray(tablesMap[name]) &&
+            tablesMap[name].length > 0
+        ),
+      ];
+
+      const totalRows = orderedTableNames.reduce(
+        (sum, tbl) => sum + (tablesMap[tbl]?.length || 0),
+        0
+      );
+
+      let processedRows = 0;
+
+      if (totalRows > 0) {
+        const CHUNK_SIZE = 100;
+
+        for (const tableName of orderedTableNames) {
+          const cfg = BADR_TENANT_TABLES.find((t) => t.table === tableName);
+          const hasTenantSlug = cfg ? cfg.hasTenantSlug : true;
+          const onConflict = cfg?.onConflict || "id";
+          const rawRows = tablesMap[tableName] || [];
+
+          const preparedRows = rawRows.map((row: Record<string, any>) =>
+            hasTenantSlug ? { ...row, tenant_slug: activeSlug } : { ...row }
+          );
+
+          for (let i = 0; i < preparedRows.length; i += CHUNK_SIZE) {
+            const chunk = preparedRows.slice(i, i + CHUNK_SIZE);
+
+            const canUpsert =
+              Boolean(onConflict) &&
+              chunk.every(
+                (r) =>
+                  r[onConflict] !== undefined && r[onConflict] !== null && r[onConflict] !== ""
+              );
+
+            const { error } = canUpsert
+              ? await supabase.from(tableName).upsert(chunk, { onConflict })
+              : await supabase.from(tableName).upsert(chunk);
+
+            if (error) {
+              throw new Error(
+                `فشل استيراد جدول (${tableName}) عند السجل ${processedRows + 1}: ${error.message}`
+              );
+            }
+
+            processedRows += chunk.length;
+            const pct = Math.min(100, Math.round((processedRows / totalRows) * 100));
+            setBadrProgress(pct);
+            setBadrStatusText(
+              `جاري استعادة ${processedRows} من ${totalRows} سجل عبر ${orderedTableNames.length} جدول...`
+            );
+          }
+        }
+      }
+
+      // استعادة الحالة المحلية للمحاسبة والصيدلية إن وجدت في الأرشيف
+      if (decoded?.localSnapshot) {
+        if (decoded.localSnapshot.erpState) {
+          if (onRestoreBackupJson) {
+            await onRestoreBackupJson(decoded.localSnapshot.erpState);
+          } else {
+            saveERPState(decoded.localSnapshot.erpState, activeSlug);
+          }
+        }
+        if (Array.isArray(decoded.localSnapshot.tenantWallets)) {
+          try {
+            localStorage.setItem(
+              `medo_tenant_wallets_${activeSlug}`,
+              JSON.stringify(decoded.localSnapshot.tenantWallets)
+            );
+          } catch {
+            // ignore storage quota
+          }
+        }
+        if (decoded.localSnapshot.pharmacySnapshot) {
+          try {
+            localStorage.setItem(
+              `medo_pharmacy_fallback_snap_v1_${activeSlug}`,
+              JSON.stringify(decoded.localSnapshot.pharmacySnapshot)
+            );
+          } catch {
+            // ignore storage quota
+          }
+        }
+        window.dispatchEvent(new Event("storage"));
+      }
+
+      setBadrProgress(100);
+      setBadrStatusText(`تمت الاستعادة الشاملة بنجاح (${processedRows} سجل).`);
+      playBellSound();
+
+      const msg = `✅ تمت استعادة النسخة الشاملة (.BADR) بنجاح: ${processedRows} سجل عبر ${orderedTableNames.length} جدول.`;
+      setCloudStatus({ type: "success", text: msg });
+      if (onNotify) onNotify("success", msg);
+    } catch (err: any) {
+      const errMsg = err?.message || "فشل استيراد ملف .BADR.";
+      setBadrError(errMsg);
+      setCloudStatus({ type: "error", text: errMsg });
+      if (onNotify) onNotify("error", errMsg);
+    } finally {
+      setIsImportingBadr(false);
     }
   };
 
@@ -324,11 +1017,134 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
         )}
 
         {activeTab === "EXPORT" && (
-          <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-lg p-4 space-y-3">
-            <h4 className="text-sm font-bold text-[#C9A227] border-b border-[#1E3A8A]/50 pb-2">تصدير البيانات</h4>
-            <div className="flex flex-col gap-2">
+          <div className="space-y-4">
+            {/* بطاقة النسخة الاحتياطية الشاملة بصيغة .BADR بتصميم SAP Fiori */}
+            <div className="bg-[#112240] border border-[#C9A227]/50 rounded-lg p-6 shadow-lg space-y-4">
+              <div className="space-y-1">
+                <h4 className="text-sm sm:text-base font-bold text-[#C9A227]">
+                  النسخة الاحتياطية الشاملة لكامل النظام (.BADR)
+                </h4>
+                <p className="text-xs text-slate-300">
+                  أرشيف واحد مضغوط (ZIP + MessagePack) يشمل بيانات المحاسبة، الصيدلية، المخزون، المبيعات، وكافة جداول المنشأة ({activeSlug}).
+                </p>
+              </div>
+
               <button
-                onClick={() => exportERPDataAsJSON(fullState)}
+                type="button"
+                onClick={handleExportBadr}
+                disabled={isExportingBadr || isImportingBadr}
+                className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold rounded-md py-3 px-4 text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <span>
+                  {isExportingBadr
+                    ? "جاري تجميع وضغط ملف .BADR..."
+                    : "📦 تصدير نسخة احتياطية شاملة (.BADR)"}
+                </span>
+              </button>
+
+              {/* منطقة Dropzone لاستيراد .BADR */}
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!isImportingBadr) setIsDraggingBadr(true);
+                }}
+                onDragLeave={() => setIsDraggingBadr(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingBadr(false);
+                  if (isImportingBadr) return;
+                  const dropped = e.dataTransfer.files?.[0] || null;
+                  handleSelectBadrFile(dropped);
+                }}
+                className={`w-full rounded-lg border-2 border-dashed p-5 flex flex-col items-center justify-center text-center gap-2 transition-all ${
+                  isImportingBadr
+                    ? "bg-[#112240]/60 border-slate-700 text-slate-500 cursor-not-allowed"
+                    : isDraggingBadr
+                      ? "bg-[#C9A227]/15 border-[#C9A227] text-[#C9A227] cursor-pointer"
+                      : "bg-[#112240] border-[#C9A227]/50 hover:border-[#C9A227] text-slate-100 cursor-pointer"
+                }`}
+              >
+                <Upload className="w-5 h-5 text-[#C9A227]" />
+                <span className="text-xs sm:text-sm font-bold text-white">
+                  اسحب ملف .BADR هنا أو اضغط للاختيار
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  يقبل الملفات بامتداد .BADR فقط
+                </span>
+                <input
+                  type="file"
+                  accept=".BADR"
+                  disabled={isImportingBadr}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    e.target.value = "";
+                    handleSelectBadrFile(file);
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              {/* نافذة تأكيد الاستبدال الشامل */}
+              {pendingBadrFile && !isImportingBadr && (
+                <div className="bg-[#0A192F] border border-[#C9A227]/70 rounded-lg p-4 space-y-3">
+                  <div className="flex items-start gap-2 text-xs sm:text-sm font-bold text-[#C9A227]">
+                    <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <div>⚠️ سيتم استبدال كامل بيانات المنشأة. هل أنت متأكد؟</div>
+                      <div className="text-[11px] font-normal text-slate-300">
+                        الملف المحدد: {pendingBadrFile.name} ({(pendingBadrFile.size / 1024).toFixed(1)} KB)
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleImportBadr(pendingBadrFile)}
+                      className="flex-1 bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold rounded-md py-2.5 px-4 text-xs cursor-pointer transition-colors"
+                    >
+                      تأكيد وبدء استعادة .BADR
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingBadrFile(null)}
+                      className="px-4 py-2.5 rounded-md bg-[#112240] border border-[#1E3A8A] text-slate-300 hover:text-white text-xs font-bold cursor-pointer"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* شريط تقدم استيراد .BADR */}
+              {isImportingBadr && (
+                <div className="bg-[#0A192F] border border-[#C9A227]/40 rounded-lg p-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-200">{badrStatusText || "جاري الاستعادة..."}</span>
+                    <span className="text-[#C9A227] tabular-nums">{badrProgress}%</span>
+                  </div>
+                  <div className="w-full bg-[#0A192F] rounded-full h-4 overflow-hidden border border-[#1E3A8A]">
+                    <div
+                      className="bg-[#C9A227] h-4 transition-all duration-200 ease-out"
+                      style={{ width: `${badrProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* خطأ استيراد/تصدير .BADR */}
+              {badrError && (
+                <div className="w-full rounded-lg border border-red-500/50 bg-red-950/60 p-3 text-xs text-red-200 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="font-bold">{badrError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-lg p-4 space-y-3">
+              <h4 className="text-sm font-bold text-[#C9A227] border-b border-[#1E3A8A]/50 pb-2">تصدير البيانات (JSON / SQL)</h4>
+              <div className="flex flex-col gap-2">
+                <button
+                  onClick={() => exportERPDataAsJSON(fullState)}
                 className="w-full py-2.5 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition-colors"
               >
                 <Download className="w-4 h-4" /> تصدير ملف JSON (محلي)
@@ -343,45 +1159,94 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
               </button>
             </div>
 
-            <h4 className="text-sm font-bold text-emerald-400 border-b border-[#1E3A8A]/50 pb-2 mt-4">استيراد البيانات</h4>
-            <div className="flex flex-col gap-2">
-              <label className="w-full py-2.5 bg-[#0A192F] hover:bg-[#1E3A8A]/60 border border-sky-500/50 text-sky-400 text-xs font-bold rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors">
-                <Upload className="w-4 h-4" /> {isImportingJson ? "جاري الاستيراد..." : "استيراد ملف JSON"}
-                <input type="file" accept=".json" onChange={handleImportJson} className="hidden" disabled={isImportingJson} />
+            <h4 className="text-sm font-bold text-[#C9A227] border-b border-[#1E3A8A]/50 pb-2 mt-4">استعادة النسخة الاحتياطية (JSON)</h4>
+            <div className="flex flex-col gap-3">
+              {/* منطقة إسقاط واحدة أنيقة */}
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!isRestoring) setIsDraggingOver(true);
+                }}
+                onDragLeave={() => setIsDraggingOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingOver(false);
+                  if (isRestoring) return;
+                  const dropped = e.dataTransfer.files?.[0] || null;
+                  handleSelectRestoreFile(dropped);
+                }}
+                className={`w-full rounded-xl border-2 border-dashed p-6 flex flex-col items-center justify-center text-center gap-2 transition-all ${
+                  isRestoring
+                    ? "bg-[#0A192F]/60 border-slate-700 text-slate-500 cursor-not-allowed"
+                    : isDraggingOver
+                      ? "bg-[#C9A227]/15 border-[#C9A227] text-[#C9A227] cursor-pointer"
+                      : "bg-[#0A192F] border-[#1E3A8A] hover:border-[#C9A227]/70 text-slate-200 cursor-pointer"
+                }`}
+              >
+                <div className="w-11 h-11 rounded-xl bg-[#112240] border border-[#C9A227]/40 flex items-center justify-center text-[#C9A227]">
+                  <Upload className="w-5 h-5" />
+                </div>
+                <div className="text-xs sm:text-sm font-bold text-white">
+                  اسحب ملف النسخة الاحتياطية هنا أو اضغط للاختيار
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {selectedJsonFile
+                    ? `الملف المختار: ${selectedJsonFile.name} (${(selectedJsonFile.size / 1024).toFixed(1)} KB)`
+                    : "يقبل ملفات النسخ الاحتياطية بصيغة .json فقط"}
+                </div>
+                <input
+                  type="file"
+                  accept=".json"
+                  disabled={isRestoring}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    e.target.value = "";
+                    handleSelectRestoreFile(file);
+                  }}
+                  className="hidden"
+                />
               </label>
 
-              <div className="w-full flex flex-col gap-2 mt-2">
-                <label className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
-                  isRestoringSql || isImportingSql
-                    ? "bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed"
-                    : "bg-[#112240] border-[#C9A227]/50 hover:bg-[#C9A227]/10 text-[#C9A227]"
-                }`}>
+              {/* زر بدء الاستعادة الكبير يظهر عند اختيار الملف ويختفي أثناء المعالجة */}
+              {selectedJsonFile && !isRestoring && (
+                <button
+                  type="button"
+                  onClick={handleStartChunkedRestore}
+                  className="w-full py-3.5 px-5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
                   <Upload className="w-4 h-4" />
-                  <span>{isRestoringSql ? "جاري الاستعادة..." : "استعادة نسخة (SQL Dump)"}</span>
-                  <input
-                    type="file"
-                    accept=".sql"
-                    disabled={isRestoringSql || isImportingSql}
-                    onChange={handleRestoreFromSQLFile}
-                    className="hidden"
-                  />
-                </label>
+                  <span>بدء الاستعادة</span>
+                </button>
+              )}
 
-                {isRestoringSql && (
-                  <div className="w-full bg-[#0A192F] rounded-lg p-3 border border-[#1E3A8A] mt-2">
-                    <div className="flex justify-between text-xs text-[#C9A227] mb-1 font-bold">
-                      <span className="truncate max-w-[200px]" title={restoreFileName}>{restoreFileName}</span>
-                      <span>{restoreProgress}%</span>
-                    </div>
-                    <div className="w-full bg-[#112240] rounded-full h-2 overflow-hidden">
-                      <div
-                        className="bg-[#C9A227] h-full transition-all duration-300 ease-out"
-                        style={{ width: `${restoreProgress}%` }}
-                      ></div>
-                    </div>
+              {/* شريط التقدم الحقيقي بالدفعات */}
+              {isRestoring && (
+                <div className="w-full bg-[#0A192F] rounded-xl p-4 border border-[#1E3A8A] space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-200">
+                      {totalRecords > 0
+                        ? `جاري استعادة ${processedRecords} من ${totalRecords} سجل...`
+                        : "جاري قراءة وتجهيز ملف النسخة الاحتياطية..."}
+                    </span>
+                    <span className="text-[#C9A227] tabular-nums">{restoreProgress}%</span>
                   </div>
-                )}
-              </div>
+                  <div className="w-full bg-[#112240] rounded-full h-2.5 overflow-hidden border border-[#1E3A8A]/60">
+                    <div
+                      className="bg-[#C9A227] h-full transition-all duration-200 ease-out"
+                      style={{ width: `${restoreProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* رسالة خطأ حمراء واضحة عند فشل أي دفعة */}
+              {restoreError && (
+                <div className="w-full rounded-xl border border-red-500/50 bg-red-950/60 p-3.5 text-xs text-red-200 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="font-bold">{restoreError}</span>
+                </div>
+              )}
+            </div>
             </div>
           </div>
         )}
