@@ -56,6 +56,8 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
   const [totalRecords, setTotalRecords] = useState<number>(0);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [isExportingBadr, setIsExportingBadr] = useState<boolean>(false);
+  const [isSavingBadrVault, setIsSavingBadrVault] = useState<boolean>(false);
+  const [showBadrSaveModal, setShowBadrSaveModal] = useState<boolean>(false);
   const [isImportingBadr, setIsImportingBadr] = useState<boolean>(false);
   const [isDraggingBadr, setIsDraggingBadr] = useState<boolean>(false);
   const [pendingBadrFile, setPendingBadrFile] = useState<File | null>(null);
@@ -619,114 +621,131 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
     { table: "tenant_states", onConflict: "tenant_slug", hasTenantSlug: true },
   ];
 
+  const generateBadrBackupArtifact = async (): Promise<{
+    blob: Blob;
+    fileName: string;
+    tableCount: number;
+    totalFetchedRows: number;
+  }> => {
+    if (!supabase) {
+      throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+    }
+
+    const tablesData: Record<string, Record<string, any>[]> = {};
+    let totalFetchedRows = 0;
+
+    for (const cfg of BADR_TENANT_TABLES) {
+      try {
+        const collected: Record<string, any>[] = [];
+
+        if (cfg.hasTenantSlug) {
+          const pageSize = 1000;
+          let from = 0;
+          while (true) {
+            const { data, error } = await supabase
+              .from(cfg.table)
+              .select("*")
+              .eq("tenant_slug", activeSlug)
+              .range(from, from + pageSize - 1);
+
+            if (error) break;
+            const batch = Array.isArray(data) ? data : [];
+            collected.push(...batch);
+            if (batch.length < pageSize) break;
+            from += pageSize;
+          }
+        } else if (cfg.parentTable && cfg.parentFk) {
+          const parentRows = tablesData[cfg.parentTable] || [];
+          const parentIds = parentRows.map((r) => String(r.id)).filter(Boolean);
+          for (let i = 0; i < parentIds.length; i += 150) {
+            const idChunk = parentIds.slice(i, i + 150);
+            const { data, error } = await supabase
+              .from(cfg.table)
+              .select("*")
+              .in(cfg.parentFk, idChunk);
+            if (!error && Array.isArray(data)) {
+              collected.push(...data);
+            }
+          }
+        }
+
+        if (collected.length > 0) {
+          tablesData[cfg.table] = collected;
+          totalFetchedRows += collected.length;
+        }
+      } catch {
+        // تجاهل الجداول غير المنشأة في قاعدة البيانات بصمت
+      }
+    }
+
+    // تضمين الحالة المحلية الكاملة (المحاسبة + الصيدلية/المحافظ إن وجدت)
+    let localWallets: any[] = [];
+    let pharmacySnapshot: any = null;
+    try {
+      const rawWallets = localStorage.getItem(`medo_tenant_wallets_${activeSlug}`);
+      if (rawWallets) localWallets = JSON.parse(rawWallets);
+    } catch {
+      // ignore
+    }
+    try {
+      const rawPharm = localStorage.getItem(`medo_pharmacy_fallback_snap_v1_${activeSlug}`);
+      if (rawPharm) pharmacySnapshot = JSON.parse(rawPharm);
+    } catch {
+      // ignore
+    }
+
+    const payload = {
+      format: "MEDO_BADR_ARCHIVE_V1",
+      tenant_slug: activeSlug,
+      exported_at: new Date().toISOString(),
+      total_rows: totalFetchedRows,
+      tables: tablesData,
+      localSnapshot: {
+        erpState: fullState,
+        tenantWallets: localWallets,
+        pharmacySnapshot,
+      },
+    };
+
+    // التحويل إلى MessagePack ثم الضغط بصيغة ZIP داخل ملف .BADR
+    const encodedMsgPack = encode(payload);
+    const manifest = {
+      format: "MEDO_BADR_ARCHIVE_V1",
+      tenant_slug: activeSlug,
+      exported_at: payload.exported_at,
+      tables: Object.keys(tablesData),
+      total_rows: totalFetchedRows,
+    };
+    const zippedArchive = zipSync({
+      "backup.msgpack": encodedMsgPack,
+      "manifest.json": strToU8(JSON.stringify(manifest, null, 2)),
+    });
+
+    const now = new Date();
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    const timestampPart = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}_${pad2(now.getHours())}-${pad2(now.getMinutes())}`;
+    const safeSlug = activeSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const fileName = `MeDo_Cloud_Badr_BACKUP_${safeSlug}_${timestampPart}.BADR`;
+
+    const blob = new Blob([new Uint8Array(zippedArchive)], { type: "application/x-badr" });
+    return {
+      blob,
+      fileName,
+      tableCount: Object.keys(tablesData).length,
+      totalFetchedRows,
+    };
+  };
+
   const handleExportBadr = async () => {
-    if (isExportingBadr) return;
+    if (isExportingBadr || isSavingBadrVault) return;
+    setShowBadrSaveModal(false);
     setIsExportingBadr(true);
     setBadrError(null);
     setCloudStatus(null);
 
     try {
-      if (!supabase) {
-        throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
-      }
+      const { blob, fileName, tableCount, totalFetchedRows } = await generateBadrBackupArtifact();
 
-      const tablesData: Record<string, Record<string, any>[]> = {};
-      let totalFetchedRows = 0;
-
-      for (const cfg of BADR_TENANT_TABLES) {
-        try {
-          const collected: Record<string, any>[] = [];
-
-          if (cfg.hasTenantSlug) {
-            const pageSize = 1000;
-            let from = 0;
-            while (true) {
-              const { data, error } = await supabase
-                .from(cfg.table)
-                .select("*")
-                .eq("tenant_slug", activeSlug)
-                .range(from, from + pageSize - 1);
-
-              if (error) break;
-              const batch = Array.isArray(data) ? data : [];
-              collected.push(...batch);
-              if (batch.length < pageSize) break;
-              from += pageSize;
-            }
-          } else if (cfg.parentTable && cfg.parentFk) {
-            const parentRows = tablesData[cfg.parentTable] || [];
-            const parentIds = parentRows.map((r) => String(r.id)).filter(Boolean);
-            for (let i = 0; i < parentIds.length; i += 150) {
-              const idChunk = parentIds.slice(i, i + 150);
-              const { data, error } = await supabase
-                .from(cfg.table)
-                .select("*")
-                .in(cfg.parentFk, idChunk);
-              if (!error && Array.isArray(data)) {
-                collected.push(...data);
-              }
-            }
-          }
-
-          if (collected.length > 0) {
-            tablesData[cfg.table] = collected;
-            totalFetchedRows += collected.length;
-          }
-        } catch {
-          // تجاهل الجداول غير المنشأة في قاعدة البيانات بصمت
-        }
-      }
-
-      // تضمين الحالة المحلية الكاملة (المحاسبة + الصيدلية/المحافظ إن وجدت)
-      let localWallets: any[] = [];
-      let pharmacySnapshot: any = null;
-      try {
-        const rawWallets = localStorage.getItem(`medo_tenant_wallets_${activeSlug}`);
-        if (rawWallets) localWallets = JSON.parse(rawWallets);
-      } catch {
-        // ignore
-      }
-      try {
-        const rawPharm = localStorage.getItem(`medo_pharmacy_fallback_snap_v1_${activeSlug}`);
-        if (rawPharm) pharmacySnapshot = JSON.parse(rawPharm);
-      } catch {
-        // ignore
-      }
-
-      const payload = {
-        format: "MEDO_BADR_ARCHIVE_V1",
-        tenant_slug: activeSlug,
-        exported_at: new Date().toISOString(),
-        total_rows: totalFetchedRows,
-        tables: tablesData,
-        localSnapshot: {
-          erpState: fullState,
-          tenantWallets: localWallets,
-          pharmacySnapshot,
-        },
-      };
-
-      // التحويل إلى MessagePack ثم الضغط بصيغة ZIP داخل ملف .BADR
-      const encodedMsgPack = encode(payload);
-      const manifest = {
-        format: "MEDO_BADR_ARCHIVE_V1",
-        tenant_slug: activeSlug,
-        exported_at: payload.exported_at,
-        tables: Object.keys(tablesData),
-        total_rows: totalFetchedRows,
-      };
-      const zippedArchive = zipSync({
-        "backup.msgpack": encodedMsgPack,
-        "manifest.json": strToU8(JSON.stringify(manifest, null, 2)),
-      });
-
-      const now = new Date();
-      const pad2 = (n: number) => String(n).padStart(2, "0");
-      const timestampPart = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}_${pad2(now.getHours())}-${pad2(now.getMinutes())}`;
-      const safeSlug = activeSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
-      const fileName = `BACKUP_${safeSlug}_${timestampPart}.BADR`;
-
-      const blob = new Blob([new Uint8Array(zippedArchive)], { type: "application/x-badr" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -736,7 +755,7 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
       document.body.removeChild(anchor);
       setTimeout(() => URL.revokeObjectURL(url), 1500);
 
-      const msg = `✅ تم تصدير النسخة الاحتياطية الشاملة (${fileName}) بنجاح (${Object.keys(tablesData).length} جدول · ${totalFetchedRows} سجل).`;
+      const msg = `✅ تم تصدير النسخة الاحتياطية الشاملة (${fileName}) بنجاح (${tableCount} جدول · ${totalFetchedRows} سجل).`;
       setCloudStatus({ type: "success", text: msg });
       if (onNotify) onNotify("success", msg);
     } catch (err: any) {
@@ -746,6 +765,43 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
       if (onNotify) onNotify("error", errMsg);
     } finally {
       setIsExportingBadr(false);
+    }
+  };
+
+  // حفظ النسخة الاحتياطية (.BADR) مباشرة في خزنة بدر (Supabase Storage)
+  const handleExportToVault = async () => {
+    if (isSavingBadrVault || isExportingBadr) return;
+    setShowBadrSaveModal(false);
+    setIsSavingBadrVault(true);
+    setBadrError(null);
+    setCloudStatus(null);
+
+    try {
+      if (!supabase) {
+        throw new Error("Supabase client unavailable");
+      }
+
+      const { blob, fileName } = await generateBadrBackupArtifact();
+
+      const { data, error } = await supabase.storage
+        .from("badr_vault")
+        .upload(`backups/${fileName}`, blob, { upsert: true });
+
+      if (error || !data) {
+        throw new Error(error?.message || "Storage upload failed");
+      }
+
+      const successMsg = "✅ تم حفظ النسخة بأمان في خزنة بدر";
+      setCloudStatus({ type: "success", text: successMsg });
+      if (onNotify) onNotify("success", successMsg);
+    } catch (err) {
+      console.error("Vault upload error:", err);
+      const errMsg = "❌ فشل الحفظ في الخزنة، تأكد من إعدادات التخزين";
+      setBadrError(errMsg);
+      setCloudStatus({ type: "error", text: errMsg });
+      if (onNotify) onNotify("error", errMsg);
+    } finally {
+      setIsSavingBadrVault(false);
     }
   };
 
@@ -1031,16 +1087,96 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
               <button
                 type="button"
-                onClick={handleExportBadr}
-                disabled={isExportingBadr || isImportingBadr}
+                onClick={() => setShowBadrSaveModal(true)}
+                disabled={isExportingBadr || isSavingBadrVault || isImportingBadr}
                 className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold rounded-md py-3 px-4 text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <span>
                   {isExportingBadr
-                    ? "جاري تجميع وضغط ملف .BADR..."
-                    : "📦 تصدير نسخة احتياطية شاملة (.BADR)"}
+                    ? "جاري تجميع وتنزيل ملف .BADR..."
+                    : isSavingBadrVault
+                      ? "جاري الرفع إلى خزنة بدر..."
+                      : "📦 تصدير نسخة احتياطية شاملة (.BADR)"}
                 </span>
               </button>
+
+              {/* نافذة منبثقة (Modal) لاختيار وجهة حفظ نسخة .BADR */}
+              {showBadrSaveModal && (
+                <div
+                  className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+                  onClick={() => setShowBadrSaveModal(false)}
+                >
+                  <div
+                    className="w-full max-w-md bg-[#112240] border-2 border-[#C9A227] rounded-xl p-6 shadow-2xl space-y-4"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between border-b border-[#C9A227]/30 pb-3">
+                      <h4 className="text-sm sm:text-base font-bold text-[#C9A227]">
+                        اختر وجهة حفظ النسخة الشاملة (.BADR)
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => setShowBadrSaveModal(false)}
+                        className="px-2.5 py-1 rounded text-xs font-bold text-slate-300 hover:bg-[#0A192F] hover:text-white cursor-pointer"
+                      >
+                        إغلاق
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleExportBadr}
+                        className="w-full py-3 px-4 rounded-lg border border-[#C9A227]/50 bg-transparent text-[#C9A227] hover:bg-[#0A192F] font-bold text-xs sm:text-sm flex items-center justify-between transition-colors cursor-pointer"
+                      >
+                        <span>📱 حفظ في مدير الملفات (تنزيل)</span>
+                        <Download className="w-4 h-4 shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleExportToVault}
+                        className="w-full py-3 px-4 rounded-lg border border-[#C9A227]/50 bg-transparent text-[#C9A227] hover:bg-[#0A192F] font-bold text-xs sm:text-sm flex items-center justify-between transition-colors cursor-pointer"
+                      >
+                        <span>🔐 حفظ في خزنة بدر</span>
+                        <Lock className="w-4 h-4 shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowBadrSaveModal(false);
+                          const msg = "قريباً: الربط المباشر لحفظ ملفات .BADR في Google Drive.";
+                          setCloudStatus({ type: "success", text: msg });
+                          if (onNotify) onNotify("success", msg);
+                        }}
+                        className="w-full py-3 px-4 rounded-lg border border-[#C9A227]/40 bg-transparent text-[#C9A227] hover:bg-[#0A192F] font-bold text-xs sm:text-sm flex items-center justify-between transition-colors cursor-pointer opacity-80"
+                      >
+                        <span>☁️ حفظ في Google Drive</span>
+                        <span className="text-[11px] px-2 py-0.5 rounded bg-[#0A192F] border border-[#C9A227]/40">
+                          قريباً
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowBadrSaveModal(false);
+                          const msg = "قريباً: الإرسال المباشر لملفات .BADR إلى Telegram.";
+                          setCloudStatus({ type: "success", text: msg });
+                          if (onNotify) onNotify("success", msg);
+                        }}
+                        className="w-full py-3 px-4 rounded-lg border border-[#C9A227]/40 bg-transparent text-[#C9A227] hover:bg-[#0A192F] font-bold text-xs sm:text-sm flex items-center justify-between transition-colors cursor-pointer opacity-80"
+                      >
+                        <span>✈️ إرسال إلى Telegram</span>
+                        <span className="text-[11px] px-2 py-0.5 rounded bg-[#0A192F] border border-[#C9A227]/40">
+                          قريباً
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* منطقة Dropzone لاستيراد .BADR */}
               <label
