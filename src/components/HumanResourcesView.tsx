@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { BackButton } from "./common/BackButton";
 import {
   Users,
   UserPlus,
@@ -705,6 +706,7 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
             <FileText className="w-4 h-4 text-[#C9A227]" />
             إصدار قرار إداري
           </button>
+          <BackButton variant="close" />
         </div>
       </div>
 

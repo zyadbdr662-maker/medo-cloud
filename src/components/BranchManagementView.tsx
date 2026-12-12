@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { BackButton } from "./common/BackButton";
 import {
   Building2, Plus, Search, MapPin, Phone, User, CheckCircle2, X, Edit, Trash2, ArrowUpRight, DollarSign, Users, FileText, TrendingUp, Printer
 } from "lucide-react";
@@ -133,6 +134,7 @@ export const BranchManagementView: React.FC<BranchManagementViewProps> = ({
             <Plus className="w-4 h-4 text-[#C9A227]" />
             إضافة فرع جديد
           </button>
+          <BackButton variant="close" />
         </div>
       </div>
 

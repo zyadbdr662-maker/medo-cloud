@@ -21,6 +21,7 @@ import {
 } from "../types/erp";
 import { formatMoney, formatNumberOnly } from "../services/erpStorage";
 import { FixedAssetsModule } from "./FixedAssetsModule";
+import { BackButton } from "./common/BackButton";
 
 interface CostCentersAndAssetsViewProps {
   costCenters: CostCenter[];
@@ -176,6 +177,7 @@ export const CostCentersAndAssetsView: React.FC<CostCentersAndAssetsViewProps> =
               </button>
             </div>
           )}
+          <BackButton variant="close" />
         </div>
       </div>
 

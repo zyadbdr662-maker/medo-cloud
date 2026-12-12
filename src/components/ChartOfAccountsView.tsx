@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   FolderTree,
   Folder,
@@ -7,20 +7,13 @@ import {
   Search,
   ChevronRight,
   ChevronDown,
-  Layers,
   FileText,
-  DollarSign,
-  ArrowUpRight,
-  ArrowDownLeft,
-  Filter,
-  Download,
-  Printer,
-  Sparkles,
   BookOpen,
 } from "lucide-react";
 import { Account, AccountCategory, AccountNature, CurrencyCode, CurrencyInfo, JournalEntry } from "../types/erp";
-import { formatMoney, formatNumberOnly } from "../services/erpStorage";
+import { formatMoney } from "../services/erpStorage";
 import { AccountLedgerModal } from "./AccountLedgerModal";
+import { BackButton } from "./common/BackButton";
 
 interface ChartOfAccountsViewProps {
   accounts: Account[];
@@ -126,19 +119,47 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
     setNewNameEn("");
   };
 
-  // Filter accounts
-  const filteredAccounts = accounts.filter((a) => {
-    if (selectedCategory !== "ALL" && a.category !== selectedCategory) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return (
-        a.code.toLowerCase().includes(q) ||
-        a.nameAr.toLowerCase().includes(q) ||
-        a.nameEn.toLowerCase().includes(q)
-      );
+  const accountById = useMemo(() => {
+    const map = new Map<string, Account>();
+    accounts.forEach((a) => map.set(a.id, a));
+    return map;
+  }, [accounts]);
+
+  const hasActiveFilter = selectedCategory !== "ALL" || searchQuery.trim().length > 0;
+
+  // Determine visible nodes + ancestors so searching a child account preserves its parent branch
+  const { visibleAccountIds, forcedExpandIds } = useMemo(() => {
+    if (!hasActiveFilter) {
+      return { visibleAccountIds: null as Set<string> | null, forcedExpandIds: new Set<string>() };
     }
-    return true;
-  });
+
+    const q = searchQuery.trim().toLowerCase();
+    const visible = new Set<string>();
+    const expand = new Set<string>();
+
+    accounts.forEach((acc) => {
+      const catMatch = selectedCategory === "ALL" || acc.category === selectedCategory;
+      const textMatch =
+        !q ||
+        acc.code.toLowerCase().includes(q) ||
+        acc.nameAr.toLowerCase().includes(q) ||
+        (acc.nameEn || "").toLowerCase().includes(q);
+
+      if (catMatch && textMatch) {
+        visible.add(acc.id);
+        let parentId = acc.parentId;
+        const guard = new Set<string>();
+        while (parentId && !guard.has(parentId)) {
+          guard.add(parentId);
+          visible.add(parentId);
+          expand.add(parentId);
+          parentId = accountById.get(parentId)?.parentId;
+        }
+      }
+    });
+
+    return { visibleAccountIds: visible, forcedExpandIds: expand };
+  }, [accounts, accountById, hasActiveFilter, selectedCategory, searchQuery]);
 
   // Calculate aggregated balance for headers
   const getAggregatedBalance = (account: Account): number => {
@@ -148,79 +169,101 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
   };
 
   // Group root accounts (Level 1)
-  const rootAccounts = filteredAccounts.filter((a) => a.level === 1 || !a.parentId);
+  const rootAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (a) =>
+          (a.level === 1 || !a.parentId) &&
+          (!visibleAccountIds || visibleAccountIds.has(a.id))
+      ),
+    [accounts, visibleAccountIds]
+  );
 
-  // Render tree node recursive
+  // Render tree node recursive (SAP Fiori Dark Hierarchy)
   const renderAccountNode = (acc: Account) => {
-    const children = accounts.filter((a) => a.parentId === acc.id);
-    const isExpanded = expandedNodes[acc.id];
+    const children = accounts.filter(
+      (a) => a.parentId === acc.id && (!visibleAccountIds || visibleAccountIds.has(a.id))
+    );
+    const hasChildren = acc.isHeader || children.length > 0;
+    const isExpanded = Boolean(expandedNodes[acc.id] || (hasActiveFilter && forcedExpandIds.has(acc.id)));
     const balance = getAggregatedBalance(acc);
 
     return (
       <div key={acc.id} className="space-y-1">
         <div
-          className={`flex items-center justify-between px-3 py-2 rounded-xl transition-colors ${
-            acc.isHeader
-              ? "bg-slate-900/90 font-bold border border-slate-800/80 hover:border-slate-700"
-              : "bg-slate-950/40 hover:bg-slate-900 border border-slate-900 hover:border-slate-800 font-normal"
+          className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl transition-colors border ${
+            hasChildren
+              ? "bg-[#112240] border-[#C9A227]/25 hover:border-[#C9A227]/60"
+              : "bg-[#0A192F]/80 border-[#1E3A8A]/40 hover:bg-[#112240]/70 hover:border-[#1E3A8A]/80"
           }`}
-          style={{ paddingRight: `${Math.max(acc.level * 16, 12)}px` }}
+          style={{ paddingRight: `${Math.max(acc.level * 18, 14)}px` }}
         >
           {/* Account Code & Name */}
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
-            {acc.isHeader ? (
+            {hasChildren ? (
               <button
+                type="button"
                 onClick={() => toggleNode(acc.id)}
-                className="p-1 rounded-md text-slate-400 hover:text-white transition-colors"
+                aria-label={isExpanded ? "طي الفرع" : "توسيع الفرع"}
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg bg-[#0A192F] border border-[#C9A227]/35 text-[#C9A227] hover:bg-[#C9A227] hover:text-[#0A192F] transition-colors cursor-pointer shrink-0"
               >
                 {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
               </button>
             ) : (
-              <span className="w-4 inline-block"></span>
+              <span className="w-7 inline-block shrink-0" aria-hidden="true" />
             )}
 
-            <div className="flex items-center gap-2">
-              {acc.isHeader ? (
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              {hasChildren ? (
                 isExpanded ? (
-                  <FolderOpen className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                  <FolderOpen className="w-4 h-4 text-[#C9A227] shrink-0" />
                 ) : (
-                  <Folder className="w-4 h-4 text-slate-400 flex-shrink-0" />
+                  <Folder className="w-4 h-4 text-[#C9A227] shrink-0" />
                 )
               ) : (
-                <FileText className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
+                <FileText className="w-4 h-4 text-slate-300 shrink-0" />
               )}
-              <span className="font-mono text-xs font-bold text-emerald-400 px-1.5 py-0.5 rounded bg-emerald-950/50 border border-emerald-900/50">
+
+              <span
+                className={`font-mono tabular-nums text-xs shrink-0 ${
+                  hasChildren ? "font-bold text-[#C9A227]" : "font-medium text-slate-300"
+                }`}
+              >
                 {acc.code}
               </span>
-              <span className={`text-xs truncate ${acc.isHeader ? "text-slate-100 font-bold" : "text-slate-300"}`}>
+
+              <span
+                className={`text-xs truncate ${
+                  hasChildren ? "text-[#C9A227] font-bold" : "text-white font-normal"
+                }`}
+              >
                 {acc.nameAr}
               </span>
+
               {acc.nameEn && (
-                <span className="text-[11px] text-slate-400 font-mono hidden xl:inline">({acc.nameEn})</span>
+                <span className="text-[11px] text-slate-400 font-mono hidden xl:inline truncate">
+                  / {acc.nameEn}
+                </span>
               )}
             </div>
           </div>
 
-          {/* Account Attributes & Balance */}
-          <div className="flex items-center gap-4">
-            <span
-              className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
-                acc.nature === "DEBIT"
-                  ? "bg-blue-950 text-blue-300 border border-blue-800/40"
-                  : "bg-amber-950 text-amber-300 border border-amber-800/40"
-              }`}
-            >
-              {acc.nature === "DEBIT" ? "طبيعة مدينة" : "طبيعة دائنة"}
-            </span>
+          {/* Account Attributes & Balance (Zero-Pill Clean Text + Tabular Figures) */}
+          <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+            <div className="hidden md:flex items-center gap-2 text-[11px] text-slate-300 whitespace-nowrap">
+              <span className={acc.nature === "DEBIT" ? "text-sky-300" : "text-amber-300"}>
+                {acc.nature === "DEBIT" ? "مدين" : "دائن"}
+              </span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
+              <span className="font-mono text-slate-400">
+                {acc.currency === "MULTI" ? "متعدد" : acc.currency}
+              </span>
+            </div>
 
-            <span className="text-[10px] text-slate-400 font-mono hidden md:inline">
-              {acc.currency === "MULTI" ? "متعدد العملات" : acc.currency}
-            </span>
-
-            <div className="text-left font-mono font-bold text-xs min-w-[130px]">
+            <div className="text-left font-mono tabular-nums font-bold text-xs min-w-[130px]">
               <span
                 className={
-                  balance > 0 ? "text-emerald-400" : balance < 0 ? "text-rose-400" : "text-slate-400"
+                  balance > 0 ? "text-emerald-400" : balance < 0 ? "text-rose-400" : "text-slate-300"
                 }
               >
                 {formatMoney(balance, displayCurrency, currencies)}
@@ -229,18 +272,20 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
 
             <div className="flex items-center gap-1.5">
               <button
+                type="button"
                 onClick={() => setSelectedLedgerAccount(acc)}
-                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-emerald-400 text-[11px] font-semibold transition-colors flex items-center gap-1"
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/60 text-slate-200 hover:text-[#C9A227] text-[11px] font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 title="عرض كشف حساب الأستاذ العام"
               >
-                <BookOpen className="w-3 h-3" />
+                <BookOpen className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">كشف حساب</span>
               </button>
 
               {acc.isHeader && (
                 <button
+                  type="button"
                   onClick={() => openAddChildModal(acc)}
-                  className="p-1 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-300 hover:text-white transition-colors"
+                  className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[#0A192F] hover:bg-[#C9A227] border border-[#C9A227]/35 text-[#C9A227] hover:text-[#0A192F] transition-colors cursor-pointer"
                   title="إضافة حساب فرعي"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -251,8 +296,8 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
         </div>
 
         {/* Children Nodes */}
-        {acc.isHeader && isExpanded && children.length > 0 && (
-          <div className="space-y-1 pr-3 border-r-2 border-slate-800/60 mr-2">
+        {hasChildren && isExpanded && children.length > 0 && (
+          <div className="space-y-1 pr-3 border-r border-[#C9A227]/25 mr-2">
             {children.map((child) => renderAccountNode(child))}
           </div>
         )}
@@ -261,66 +306,74 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 space-y-5 animate-in fade-in p-1 sm:p-2">
-      {/* Top Header & Search Bar */}
-      <div className="bg-slate-900 border border-slate-700/80 rounded-2xl p-5 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <FolderTree className="w-5 h-5 text-emerald-400" />
-            <h2 className="text-base font-bold text-white">دليل وشجرة الحسابات الموحدة (FI Chart of Accounts)</h2>
+    <div className="relative min-h-screen bg-[#0A192F] text-slate-100 space-y-5 p-3 sm:p-5 rounded-2xl" dir="rtl">
+      {/* Top Header & SAP Fiori Actions */}
+      <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-2xl p-5 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-[#0A192F] border border-[#C9A227]/40 flex items-center justify-center text-[#C9A227] shrink-0">
+            <FolderTree className="w-5 h-5" />
           </div>
-          <p className="text-xs text-slate-300 mt-1">
-            هيكل هرمي خماسي المستويات متوافق مع نظام SAP S/4HANA والمعايير المحاسبية IFRS
-          </p>
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-white">
+              دليل وشجرة الحسابات الموحدة (SAP FI Chart of Accounts)
+            </h2>
+            <p className="text-xs text-slate-300 mt-1">
+              هيكل هرمي متعدد المستويات · {accounts.length} حساب مسجل
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={expandAll}
-            className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+            className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 hover:text-white hover:border-[#C9A227]/50 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
           >
             توسيع الكل
           </button>
           <button
+            type="button"
             onClick={collapseAll}
-            className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+            className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 hover:text-white hover:border-[#C9A227]/50 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
           >
             طي الكل
           </button>
           <button
+            type="button"
             onClick={() => {
               setSelectedParentAccount(null);
               setNewCode("");
               setNewNameAr("");
               setShowAddModal(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all shadow-md shadow-emerald-600/20 active:scale-95 border border-emerald-500/50 cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>إضافة حساب رئيسي</span>
           </button>
+          <BackButton variant="close" />
         </div>
       </div>
 
-      {/* Category Tabs & Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Category Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto p-1 bg-slate-900 border border-slate-700/80 rounded-xl text-xs">
+      {/* Category Tabs & Smart Search Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-1 overflow-x-auto p-1.5 bg-[#112240] border border-[#1E3A8A]/50 rounded-xl text-xs">
           {[
             { id: "ALL", label: "كافة الحسابات" },
-            { id: "ASSET", label: "1. الأصول (Assets)" },
-            { id: "LIABILITY", label: "2. الخصوم (Liabilities)" },
-            { id: "EQUITY", label: "3. حقوق الملكية (Equity)" },
-            { id: "REVENUE", label: "4. الإيرادات (Revenues)" },
-            { id: "EXPENSE", label: "5. المصروفات (Expenses)" },
+            { id: "ASSET", label: "1. الأصول" },
+            { id: "LIABILITY", label: "2. الخصوم" },
+            { id: "EQUITY", label: "3. حقوق الملكية" },
+            { id: "REVENUE", label: "4. الإيرادات" },
+            { id: "EXPENSE", label: "5. المصروفات" },
           ].map((tab) => (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setSelectedCategory(tab.id as any)}
-              className={`px-3 py-1.5 rounded-lg whitespace-nowrap font-bold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg whitespace-nowrap font-bold transition-colors cursor-pointer shrink-0 ${
                 selectedCategory === tab.id
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : "text-slate-300 hover:text-white hover:bg-slate-800"
+                  ? "bg-[#C9A227] text-[#0A192F]"
+                  : "text-slate-300 hover:text-white hover:bg-[#0A192F]/70"
               }`}
             >
               {tab.label}
@@ -328,23 +381,22 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
           ))}
         </div>
 
-        {/* Search Box */}
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <div className="relative w-full lg:w-80">
+          <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-[#C9A227]" />
           <input
             type="text"
-            placeholder="بحث برقم الحساب أو الاسم..."
+            placeholder="بحث ذكي برقم الحساب أو اسمه..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-950 border border-slate-700 rounded-xl pr-9 pl-3 py-1.5 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus:border-emerald-500 font-medium"
+            className="w-full min-h-[42px] bg-[#112240] border border-[#C9A227]/40 rounded-xl pr-10 pl-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#C9A227]"
           />
         </div>
       </div>
 
       {/* Tree Container */}
-      <div className="bg-slate-900 border border-slate-700/80 rounded-2xl p-4 shadow-xl space-y-2">
+      <div className="bg-[#112240]/60 border border-[#1E3A8A]/50 rounded-2xl p-4 shadow-xl space-y-2">
         {rootAccounts.length === 0 ? (
-          <div className="text-center py-12 text-slate-200 font-bold bg-slate-900 text-xs">
+          <div className="text-center py-12 text-slate-300 font-bold text-xs">
             لا توجد حسابات مطابقة لمعايير البحث
           </div>
         ) : (

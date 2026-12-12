@@ -1132,6 +1132,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             onPrintDocument={onPrintDocument}
             onShareDocument={onShareDocument}
             onSaveInvoice={onSaveInvoice}
+            onBack={() => setActiveTab("ALL")}
           />
         </div>
       ) : (

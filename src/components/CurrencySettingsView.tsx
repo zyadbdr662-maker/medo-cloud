@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { CurrencyCode, CurrencyInfo } from "../types/erp";
 import { formatMoney, formatNumberOnly } from "../services/erpStorage";
+import { BackButton } from "./common/BackButton";
 
 interface CurrencySettingsViewProps {
   currencies: CurrencyInfo[];
@@ -53,13 +54,16 @@ export const CurrencySettingsView: React.FC<CurrencySettingsViewProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={onExecuteForexRevaluation}
-          className="min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition-all shadow-md active:scale-95 whitespace-nowrap cursor-pointer"
-        >
-          <Calculator className="w-4 h-4" />
-          <span>تشغيل قيد إعادة تقييم العملة (FAGL_FC_VAL)</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onExecuteForexRevaluation}
+            className="min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition-all shadow-md active:scale-95 whitespace-nowrap cursor-pointer"
+          >
+            <Calculator className="w-4 h-4" />
+            <span>تشغيل قيد إعادة تقييم العملة (FAGL_FC_VAL)</span>
+          </button>
+          <BackButton variant="close" />
+        </div>
       </div>
 
       {/* Live Exchange Rates Cards */}

@@ -28,6 +28,7 @@ import {
   AlertTriangle,
   Building2,
 } from "lucide-react";
+import { BackButton } from "./common/BackButton";
 import { Branch, ERPUser } from "../types/erp";
 import { NavTab } from "./Sidebar";
 import { TenantIsolationService } from "../services/tenantIsolationService";
@@ -583,6 +584,7 @@ export const RolesAndPermissionsManagementView: React.FC<RolesAndPermissionsMana
               <ShieldCheck className="w-4 h-4 text-[#C9A227]" />
               <span>وضع المدير العام 👑</span>
             </button>
+            <BackButton variant="close" />
           </div>
         </div>
 

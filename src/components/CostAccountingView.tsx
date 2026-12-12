@@ -28,6 +28,7 @@ import {
 } from "../types/costAccounting";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { universalPrint } from "../utils/printHelper";
+import { BackButton } from "./common/BackButton";
 
 interface CostAccountingViewProps {
   onPostJournalEntry?: (entry: any) => void;
@@ -322,6 +323,7 @@ export const CostAccountingView: React.FC<CostAccountingViewProps> = ({ onPostJo
               <Plus className="w-4 h-4" />
               إنشاء أمر تكلفة جديد
             </button>
+            <BackButton variant="close" />
           </div>
         </div>
       </div>

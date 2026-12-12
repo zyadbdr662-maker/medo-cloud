@@ -26,6 +26,7 @@ import {
   AlertTriangle,
   Store,
 } from "lucide-react";
+import { BackButton } from "./common/BackButton";
 import {
   CurrencyCode,
   CurrencyInfo,
@@ -617,15 +618,18 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
           </div>
         </div>
 
-        {onLogout && (
-          <button
-            onClick={onLogout}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/30 transition-all shrink-0"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>تسجيل الخروج</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {onLogout && (
+            <button
+              onClick={onLogout}
+              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/30 transition-all shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>تسجيل الخروج</span>
+            </button>
+          )}
+          <BackButton variant="close" />
+        </div>
       </div>
 
       {/* Tabs Navigation */}

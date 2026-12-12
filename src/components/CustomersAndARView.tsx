@@ -220,7 +220,60 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
 
   const totalCustomers = safeCustomers.length;
   const totalAR = useMemo(() => safeCustomers.reduce((sum, c) => sum + (c?.currentBalance || 0), 0), [safeCustomers]);
-  const overdueAR = totalAR * 0.15;
+
+  const customerMapById = useMemo(() => {
+    const map = new Map<string, Customer>();
+    safeCustomers.forEach((c) => {
+      if (c?.id) map.set(c.id, c);
+    });
+    return map;
+  }, [safeCustomers]);
+
+  // حساب أعمار الديون وأيام التأخير لكل عميل بكفاءة O(N)
+  const agingByCustomer = useMemo(() => {
+    const map = new Map<string, { maxDaysOverdue: number; overdueAmount: number; currentAmount: number }>();
+    const nowMs = Date.now();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    safeInvoices.forEach((inv) => {
+      if (!inv?.customerId || inv.type !== "SALES") return;
+      const total = Number(inv.totalAmount ?? inv.grandTotal ?? 0);
+      const paid = Number(inv.paidAmount ?? 0);
+      const unpaid = typeof inv.remainingAmount === "number" ? inv.remainingAmount : Math.max(0, total - paid);
+      if (unpaid <= 0) return;
+
+      const cust = customerMapById.get(inv.customerId);
+      const termDays = Number((cust as any)?.paymentTermsDays ?? (cust as any)?.payment_terms_days ?? 30);
+      let dueMs = NaN;
+      if ((inv as any).dueDate) {
+        dueMs = new Date((inv as any).dueDate).getTime();
+      } else if (inv.date) {
+        const invMs = new Date(inv.date).getTime();
+        if (!Number.isNaN(invMs)) dueMs = invMs + termDays * DAY_MS;
+      }
+
+      const daysOverdue = Number.isNaN(dueMs) ? 0 : Math.max(0, Math.floor((nowMs - dueMs) / DAY_MS));
+      const existing = map.get(inv.customerId) || { maxDaysOverdue: 0, overdueAmount: 0, currentAmount: 0 };
+
+      if (daysOverdue > 0) {
+        existing.overdueAmount += unpaid;
+        if (daysOverdue > existing.maxDaysOverdue) existing.maxDaysOverdue = daysOverdue;
+      } else {
+        existing.currentAmount += unpaid;
+      }
+      map.set(inv.customerId, existing);
+    });
+
+    return map;
+  }, [safeInvoices, customerMapById]);
+
+  const overdueAR = useMemo(() => {
+    let sum = 0;
+    agingByCustomer.forEach((entry) => {
+      sum += entry.overdueAmount;
+    });
+    return sum;
+  }, [agingByCustomer]);
 
   const totalPages = Math.ceil(filteredCustomers.length / TABLE_PAGE_SIZE) || 1;
   const paginatedCustomers = useMemo(() => {
@@ -804,7 +857,6 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
           </div>
         </div>
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
-          <BackButton className="min-h-[40px] px-3 whitespace-nowrap" />
           <button
             onClick={() => {
               setDuplicateStrategy("KEEP_FIRST");
@@ -840,6 +892,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
           >
             <Plus className="w-4 h-4" /> إضافة عميل جديد
           </button>
+          <BackButton variant="close" />
         </div>
       </div>
 
@@ -957,9 +1010,9 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                       />
                     </th>
                     <th className="p-4 font-bold text-[#C9A227] whitespace-nowrap">اسم العميل</th>
-                    <th className="p-4 font-bold text-[#C9A227] whitespace-nowrap">الهاتف</th>
                     <th className="p-4 font-bold text-[#C9A227] whitespace-nowrap">الرصيد الحالي</th>
-                    <th className="p-4 font-bold text-[#C9A227] whitespace-nowrap">حد الائتمان</th>
+                    <th className="p-4 font-bold text-[#C9A227] whitespace-nowrap">الحد الائتماني</th>
+                    <th className="p-4 font-bold text-[#C9A227] whitespace-nowrap">أيام التأخير وأعمار الديون</th>
                     <th className="p-4 font-bold text-[#C9A227] whitespace-nowrap">الحالة</th>
                     <th className="p-4 font-bold text-[#C9A227] whitespace-nowrap text-center">الإجراءات</th>
                   </tr>
@@ -970,6 +1023,11 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                   ) : paginatedCustomers.map((customer) => {
                     const isChecked = selectedCustomerIds.has(customer.id);
                     const bal = Number(customer.currentBalance || 0);
+                    const creditLimit = Number(customer.creditLimit || 0);
+                    const aging = agingByCustomer.get(customer.id);
+                    const daysOverdue = aging?.maxDaysOverdue || 0;
+                    const overdueAmt = aging?.overdueAmount || 0;
+                    const isOverdue = daysOverdue > 0 || (creditLimit > 0 && bal > creditLimit);
                     return (
                     <tr key={customer.id} className={`hover:bg-[#1E3A8A]/30 transition-colors ${isChecked ? "bg-[#1E3A8A]/20" : "bg-[#112240]"}`}>
                       <td className="p-4 text-center">
@@ -982,24 +1040,59 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                         />
                       </td>
                       <td className="p-4">
-                        <button onClick={() => { setSelectedCustomer(customer); setCustomer360Tab("OVERVIEW"); }} className="font-bold text-white hover:text-[#C9A227] text-right transition-colors">
+                        <button onClick={() => { setSelectedCustomer(customer); setCustomer360Tab("OVERVIEW"); }} className="font-bold text-white hover:text-[#C9A227] text-right transition-colors cursor-pointer">
                           <span className="flex items-center gap-1.5">
                             {customer.nameAr || "عميل"}
                             <span title="محفوظ سحابياً"><Cloud className="w-3.5 h-3.5 text-emerald-400" /></span>
                           </span>
-                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">{customer.id}</div>
+                          <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-2">
+                            <span dir="ltr">{customer.phone || "بدون هاتف"}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{customer.code || customer.id}</span>
+                          </div>
                         </button>
                       </td>
-                      <td className="p-4 text-slate-200 font-mono" dir="ltr">{customer.phone || "-"}</td>
-                      <td className={`p-4 font-mono font-bold tabular-nums ${bal < 0 ? "text-rose-400" : "text-emerald-400"}`}>{formatMoney(bal, displayCurrency)}</td>
-                      <td className="p-4 font-mono tabular-nums text-slate-200">{formatMoney(customer.creditLimit || 0, displayCurrency)}</td>
+                      <td className={`p-4 font-mono font-bold tabular-nums whitespace-nowrap ${isOverdue ? "text-rose-400" : "text-emerald-400"}`}>
+                        {formatMoney(bal, displayCurrency)}
+                      </td>
+                      <td className="p-4 font-mono tabular-nums text-slate-200 whitespace-nowrap">
+                        <div>{formatMoney(creditLimit, displayCurrency)}</div>
+                        {creditLimit > 0 && (
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            استهلاك {Math.round((bal / creditLimit) * 100)}%
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-4 whitespace-nowrap">
+                        {daysOverdue > 0 ? (
+                          <div className="inline-flex items-center gap-1.5 text-rose-400 font-bold tabular-nums">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{daysOverdue} يوم تأخير</span>
+                            {overdueAmt > 0 && (
+                              <span className="text-[10px] font-mono text-rose-300/90">
+                                ({formatMoney(overdueAmt, displayCurrency)})
+                              </span>
+                            )}
+                          </div>
+                        ) : bal > 0 ? (
+                          <div className="inline-flex items-center gap-1.5 text-emerald-400 font-semibold tabular-nums">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>جاري · 0 يوم</span>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5 text-slate-400 tabular-nums">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>منتظم · 0 يوم</span>
+                          </div>
+                        )}
+                      </td>
                       <td className="p-4">
-                        <div className="flex flex-col items-start gap-1">
-                          <span className={`px-2 py-1 rounded text-[10px] font-bold border ${customer.status === "ACTIVE" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" : "bg-rose-500/10 text-rose-400 border-rose-500/30"}`}>
+                        <div className="flex flex-col items-start gap-1 text-[11px] font-bold">
+                          <span className={customer.status === "ACTIVE" ? "text-emerald-400" : "text-rose-400"}>
                             {customer.status === "ACTIVE" ? "نشط" : "موقوف"}
                           </span>
                           {Boolean((customer as CustomerWithCredit).creditHold ?? (customer as CustomerWithCredit).credit_hold) && (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold border bg-rose-950/70 text-rose-300 border-rose-500/40 whitespace-nowrap">
+                            <span className="text-rose-300 whitespace-nowrap">
                               موقوف ائتمانياً
                             </span>
                           )}

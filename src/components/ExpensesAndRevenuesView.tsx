@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { BackButton } from "./common/BackButton";
 import {
   DollarSign,
   TrendingUp,
@@ -458,6 +459,8 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
               <Plus className="w-4 h-4" />
               <span>تسجيل إيراد جديد</span>
             </button>
+
+            <BackButton variant="close" />
           </div>
         </div>
       </div>

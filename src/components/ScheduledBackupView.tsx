@@ -11,6 +11,7 @@ import { encryptBackupData, generateSecureRandomKey } from "../services/cryptoBa
 import { exportTenantDataAsSQL } from "../services/sqlDumpService";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { decode, encode } from "@msgpack/msgpack";
+import { BackButton } from "./common/BackButton";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
@@ -1191,7 +1192,7 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
   return (
     <div className="bg-[#0A192F] border border-[#1E3A8A]/70 rounded-xl overflow-hidden text-slate-100" dir="rtl">
       {/* Header */}
-      <div className="bg-[#112240] border-b border-[#1E3A8A]/70 p-4">
+      <div className="bg-[#112240] border-b border-[#1E3A8A]/70 p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-[#0A192F] border border-[#C9A227]/50 flex items-center justify-center text-[#C9A227]">
             <Database className="w-5 h-5" />
@@ -1201,6 +1202,7 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
             <p className="text-xs text-slate-400">حفظ واستعادة دليل الحسابات، القيود اليومية، والفواتير</p>
           </div>
         </div>
+        <BackButton variant="close" />
       </div>
 
       {/* Tabs */}

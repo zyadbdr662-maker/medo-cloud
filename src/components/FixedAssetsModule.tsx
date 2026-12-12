@@ -46,6 +46,7 @@ import { AssetUsefulLifeTimeline } from "./AssetUsefulLifeTimeline";
 import { AssetMonthlyPerformanceReport } from "./AssetMonthlyPerformanceReport";
 import { PrintPortal, triggerPortalPrint } from "./common/PrintPortal";
 import { TenantIsolationService } from "../services/tenantIsolationService";
+import { BackButton } from "./common/BackButton";
 
 interface FixedAssetsModuleProps {
   fixedAssets: FixedAsset[];
@@ -495,6 +496,7 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
               <Plus className="w-4 h-4 text-[#C9A227]" />
               <span>إضافة أصل جديد</span>
             </button>
+            {!onOpenCostCenters && <BackButton variant="close" />}
           </div>
         </div>
 

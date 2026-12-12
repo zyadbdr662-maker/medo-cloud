@@ -21,6 +21,7 @@ import { PartnerWithdrawalModal } from "./PartnerWithdrawalModal";
 import { PartnershipDocuments } from "./PartnershipDocuments";
 import { PartnershipHistoryTab } from "./PartnershipHistoryTab";
 import { FinancialPositionTab } from "./FinancialPositionTab";
+import { BackButton } from "../common/BackButton";
 
 interface PartnersManagementViewProps {
   partners: Partner[];
@@ -237,6 +238,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
             <button onClick={() => { setWithdrawalPartnerId(undefined); setIsWithdrawalOpen(true); }} className="min-h-[40px] px-3 rounded-lg text-xs font-bold text-rose-400 hover:text-rose-200 bg-rose-500/15 border border-rose-500/40 hover:bg-rose-500/25 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
               <Coins className="w-3.5 h-3.5 text-rose-400 shrink-0" /><span>مسحوبات جارية</span>
             </button>
+            <BackButton variant="close" />
           </div>
         </div>
 
