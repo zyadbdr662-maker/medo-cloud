@@ -3136,6 +3136,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         subtitle="تم رصد أصناف مسعرة بأقل من تكلفة الشراء الفعلية!"
         icon={<AlertCircle className="w-4 h-4 text-rose-400" />}
         maxWidthClass="max-w-md"
+        zIndexClass="z-[70]"
         bodyClassName="space-y-4"
         footer={
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
