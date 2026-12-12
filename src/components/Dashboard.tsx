@@ -38,9 +38,6 @@ import {
   ArrowUpCircle,
   ArrowDownCircle,
   Percent,
-  Wifi,
-  WifiOff,
-  Radio,
   RefreshCw,
   HardDrive,
   Database,
@@ -56,7 +53,10 @@ import {
   Key,
   ExternalLink,
   Download,
-  Cloud,
+  Package,
+  ShoppingCart,
+  ShoppingBag,
+  BookOpen,
 } from "lucide-react";
 import {
   Account,
@@ -75,7 +75,9 @@ import {
   exportTenantBackupAsJSON,
   formatMoney,
   formatNumberOnly,
+  loadERPState,
 } from "../services/erpStorage";
+import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { LocalSyncEngine } from "../services/localSyncEngine";
 import { NavTab } from "./Sidebar";
@@ -331,6 +333,225 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // Currency symbol
   const currSymbol = displayCurrency === "SAR" ? "ر.س" : displayCurrency === "USD" ? "$" : "ر.ي";
+
+  // Mini Dashboard live aggregations (Cloud Supabase filtered by tenant_slug + local fallback)
+  const [cloudMiniMetrics, setCloudMiniMetrics] = useState<{
+    loaded: boolean;
+    loading: boolean;
+    inventoryValueYer: number | null;
+    inventoryCount: number | null;
+    salesTotalYer: number | null;
+    salesCount: number | null;
+    purchasesTotalYer: number | null;
+    purchasesCount: number | null;
+    expensesTableTotalYer: number | null;
+    customerCount: number | null;
+    vendorCount: number | null;
+  }>({
+    loaded: false,
+    loading: false,
+    inventoryValueYer: null,
+    inventoryCount: null,
+    salesTotalYer: null,
+    salesCount: null,
+    purchasesTotalYer: null,
+    purchasesCount: null,
+    expensesTableTotalYer: null,
+    customerCount: null,
+    vendorCount: null,
+  });
+
+  const toValidCurrency = (raw?: string | null): CurrencyCode => {
+    const upper = String(raw || "").trim().toUpperCase();
+    if (upper === "SAR" || upper === "USD" || upper === "EUR" || upper === "YER_ADEN" || upper === "YER_SANAA") {
+      return upper as CurrencyCode;
+    }
+    return "YER_SANAA";
+  };
+
+  const toBaseYer = (amount: number, curr?: string | null): number => {
+    const num = Number(amount || 0);
+    if (!Number.isFinite(num)) return 0;
+    const code = toValidCurrency(curr);
+    return code !== "YER_SANAA" ? convertCurrency(num, code, "YER_SANAA", currencies) : num;
+  };
+
+  const refreshMiniDashboardStats = async () => {
+    setCloudMiniMetrics((prev) => ({ ...prev, loading: true }));
+    try {
+      const [invRes, invoicesRes, expensesRes, custRes, vendRes] = await Promise.all([
+        supabase.from("inventory").select("*").eq("tenant_slug", activeSlug),
+        supabase.from("invoices").select("*").eq("tenant_slug", activeSlug),
+        supabase.from("expenses").select("*").eq("tenant_slug", activeSlug),
+        supabase.from("customers").select("id", { count: "exact", head: true }).eq("tenant_slug", activeSlug),
+        supabase.from("vendors").select("id", { count: "exact", head: true }).eq("tenant_slug", activeSlug),
+      ]);
+
+      let inventoryValueYer: number | null = null;
+      let inventoryCount: number | null = null;
+      if (!invRes.error && Array.isArray(invRes.data)) {
+        inventoryCount = invRes.data.length;
+        inventoryValueYer = invRes.data.reduce((sum: number, row: any) => {
+          const qty = Number(row.quantity ?? row.quantityOnHand ?? 0);
+          const cost = Number(row.cost_price ?? row.costPrice ?? row.purchase_price ?? row.purchasePrice ?? 0);
+          return sum + toBaseYer(qty * cost, row.currency);
+        }, 0);
+      }
+
+      let salesTotalYer: number | null = null;
+      let salesCount: number | null = null;
+      let purchasesTotalYer: number | null = null;
+      let purchasesCount: number | null = null;
+
+      if (!invoicesRes.error && Array.isArray(invoicesRes.data)) {
+        const seenInv = new Set<string>();
+        let sTotal = 0;
+        let sCnt = 0;
+        let pTotal = 0;
+        let pCnt = 0;
+
+        const processInvoice = (invNum: string, rawType: string, amount: number, curr?: string | null) => {
+          if (invNum && seenInv.has(invNum)) return;
+          if (invNum) seenInv.add(invNum);
+          const typeUpper = String(rawType || "SALES").toUpperCase();
+          const valYer = toBaseYer(amount, curr);
+          if (typeUpper === "SALES") {
+            sTotal += valYer;
+            sCnt += 1;
+          } else if (typeUpper === "SALES_RETURN") {
+            sTotal -= valYer;
+          } else if (typeUpper === "PURCHASE") {
+            pTotal += valYer;
+            pCnt += 1;
+          } else if (typeUpper === "PURCHASE_RETURN") {
+            pTotal -= valYer;
+          }
+        };
+
+        invoicesRes.data.forEach((row: any) => {
+          processInvoice(
+            String(row.invoice_number || row.id || ""),
+            String(row.type || row.invoice_type || "SALES"),
+            Number(row.total_amount ?? row.totalAmount ?? 0),
+            row.currency
+          );
+        });
+
+        invoices.forEach((inv) => {
+          processInvoice(
+            String(inv.invoiceNumber || inv.id || ""),
+            String(inv.type || "SALES"),
+            Number(inv.totalAmount ?? 0),
+            inv.currency
+          );
+        });
+
+        salesTotalYer = sTotal;
+        salesCount = sCnt;
+        purchasesTotalYer = pTotal;
+        purchasesCount = pCnt;
+      }
+
+      let expensesTableTotalYer: number | null = null;
+      if (!expensesRes.error && Array.isArray(expensesRes.data)) {
+        expensesTableTotalYer = expensesRes.data.reduce((sum: number, row: any) => {
+          const amt = Number(row.amount ?? row.total_amount ?? row.totalAmount ?? 0);
+          return sum + toBaseYer(amt, row.currency);
+        }, 0);
+      }
+
+      setCloudMiniMetrics({
+        loaded: true,
+        loading: false,
+        inventoryValueYer,
+        inventoryCount,
+        salesTotalYer,
+        salesCount,
+        purchasesTotalYer,
+        purchasesCount,
+        expensesTableTotalYer,
+        customerCount: !custRes.error && typeof custRes.count === "number" ? Math.max(custRes.count, customers.length) : null,
+        vendorCount: !vendRes.error && typeof vendRes.count === "number" ? Math.max(vendRes.count, vendors.length) : null,
+      });
+    } catch {
+      setCloudMiniMetrics((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  useEffect(() => {
+    refreshMiniDashboardStats();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSlug]);
+
+  // Local baselines for immediate Mini Dashboard rendering
+  const localErpSnapshot = loadERPState(activeSlug);
+  const localInventoryItems = localErpSnapshot.inventoryItems || [];
+  const localInventoryValueYer = localInventoryItems.reduce((sum, item) => {
+    const qty = Number(item.quantityOnHand ?? 0);
+    const cost = Number(item.costPrice ?? item.purchasePrice ?? 0);
+    return sum + toBaseYer(qty * cost, item.currency);
+  }, 0);
+
+  const localSalesStats = invoices.reduce(
+    (acc, inv) => {
+      const t = String(inv.type || "").toUpperCase();
+      const valYer = toBaseYer(inv.totalAmount, inv.currency);
+      if (t === "SALES") {
+        acc.totalYer += valYer;
+        acc.count += 1;
+      } else if (t === "SALES_RETURN") {
+        acc.totalYer -= valYer;
+      }
+      return acc;
+    },
+    { totalYer: 0, count: 0 }
+  );
+
+  const localPurchasesStats = invoices.reduce(
+    (acc, inv) => {
+      const t = String(inv.type || "").toUpperCase();
+      const valYer = toBaseYer(inv.totalAmount, inv.currency);
+      if (t === "PURCHASE") {
+        acc.totalYer += valYer;
+        acc.count += 1;
+      } else if (t === "PURCHASE_RETURN") {
+        acc.totalYer -= valYer;
+      }
+      return acc;
+    },
+    { totalYer: 0, count: 0 }
+  );
+
+  const miniCustomerCount = cloudMiniMetrics.customerCount ?? customers.length;
+  const miniVendorCount = cloudMiniMetrics.vendorCount ?? vendors.length;
+  const miniCashVaultsDisplay = convertCurrency(totalVaults, "YER_SANAA", displayCurrency, currencies);
+  const miniInventoryValueYer =
+    cloudMiniMetrics.inventoryValueYer !== null && (cloudMiniMetrics.inventoryCount ?? 0) > 0
+      ? cloudMiniMetrics.inventoryValueYer
+      : localInventoryValueYer;
+  const miniInventoryCount =
+    cloudMiniMetrics.inventoryCount !== null && cloudMiniMetrics.inventoryCount > 0
+      ? cloudMiniMetrics.inventoryCount
+      : localInventoryItems.length;
+  const miniInventoryDisplay = convertCurrency(miniInventoryValueYer, "YER_SANAA", displayCurrency, currencies);
+
+  const miniSalesYer = cloudMiniMetrics.salesTotalYer !== null ? cloudMiniMetrics.salesTotalYer : localSalesStats.totalYer;
+  const miniSalesCount = cloudMiniMetrics.salesCount !== null ? cloudMiniMetrics.salesCount : localSalesStats.count;
+  const miniSalesDisplay = convertCurrency(miniSalesYer, "YER_SANAA", displayCurrency, currencies);
+
+  const miniPurchasesYer = cloudMiniMetrics.purchasesTotalYer !== null ? cloudMiniMetrics.purchasesTotalYer : localPurchasesStats.totalYer;
+  const miniPurchasesCount = cloudMiniMetrics.purchasesCount !== null ? cloudMiniMetrics.purchasesCount : localPurchasesStats.count;
+  const miniPurchasesDisplay = convertCurrency(miniPurchasesYer, "YER_SANAA", displayCurrency, currencies);
+
+  const miniExpensesYer =
+    totalExpenses > 0 ? totalExpenses : cloudMiniMetrics.expensesTableTotalYer ?? 0;
+  const miniExpensesDisplay = convertCurrency(miniExpensesYer, "YER_SANAA", displayCurrency, currencies);
+
+  const miniNetProfitYer =
+    totalRevenue > 0 || totalExpenses > 0
+      ? netProfit
+      : miniSalesYer - miniPurchasesYer - (cloudMiniMetrics.expensesTableTotalYer ?? 0);
+  const miniNetProfitDisplay = convertCurrency(miniNetProfitYer, "YER_SANAA", displayCurrency, currencies);
 
   // Recent 5 Journal Entries
   const recentEntries = [...journalEntries].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
@@ -631,165 +852,246 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       )}
 
-      {/* 1. Offline-First Master Container matching User's exact ASCII wireframe */}
+      {/* 1. SAP Fiori Mini Dashboard Container */}
       <div className="rounded-3xl bg-[#112240] border border-[#1E3A8A]/50 shadow-2xl p-4 sm:p-5 space-y-4">
-        {/* Header line: 📶 وضع غير متصل (Offline Mode) | 🔄 مزامنة (X) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#1E3A8A]/50">
-          <div className="flex items-center gap-2.5">
-            <div
-              className={`p-2 rounded-xl border transition-all ${
-                syncState.networkMode === "OFFLINE"
-                  ? "bg-rose-500/10 text-rose-400 border-rose-500/30"
-                  : syncState.networkMode === "FLAKY"
-                  ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
-                  : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-              }`}
-            >
-              {syncState.networkMode === "OFFLINE" ? (
-                <WifiOff className="w-5 h-5 animate-pulse" />
-              ) : syncState.networkMode === "FLAKY" ? (
-                <Radio className="w-5 h-5 animate-pulse" />
+        {/* Mini Dashboard Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1E3A8A]/50">
+          <div className="text-right">
+            <h3 className="text-sm sm:text-base font-black text-[#C9A227] flex items-center gap-2">
+              <PieChartIcon className="w-4 h-4 text-[#C9A227]" />
+              <span>لوحة الملخص المالي المباشر</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              الأرقام الفعلية لـ {effectiveCompanyName} بعملة العرض ({getCurrencyNameAr(displayCurrency)})
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={refreshMiniDashboardStats}
+            disabled={cloudMiniMetrics.loading}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-xs font-bold text-[#C9A227] flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap disabled:opacity-60"
+            title="تحديث أرقام الملخص المالي"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${cloudMiniMetrics.loading ? "animate-spin" : ""}`} />
+            <span>تحديث الأرقام</span>
+          </button>
+        </div>
+
+        {/* 8-Card Mini Dashboard Grid */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* 1. العملاء */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("CUSTOMERS_AR")}
+            className="text-right rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/70 hover:border-[#C9A227]/70 p-3.5 shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-[#C9A227]">العملاء</span>
+              <Users className="w-4 h-4 text-[#C9A227] shrink-0" />
+            </div>
+            <div>
+              <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums truncate">
+                {formatNumberOnly(displayReceivables)} <span className="text-[11px] text-[#C9A227]">{currSymbol}</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                العدد: {miniCustomerCount} عميل
+              </div>
+            </div>
+          </button>
+
+          {/* 2. الموردين */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("VENDORS_AP")}
+            className="text-right rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/70 hover:border-[#C9A227]/70 p-3.5 shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-[#C9A227]">الموردين</span>
+              <Building2 className="w-4 h-4 text-[#C9A227] shrink-0" />
+            </div>
+            <div>
+              <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums truncate">
+                {formatNumberOnly(displayPayables)} <span className="text-[11px] text-[#C9A227]">{currSymbol}</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                العدد: {miniVendorCount} مورد
+              </div>
+            </div>
+          </button>
+
+          {/* 3. الصندوق (الكاش) */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("CASH_AND_BANK")}
+            className="text-right rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/70 hover:border-[#C9A227]/70 p-3.5 shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-[#C9A227]">الصندوق (الكاش)</span>
+              <Wallet className="w-4 h-4 text-[#C9A227] shrink-0" />
+            </div>
+            <div>
+              <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums truncate">
+                {formatNumberOnly(miniCashVaultsDisplay)} <span className="text-[11px] text-[#C9A227]">{currSymbol}</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums truncate">
+                مع البنوك: {formatNumberOnly(displayLiquidity)} {currSymbol}
+              </div>
+            </div>
+          </button>
+
+          {/* 4. المخزون */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("INVENTORY")}
+            className="text-right rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/70 hover:border-[#C9A227]/70 p-3.5 shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-[#C9A227]">المخزون</span>
+              <Package className="w-4 h-4 text-[#C9A227] shrink-0" />
+            </div>
+            <div>
+              <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums truncate">
+                {formatNumberOnly(miniInventoryDisplay)} <span className="text-[11px] text-[#C9A227]">{currSymbol}</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                الأصناف: {miniInventoryCount} صنف
+              </div>
+            </div>
+          </button>
+
+          {/* 5. المبيعات */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("SALES_RETURNS")}
+            className="text-right rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/70 hover:border-[#C9A227]/70 p-3.5 shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-[#C9A227]">المبيعات</span>
+              <ShoppingBag className="w-4 h-4 text-emerald-400 shrink-0" />
+            </div>
+            <div>
+              <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums truncate">
+                {formatNumberOnly(miniSalesDisplay)} <span className="text-[11px] text-[#C9A227]">{currSymbol}</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                الفواتير: {miniSalesCount} فاتورة
+              </div>
+            </div>
+          </button>
+
+          {/* 6. المشتريات */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("PURCHASES_RETURNS")}
+            className="text-right rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/70 hover:border-[#C9A227]/70 p-3.5 shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-[#C9A227]">المشتريات</span>
+              <ShoppingCart className="w-4 h-4 text-[#C9A227] shrink-0" />
+            </div>
+            <div>
+              <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums truncate">
+                {formatNumberOnly(miniPurchasesDisplay)} <span className="text-[11px] text-[#C9A227]">{currSymbol}</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                الفواتير: {miniPurchasesCount} فاتورة
+              </div>
+            </div>
+          </button>
+
+          {/* 7. المصروفات (باللون الأحمر / البرتقالي المميز) */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("EXPENSES_AND_REVENUES")}
+            className="text-right rounded-2xl bg-[#0A192F] border border-rose-500/40 hover:border-rose-400 p-3.5 shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-rose-400">المصروفات</span>
+              <Receipt className="w-4 h-4 text-orange-400 shrink-0" />
+            </div>
+            <div>
+              <div className="text-base sm:text-lg font-black text-rose-400 font-mono tabular-nums truncate">
+                {formatNumberOnly(miniExpensesDisplay)} <span className="text-[11px] text-orange-400">{currSymbol}</span>
+              </div>
+              <div className="text-[11px] text-orange-300/80 mt-0.5">
+                إجمالي المصروفات التشغيلية
+              </div>
+            </div>
+          </button>
+
+          {/* 8. الربح (أخضر إذا موجب، أحمر إذا سالب) */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("FINANCIAL_REPORTS")}
+            className={`text-right rounded-2xl bg-[#0A192F] border p-3.5 shadow-md transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+              miniNetProfitDisplay >= 0
+                ? "border-emerald-500/40 hover:border-emerald-400"
+                : "border-rose-500/40 hover:border-rose-400"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-[#C9A227]">الربح</span>
+              {miniNetProfitDisplay >= 0 ? (
+                <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
               ) : (
-                <Wifi className="w-5 h-5" />
+                <TrendingDown className="w-4 h-4 text-rose-400 shrink-0" />
               )}
             </div>
             <div>
-              <div className="text-sm font-black flex flex-wrap items-center gap-2">
-                <span
-                  className={
-                    syncState.networkMode === "OFFLINE"
-                      ? "text-rose-400"
-                      : syncState.networkMode === "FLAKY"
-                      ? "text-amber-400"
-                      : "text-emerald-400"
-                  }
-                >
-                  {syncState.networkMode === "OFFLINE"
-                    ? "📶 وضع غير متصل (Offline Mode)"
-                    : syncState.networkMode === "FLAKY"
-                    ? "⚡ شبكة متقطعة / ضعيفة (Flaky Network)"
-                    : "🌐 متصل بالسحابة (Online Mode)"}
-                </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-400 font-mono">
-                  Local-First Hybrid
-                </span>
+              <div
+                className={`text-base sm:text-lg font-black font-mono tabular-nums truncate ${
+                  miniNetProfitDisplay >= 0 ? "text-emerald-400" : "text-rose-400"
+                }`}
+              >
+                {formatNumberOnly(miniNetProfitDisplay)}{" "}
+                <span className="text-[11px] opacity-80">{currSymbol}</span>
               </div>
-              <div className="text-xs text-slate-400 mt-0.5">
-                {syncState.networkMode === "OFFLINE"
-                  ? "يتم حفظ كافة القيود والفواتير والمخزون في قاعدة البيانات المحلية المشفرة فوراً."
-                  : "الاتصال مستقر مع إمكانية المزامنة اللحظية ثنائية الاتجاه مع الخوادم المركزية."}
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                {miniNetProfitDisplay >= 0 ? "صافي ربح تشغيلي" : "صافي عجز تشغيلي"}
               </div>
             </div>
-          </div>
+          </button>
+        </div>
 
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
+        {/* Bottom Compact Buttons: Backup & User Manual */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[#1E3A8A]/50">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleDashboardBackup}
               disabled={isExportingBackup}
-              className="min-h-[40px] flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs font-black transition-all active:scale-95 cursor-pointer shadow-md touch-manipulation disabled:opacity-60 whitespace-nowrap"
+              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs font-black transition-all active:scale-95 cursor-pointer shadow-sm flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
               title="تنزيل نسخة احتياطية كاملة بصيغة JSON لبيانات المنشأة الحالية"
             >
-              <Cloud className="w-4 h-4" />
               <Download className="w-3.5 h-3.5" />
-              <span>{isExportingBackup ? "جاري التصدير..." : "نسخة احتياطية"}</span>
+              <span>{isExportingBackup ? "جاري التصدير..." : "📥 نسخة احتياطية"}</span>
             </button>
 
-            {IS_ADMIN_ENV && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("CLOUD_SYNC")}
-                className="min-h-[40px] flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-200 text-xs font-bold transition-all active:scale-95 cursor-pointer shadow-sm touch-manipulation whitespace-nowrap"
-                title="فتح مركز المزامنة وإدارة قاعدة البيانات المحلية"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${syncState.isSyncing ? "animate-spin" : ""}`} />
-                <span>مزامنة ({syncState.pendingCount})</span>
-              </button>
-            )}
-
-            {/* Quick Network Mode Simulation Toggle */}
-            <div className="flex items-center bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl p-1 text-[11px] w-full sm:w-auto gap-1">
-              <button
-                type="button"
-                onClick={() => LocalSyncEngine.getInstance().setNetworkMode("ONLINE")}
-                className={`min-h-[38px] flex-1 sm:flex-initial px-3 py-1 rounded-lg font-bold transition-all cursor-pointer touch-manipulation whitespace-nowrap ${
-                  syncState.networkMode === "ONLINE"
-                    ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-sm"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                متصل
-              </button>
-              <button
-                type="button"
-                onClick={() => LocalSyncEngine.getInstance().setNetworkMode("OFFLINE")}
-                className={`min-h-[38px] flex-1 sm:flex-initial px-3 py-1 rounded-lg font-bold transition-all cursor-pointer touch-manipulation whitespace-nowrap ${
-                  syncState.networkMode === "OFFLINE"
-                    ? "bg-rose-500/20 text-rose-400 border border-rose-500/40 shadow-sm"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                غير متصل
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab("USER_MANUAL")}
+              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-transparent hover:bg-[#C9A227]/10 border border-[#C9A227] text-[#C9A227] text-xs font-black transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>📖 فتح دليل الاستخدام</span>
+            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("MEDO_BROCHURE")}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-300 hover:text-[#C9A227] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            الكتيب الفني الشامل &larr;
+          </button>
         </div>
 
         {backupNotice && (
-          <div className="mt-3 p-3 rounded-xl bg-[#0A192F] border border-emerald-500/40 text-emerald-400 text-xs font-bold flex items-center gap-2">
+          <div className="mt-2 p-3 rounded-xl bg-[#0A192F] border border-emerald-500/40 text-emerald-400 text-xs font-bold flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{backupNotice}</span>
           </div>
         )}
-
-        {/* 📚 MeDo ERP Interactive Guides */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/60 hover:border-emerald-500/50 p-4 flex flex-col justify-between gap-3 shadow-lg transition-colors">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-bold shrink-0">
-                📘
-              </div>
-              <div className="text-right">
-                <h4 className="text-xs font-black text-emerald-400 flex flex-wrap items-center gap-1.5">
-                  <span>دليل الاستخدام المحاسبي</span>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-extrabold">20 وحدة</span>
-                </h4>
-                <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
-                  شرح تفصيلي خطوة بخطوة لكافة الوحدات المحاسبية مع القيود النموذجية.
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setActiveTab("USER_MANUAL")}
-              className="w-full min-h-[40px] px-3 py-1.5 bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-[#0A192F] border border-emerald-500/40 font-black text-xs rounded-xl shadow-md transition-all active:scale-95 cursor-pointer text-center whitespace-nowrap"
-            >
-              فتح دليل الاستخدام 👈
-            </button>
-          </div>
-
-          <div className="rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/60 hover:border-[#C9A227]/60 p-4 flex flex-col justify-between gap-3 shadow-lg transition-colors">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#C9A227]/15 text-[#C9A227] border border-[#C9A227]/30 flex items-center justify-center font-bold shrink-0">
-                📖
-              </div>
-              <div className="text-right">
-                <h4 className="text-xs font-black text-[#C9A227] flex flex-wrap items-center gap-1.5">
-                  <span>الكتيب الفني الشامل</span>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#112240] text-[#C9A227] border border-[#C9A227]/30 font-extrabold">S/4HANA</span>
-                </h4>
-                <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
-                  استعرض مواصفات النظام، معايير التكامل، ومحاكاة الذكاء المالي المتقدم والمزامنة.
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setActiveTab("MEDO_BROCHURE")}
-              className="w-full min-h-[40px] px-3 py-1.5 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-xs rounded-xl shadow-md transition-all active:scale-95 cursor-pointer text-center whitespace-nowrap"
-            >
-              تصفح الكتيب 👈
-            </button>
-          </div>
-        </div>
 
         {/* 📰 Featured Article / Announcement: Cost Accounting & Partners Modules */}
         <div className="rounded-3xl bg-[#0A192F] border border-[#1E3A8A]/60 p-6 shadow-2xl relative overflow-hidden">
