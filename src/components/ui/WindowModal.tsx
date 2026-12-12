@@ -76,6 +76,7 @@ export const WindowModal: React.FC<WindowModalProps> = ({
         dir="rtl"
         role="dialog"
         aria-modal="false"
+        data-window-modal="true"
         className={`h-12 overflow-hidden fixed bottom-0 right-4 ${zIndexClass} w-80 sm:w-96 bg-[#112240] border border-b-0 border-[#1E3A8A] rounded-t-xl shadow-2xl shadow-black/60`}
       >
         <div
@@ -132,6 +133,7 @@ export const WindowModal: React.FC<WindowModalProps> = ({
       dir="rtl"
       role="dialog"
       aria-modal="true"
+      data-window-modal="true"
       onClick={() => {
         if (closeOnBackdrop && !isMaximized) {
           onClose();

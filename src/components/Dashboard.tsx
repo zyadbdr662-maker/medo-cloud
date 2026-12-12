@@ -83,6 +83,7 @@ import { LocalSyncEngine } from "../services/localSyncEngine";
 import { NavTab } from "./Sidebar";
 import { IS_ADMIN_ENV } from "../config/env";
 import { usePlan } from "../context/PlanContext";
+import { WindowModal } from "./ui/WindowModal";
 import { ModuleErrorBoundary } from "./common/ModuleErrorBoundary";
 import { QuickActionsAddonBar } from "./modules/QuickActionsAddonBar";
 
@@ -746,111 +747,95 @@ export const Dashboard: React.FC<DashboardProps> = ({
       )}
 
       {/* Trial Notification Preview Modal (Email & Internal Alert Simulation) */}
-      {showNotificationModal && (
-        <div className="fixed inset-0 z-50 bg-[#0A192F]/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl text-right animate-scaleUp max-h-[90vh] overflow-y-auto" dir="rtl">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#1E3A8A]/50">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-[#C9A227] border border-[#C9A227]/30 flex items-center justify-center font-bold shrink-0">
-                  <Mail className="w-5 h-5 text-[#C9A227]" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-base font-bold text-white truncate">
-                    نموذج إشعار اقتراب انتهاء الفترة التجريبية (Trial Expiration Notice)
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    يتم إرساله آلياً للمستخدم قبل 5 أيام من الإيقاف بنمط SAP Cloud
-                  </p>
+      <WindowModal
+        isOpen={showNotificationModal}
+        onClose={() => setShowNotificationModal(false)}
+        title="نموذج إشعار اقتراب انتهاء الفترة التجريبية (Trial Expiration Notice)"
+        subtitle="يتم إرساله آلياً للمستخدم قبل 5 أيام من الإيقاف بنمط SAP Cloud"
+        icon={<Mail className="w-4 h-4" />}
+        maxWidthClass="max-w-2xl"
+        bodyClassName="space-y-5 text-right"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowNotificationModal(false)}
+              className="min-h-[40px] px-5 py-2 rounded-xl bg-[#112240] hover:bg-[#1E3A8A]/40 text-slate-200 border border-[#1E3A8A]/60 text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              إغلاق
+            </button>
+          </div>
+        }
+      >
+        {/* Notification Type Selector */}
+        <div className="flex flex-wrap gap-2 bg-[#0A192F] p-1.5 rounded-xl border border-[#1E3A8A]/50">
+          <button
+            onClick={() => setNotificationType("INTERNAL_ALERT")}
+            className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              notificationType === "INTERNAL_ALERT" ? "bg-[#C9A227] text-[#0A192F] shadow" : "text-slate-300 hover:text-white"
+            }`}
+          >
+            رسالة داخلية (System Alert)
+          </button>
+          <button
+            onClick={() => setNotificationType("EMAIL_ALERT")}
+            className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              notificationType === "EMAIL_ALERT" ? "bg-[#C9A227] text-[#0A192F] shadow" : "text-slate-300 hover:text-white"
+            }`}
+          >
+            بريد إلكتروني (Email Notice)
+          </button>
+          <button
+            onClick={() => setNotificationType("WHATSAPP_ALERT")}
+            className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              notificationType === "WHATSAPP_ALERT" ? "bg-[#C9A227] text-[#0A192F] shadow" : "text-slate-300 hover:text-white"
+            }`}
+          >
+            واتساب (WhatsApp Alert)
+          </button>
+        </div>
+
+        {/* Preview Box */}
+        <div className="bg-[#0A192F] border border-[#1E3A8A]/50 rounded-2xl p-5 space-y-3">
+          {notificationType === "EMAIL_ALERT" && (
+            <div className="space-y-3 text-xs leading-relaxed">
+              <div className="pb-2 border-b border-[#1E3A8A]/50 text-slate-400 flex flex-wrap justify-between gap-2">
+                <span><strong>إلى:</strong> zyadbdr925@gmail.com</span>
+                <span><strong>الموضوع:</strong> [MeDo ERP] تنبيه: متبقي 5 أيام على انتهاء نسختكم التجريبية</span>
+              </div>
+              <div className="p-4 bg-[#112240] rounded-xl border border-[#1E3A8A]/50 space-y-2 text-slate-200">
+                <p className="font-bold text-[#C9A227]">عزيزنا الأخ / بدر عايض محمد (مدير النظام - {companyName || "مجموعة بن زياد"}):</p>
+                <p>نحيطكم علماً بأنه متبقي <strong>5 أيام</strong> فقط على انتهاء الفترة التجريبية المجانية (30 يوماً) لنظام MeDo ERP المؤسسي.</p>
+                <p className="text-slate-300">للحفاظ على استمرارية العمليات المحاسبية، الفوترة الإلكترونية، والمزامنة السحابية غير المنقطعة، يرجى تفعيل مفتاح الترخيص الدائم.</p>
+                <div className="p-3 bg-[#0A192F] border border-[#C9A227]/40 rounded-lg text-[#C9A227] text-center font-bold">
+                  رابط التفعيل الفوري: https://app.medo-erp.com/activate?ref=binziyad
                 </div>
               </div>
-              <button
-                onClick={() => setShowNotificationModal(false)}
-                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 text-slate-400 hover:text-white border border-[#1E3A8A]/60 cursor-pointer shrink-0"
-              >
-                ✕
-              </button>
             </div>
+          )}
 
-            {/* Notification Type Selector */}
-            <div className="flex flex-wrap gap-2 bg-[#0A192F] p-1.5 rounded-xl border border-[#1E3A8A]/50">
-              <button
-                onClick={() => setNotificationType("INTERNAL_ALERT")}
-                className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  notificationType === "INTERNAL_ALERT" ? "bg-[#C9A227] text-[#0A192F] shadow" : "text-slate-300 hover:text-white"
-                }`}
-              >
-                رسالة داخلية (System Alert)
-              </button>
-              <button
-                onClick={() => setNotificationType("EMAIL_ALERT")}
-                className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  notificationType === "EMAIL_ALERT" ? "bg-[#C9A227] text-[#0A192F] shadow" : "text-slate-300 hover:text-white"
-                }`}
-              >
-                بريد إلكتروني (Email Notice)
-              </button>
-              <button
-                onClick={() => setNotificationType("WHATSAPP_ALERT")}
-                className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  notificationType === "WHATSAPP_ALERT" ? "bg-[#C9A227] text-[#0A192F] shadow" : "text-slate-300 hover:text-white"
-                }`}
-              >
-                واتساب (WhatsApp Alert)
-              </button>
+          {notificationType === "INTERNAL_ALERT" && (
+            <div className="p-4 bg-[#112240] border border-amber-500/40 rounded-xl space-y-2 text-xs">
+              <div className="flex items-center gap-2 text-amber-400 font-bold">
+                <Bell className="w-4 h-4" />
+                <span>تنبيه نظام فوري (In-App Notification)</span>
+              </div>
+              <p className="text-slate-200">
+                تنبيه: ستنتهي صلاحية النسخة التجريبية خلال 5 أيام (بتاريخ 14 سبتمبر 2026). يرجى التوجه لتبويب <strong>لوحة تحكم الإدارة والتراخيص</strong> لتوليد وتفعيل الترخيص الدائم.
+              </p>
             </div>
+          )}
 
-            {/* Preview Box */}
-            <div className="bg-[#0A192F] border border-[#1E3A8A]/50 rounded-2xl p-5 space-y-3">
-              {notificationType === "EMAIL_ALERT" && (
-                <div className="space-y-3 text-xs leading-relaxed">
-                  <div className="pb-2 border-b border-[#1E3A8A]/50 text-slate-400 flex flex-wrap justify-between gap-2">
-                    <span><strong>إلى:</strong> zyadbdr925@gmail.com</span>
-                    <span><strong>الموضوع:</strong> [MeDo ERP] تنبيه: متبقي 5 أيام على انتهاء نسختكم التجريبية</span>
-                  </div>
-                  <div className="p-4 bg-[#112240] rounded-xl border border-[#1E3A8A]/50 space-y-2 text-slate-200">
-                    <p className="font-bold text-[#C9A227]">عزيزنا الأخ / بدر عايض محمد (مدير النظام - {companyName || "مجموعة بن زياد"}):</p>
-                    <p>نحيطكم علماً بأنه متبقي <strong>5 أيام</strong> فقط على انتهاء الفترة التجريبية المجانية (30 يوماً) لنظام MeDo ERP المؤسسي.</p>
-                    <p className="text-slate-300">للحفاظ على استمرارية العمليات المحاسبية، الفوترة الإلكترونية، والمزامنة السحابية غير المنقطعة، يرجى تفعيل مفتاح الترخيص الدائم.</p>
-                    <div className="p-3 bg-[#0A192F] border border-[#C9A227]/40 rounded-lg text-[#C9A227] text-center font-bold">
-                      رابط التفعيل الفوري: https://app.medo-erp.com/activate?ref=binziyad
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {notificationType === "INTERNAL_ALERT" && (
-                <div className="p-4 bg-[#112240] border border-amber-500/40 rounded-xl space-y-2 text-xs">
-                  <div className="flex items-center gap-2 text-amber-400 font-bold">
-                    <Bell className="w-4 h-4" />
-                    <span>تنبيه نظام فوري (In-App Notification)</span>
-                  </div>
-                  <p className="text-slate-200">
-                    تنبيه: ستنتهي صلاحية النسخة التجريبية خلال 5 أيام (بتاريخ 14 سبتمبر 2026). يرجى التوجه لتبويب <strong>لوحة تحكم الإدارة والتراخيص</strong> لتوليد وتفعيل الترخيص الدائم.
-                  </p>
-                </div>
-              )}
-
-              {notificationType === "WHATSAPP_ALERT" && (
-                <div className="p-4 bg-[#112240] border border-emerald-500/40 rounded-xl space-y-2 text-xs text-slate-200">
-                  <div className="font-bold text-emerald-400">رسالة WhatsApp الرسمية من MeDo Cloud:</div>
-                  <p>
-                    مرحباً بكم أخي بدر، نود إشعاركم بأن فترة تجربة MeDo ERP المخصصة لـ {companyName || "منشأتكم الموقرة"} متبقي عليها 5 أيام. لتجديد الاشتراك أو التفعيل السنوي تواصلوا معنا مباشرة.
-                  </p>
-                </div>
-              )}
+          {notificationType === "WHATSAPP_ALERT" && (
+            <div className="p-4 bg-[#112240] border border-emerald-500/40 rounded-xl space-y-2 text-xs text-slate-200">
+              <div className="font-bold text-emerald-400">رسالة WhatsApp الرسمية من MeDo Cloud:</div>
+              <p>
+                مرحباً بكم أخي بدر، نود إشعاركم بأن فترة تجربة MeDo ERP المخصصة لـ {companyName || "منشأتكم الموقرة"} متبقي عليها 5 أيام. لتجديد الاشتراك أو التفعيل السنوي تواصلوا معنا مباشرة.
+              </p>
             </div>
-
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-[#1E3A8A]/50">
-              <button
-                onClick={() => setShowNotificationModal(false)}
-                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 text-slate-200 border border-[#1E3A8A]/60 text-xs font-bold cursor-pointer whitespace-nowrap"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
+          )}
         </div>
-      )}
+      </WindowModal>
 
       {/* 1. SAP Fiori Mini Dashboard Container */}
       <div className="rounded-3xl bg-[#112240] border border-[#1E3A8A]/50 shadow-2xl p-4 sm:p-5 space-y-4">

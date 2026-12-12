@@ -23,6 +23,7 @@ import { IsolatedStorefront } from "./components/store/IsolatedStorefront";
 import { StoreOwnerBackoffice } from "./components/store/StoreOwnerBackoffice";
 import { EcommerceStorePage } from "./pages/EcommerceStorePage";
 import { PosPage } from "./pages/PosPage";
+import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
 
 function getStoredTenantSlug(): string {
   if (typeof window === "undefined") return "";
@@ -205,6 +206,7 @@ root.render(
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </TokenRedirectGuard>
+        <GlobalWindowControls />
       </LanguageProvider>
     </BrowserRouter>
     <Analytics />

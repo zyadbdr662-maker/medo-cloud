@@ -39,6 +39,7 @@ import {
   type StoreSettingsRecord,
 } from "../../services/storefrontService";
 import { StoreAIStudioModal } from "./StoreAIStudioModal";
+import { WindowModal } from "../ui/WindowModal";
 
 interface StoreOrdersManagerProps {
   inventoryItems?: InventoryItem[];
@@ -890,81 +891,63 @@ export const StoreOrdersManager: React.FC<StoreOrdersManagerProps> = ({
       )}
 
       {/* نافذة تأكيد طلب نشر المتجر الإلكتروني (10$ / شهر) */}
-      {isPublishModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          dir="rtl"
-        >
-          <div className="w-full max-w-md bg-[#112240] border border-[#1E3A8A] rounded-2xl p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A]/70 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#C9A227]/15 border border-[#C9A227]/40 text-[#C9A227] flex items-center justify-center">
-                  <Rocket className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-white">طلب نشر المتجر الإلكتروني</h3>
-                  <p className="text-[11px] text-slate-400 font-mono">{activeSlug}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsPublishModalOpen(false)}
-                className="p-1.5 rounded-lg bg-[#0A192F] text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="bg-[#0A192F] border border-[#C9A227]/40 rounded-xl p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-300">رسوم الاستضافة والنشر السحابي:</span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#C9A227]/15 text-[#C9A227] font-black text-sm font-mono">
-                  <DollarSign className="w-3.5 h-3.5" />
-                  10$ / شهر
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                يتيح لك نشر المتجر الإلكتروني رابطاً عاماً مستقلاً للعملاء، عرض الأصناف والأسعار لحظياً من المخزون، واستقبال الطلبات مباشرة مع إشعارات واتساب بتكلفة شهرية قدرها <strong className="text-[#C9A227]">10 دولار شهرياً</strong>.
-              </p>
-            </div>
-
-            <form onSubmit={handleConfirmPublishRequest} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  ملاحظات إضافية لإدارة المنصة (اختياري)
-                </label>
-                <textarea
-                  rows={3}
-                  value={publishNotes}
-                  onChange={(e) => setPublishNotes(e.target.value)}
-                  placeholder="مثال: رقم التواصل أو وقت التفعيل المطلوب..."
-                  className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#1E3A8A]/70">
-                <button
-                  type="button"
-                  onClick={() => setIsPublishModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingPublishRequest}
-                  className="px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b5901f] text-[#0A192F] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
-                    {submittingPublishRequest ? "جاري الإرسال..." : "تأكيد وإرسال طلب النشر"}
-                  </span>
-                </button>
-              </div>
-            </form>
+      <WindowModal
+        isOpen={isPublishModalOpen}
+        onClose={() => setIsPublishModalOpen(false)}
+        title="طلب نشر المتجر الإلكتروني"
+        subtitle={activeSlug}
+        icon={<Rocket className="w-4 h-4" />}
+        maxWidthClass="max-w-md"
+        bodyClassName="space-y-5"
+      >
+        <div className="bg-[#0A192F] border border-[#C9A227]/40 rounded-xl p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-300">رسوم الاستضافة والنشر السحابي:</span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#C9A227]/15 text-[#C9A227] font-black text-sm font-mono">
+              <DollarSign className="w-3.5 h-3.5" />
+              10$ / شهر
+            </span>
           </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            يتيح لك نشر المتجر الإلكتروني رابطاً عاماً مستقلاً للعملاء، عرض الأصناف والأسعار لحظياً من المخزون، واستقبال الطلبات مباشرة مع إشعارات واتساب بتكلفة شهرية قدرها <strong className="text-[#C9A227]">10 دولار شهرياً</strong>.
+          </p>
         </div>
-      )}
+
+        <form onSubmit={handleConfirmPublishRequest} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              ملاحظات إضافية لإدارة المنصة (اختياري)
+            </label>
+            <textarea
+              rows={3}
+              value={publishNotes}
+              onChange={(e) => setPublishNotes(e.target.value)}
+              placeholder="مثال: رقم التواصل أو وقت التفعيل المطلوب..."
+              className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 outline-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#1E3A8A]/70">
+            <button
+              type="button"
+              onClick={() => setIsPublishModalOpen(false)}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={submittingPublishRequest}
+              className="px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b5901f] text-[#0A192F] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                {submittingPublishRequest ? "جاري الإرسال..." : "تأكيد وإرسال طلب النشر"}
+              </span>
+            </button>
+          </div>
+        </form>
+      </WindowModal>
     </div>
   );
 };

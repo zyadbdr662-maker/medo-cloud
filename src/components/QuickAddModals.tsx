@@ -25,6 +25,7 @@ import {
   AccountCategory,
   AccountNature,
 } from "../types/erp";
+import { WindowModal } from "./ui/WindowModal";
 
 function generateSafeUuid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -97,22 +98,15 @@ export const QuickAddCustomerModal: React.FC<QuickAddCustomerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in" dir="rtl">
-      <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
-        <div className="bg-gradient-to-r from-emerald-950/80 to-slate-900 px-5 py-4 border-b border-emerald-500/30 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-emerald-400 font-bold text-sm">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
-              <Users className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div>
-              <span className="block text-white text-base">إضافة عميل جديد فوري</span>
-              <span className="text-[11px] text-emerald-400 font-normal">تسجيل العميل وحفظه مباشرة في الفاتورة والدليل</span>
-            </div>
-          </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <WindowModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="إضافة عميل جديد فوري"
+      subtitle="تسجيل العميل وحفظه مباشرة في الفاتورة والدليل"
+      icon={<Users className="w-4 h-4 text-emerald-400" />}
+      maxWidthClass="max-w-lg"
+      bodyClassName="p-0"
+    >
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
           <div>
@@ -231,8 +225,7 @@ export const QuickAddCustomerModal: React.FC<QuickAddCustomerModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </WindowModal>
   );
 };
 
@@ -295,22 +288,15 @@ export const QuickAddVendorModal: React.FC<QuickAddVendorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in" dir="rtl">
-      <div className="bg-slate-900 border border-blue-500/40 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
-        <div className="bg-gradient-to-r from-blue-950/80 to-slate-900 px-5 py-4 border-b border-blue-500/30 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-blue-400 font-bold text-sm">
-            <div className="w-8 h-8 rounded-lg bg-blue-500/20 border border-blue-500/40 flex items-center justify-center">
-              <Building2 className="w-4 h-4 text-blue-400" />
-            </div>
-            <div>
-              <span className="block text-white text-base">إضافة مورد / داين جديد</span>
-              <span className="text-[11px] text-blue-400 font-normal">تسجيل حساب المورد أو الدائن واعتماده في فاتورة المشتريات</span>
-            </div>
-          </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <WindowModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="إضافة مورد / داين جديد"
+      subtitle="تسجيل حساب المورد أو الدائن واعتماده في فاتورة المشتريات"
+      icon={<Building2 className="w-4 h-4 text-blue-400" />}
+      maxWidthClass="max-w-lg"
+      bodyClassName="p-0"
+    >
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
           <div>
@@ -434,8 +420,7 @@ export const QuickAddVendorModal: React.FC<QuickAddVendorModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </WindowModal>
   );
 };
 
@@ -515,22 +500,15 @@ export const QuickAddItemModal: React.FC<QuickAddItemModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in" dir="rtl">
-      <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
-        <div className="bg-gradient-to-r from-emerald-950/80 to-slate-900 px-5 py-4 border-b border-emerald-500/30 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-emerald-400 font-bold text-sm">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
-              <Package className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div>
-              <span className="block text-white text-base">إضافة صنف جديد للمخزون فورا</span>
-              <span className="text-[11px] text-emerald-400 font-normal">تسجيل الصنف في بطاقة الأصناف وربطه تلقائياً بالفاتورة</span>
-            </div>
-          </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <WindowModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="إضافة صنف جديد للمخزون فورا"
+      subtitle="تسجيل الصنف في بطاقة الأصناف وربطه تلقائياً بالفاتورة"
+      icon={<Package className="w-4 h-4 text-emerald-400" />}
+      maxWidthClass="max-w-lg"
+      bodyClassName="p-0"
+    >
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
           <div>
@@ -706,8 +684,7 @@ export const QuickAddItemModal: React.FC<QuickAddItemModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </WindowModal>
   );
 };
 
@@ -790,22 +767,15 @@ export const QuickAddAccountModal: React.FC<QuickAddAccountModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in" dir="rtl">
-      <div className="bg-slate-900 border border-amber-500/40 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
-        <div className="bg-gradient-to-r from-amber-950/80 to-slate-900 px-5 py-4 border-b border-amber-500/30 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-amber-400 font-bold text-sm">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center">
-              <BookOpen className="w-4 h-4 text-amber-400" />
-            </div>
-            <div>
-              <span className="block text-white text-base">{title}</span>
-              <span className="text-[11px] text-amber-400 font-normal">إنشاء الحساب في شجرة الحسابات العامة واختياره فوراً</span>
-            </div>
-          </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <WindowModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={title}
+      subtitle="إنشاء الحساب في شجرة الحسابات العامة واختياره فوراً"
+      icon={<BookOpen className="w-4 h-4 text-[#C9A227]" />}
+      maxWidthClass="max-w-lg"
+      bodyClassName="p-0"
+    >
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
           <div>
@@ -903,7 +873,6 @@ export const QuickAddAccountModal: React.FC<QuickAddAccountModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </WindowModal>
   );
 };

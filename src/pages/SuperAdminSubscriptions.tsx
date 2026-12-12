@@ -62,6 +62,7 @@ import {
   fetchPendingStorePublishRequests,
   rejectStorePublishRequest,
 } from "../services/storefrontService";
+import { WindowModal } from "../components/ui/WindowModal";
 
 const ProjectMapViewer = React.lazy(() => import("../components/ProjectMapViewer"));
 import {
@@ -8558,154 +8559,132 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       )}
 
       {/* نافذة تعديل بيانات المتجر الإلكتروني (Edit Store Modal) */}
-      {editingStore && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl w-full max-w-lg p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
-            <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
+      <WindowModal
+        isOpen={Boolean(editingStore)}
+        onClose={() => setEditingStore(null)}
+        title="تعديل إعدادات المتجر"
+        subtitle={editingStore ? `/shop/${editingStore.tenant_slug}` : ""}
+        icon={<Store className="w-4 h-4" />}
+        maxWidthClass="max-w-lg"
+      >
+        {editingStore && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleUpdateStore(editingStore.tenant_slug, {
+                company_name: storeFormName,
+                activity_desc: storeFormDesc,
+                is_store_active: storeFormActive,
+              });
+            }}
+            className="space-y-4 text-xs"
+          >
+            <div>
+              <label className="block text-slate-300 font-bold mb-1.5">اسم المنشأة / المتجر *</label>
+              <input
+                type="text"
+                required
+                value={storeFormName}
+                onChange={(e) => setStoreFormName(e.target.value)}
+                className="w-full bg-[#0A192F] border border-[#1E3A5F] focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-bold mb-1.5">وصف النشاط التجاري</label>
+              <textarea
+                rows={3}
+                value={storeFormDesc}
+                onChange={(e) => setStoreFormDesc(e.target.value)}
+                className="w-full bg-[#0A192F] border border-[#1E3A5F] focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-xs text-white outline-none leading-relaxed"
+              />
+            </div>
+
+            <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#0A192F] border border-[#1E3A5F] cursor-pointer">
               <div>
-                <h3 className="text-base font-black text-white">تعديل إعدادات المتجر</h3>
-                <p className="text-xs font-mono text-[#C9A227] mt-0.5" dir="ltr">
-                  /shop/{editingStore.tenant_slug}
-                </p>
+                <div className="font-bold text-white">حالة المتجر الإلكتروني</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {storeFormActive ? "المتجر نشط ومتاح للزوار" : "المتجر معطل مؤقتاً"}
+                </div>
               </div>
+              <input
+                type="checkbox"
+                checked={storeFormActive}
+                onChange={(e) => setStoreFormActive(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-600 bg-slate-900 text-[#C9A227] focus:ring-[#C9A227] cursor-pointer"
+              />
+            </label>
+
+            <div className="pt-3 border-t border-[#1E3A5F] flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setEditingStore(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white bg-[#0A192F]"
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={savingStore}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingStore ? "جاري الحفظ..." : "حفظ التعديلات"}</span>
               </button>
             </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleUpdateStore(editingStore.tenant_slug, {
-                  company_name: storeFormName,
-                  activity_desc: storeFormDesc,
-                  is_store_active: storeFormActive,
-                });
-              }}
-              className="space-y-4 text-xs"
-            >
-              <div>
-                <label className="block text-slate-300 font-bold mb-1.5">اسم المنشأة / المتجر *</label>
-                <input
-                  type="text"
-                  required
-                  value={storeFormName}
-                  onChange={(e) => setStoreFormName(e.target.value)}
-                  className="w-full bg-[#0A192F] border border-[#1E3A5F] focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-bold mb-1.5">وصف النشاط التجاري</label>
-                <textarea
-                  rows={3}
-                  value={storeFormDesc}
-                  onChange={(e) => setStoreFormDesc(e.target.value)}
-                  className="w-full bg-[#0A192F] border border-[#1E3A5F] focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-xs text-white outline-none leading-relaxed"
-                />
-              </div>
-
-              <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#0A192F] border border-[#1E3A5F] cursor-pointer">
-                <div>
-                  <div className="font-bold text-white">حالة المتجر الإلكتروني</div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    {storeFormActive ? "المتجر نشط ومتاح للزوار" : "المتجر معطل مؤقتاً"}
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={storeFormActive}
-                  onChange={(e) => setStoreFormActive(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-600 bg-slate-900 text-[#C9A227] focus:ring-[#C9A227] cursor-pointer"
-                />
-              </label>
-
-              <div className="pt-3 border-t border-[#1E3A5F] flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setEditingStore(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingStore}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black cursor-pointer disabled:opacity-50"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{savingStore ? "جاري الحفظ..." : "حفظ التعديلات"}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </WindowModal>
 
       {/* نافذة رفض طلب نشر المتجر الإلكتروني مع إدخال السبب */}
-      {rejectPublishModalReq && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 my-auto">
-            <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
-              <div>
-                <h3 className="text-base font-black text-white">رفض طلب نشر المتجر</h3>
-                <p className="text-xs font-mono text-[#C9A227] mt-0.5" dir="ltr">
-                  {rejectPublishModalReq.tenant_slug}
-                </p>
-              </div>
+      <WindowModal
+        isOpen={Boolean(rejectPublishModalReq)}
+        onClose={() => setRejectPublishModalReq(null)}
+        title="رفض طلب نشر المتجر"
+        subtitle={rejectPublishModalReq?.tenant_slug || ""}
+        icon={<XCircle className="w-4 h-4 text-rose-400" />}
+        maxWidthClass="max-w-md"
+      >
+        {rejectPublishModalReq && (
+          <form onSubmit={handleConfirmRejectPublishRequest} className="space-y-4 text-xs">
+            <div>
+              <label className="block text-slate-300 font-bold mb-1.5">
+                سبب رفض طلب النشر *
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={rejectPublishReason}
+                onChange={(e) => setRejectPublishReason(e.target.value)}
+                placeholder="أدخل سبب الرفض ليظهر لمدير المنشأة..."
+                className="w-full bg-[#0A192F] border border-[#1E3A5F] focus:border-rose-500 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 outline-none"
+              />
+            </div>
+
+            <div className="pt-3 border-t border-[#1E3A5F] flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setRejectPublishModalReq(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white bg-[#0A192F] cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={processingPublishReqId === rejectPublishModalReq.id}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer disabled:opacity-50"
+              >
+                <XCircle className="w-4 h-4" />
+                <span>
+                  {processingPublishReqId === rejectPublishModalReq.id
+                    ? "جاري الرفض..."
+                    : "تأكيد الرفض"}
+                </span>
               </button>
             </div>
-
-            <form onSubmit={handleConfirmRejectPublishRequest} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-slate-300 font-bold mb-1.5">
-                  سبب رفض طلب النشر *
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  value={rejectPublishReason}
-                  onChange={(e) => setRejectPublishReason(e.target.value)}
-                  placeholder="أدخل سبب الرفض ليظهر لمدير المنشأة..."
-                  className="w-full bg-[#0A192F] border border-[#1E3A5F] focus:border-rose-500 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 outline-none"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-[#1E3A5F] flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setRejectPublishModalReq(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={processingPublishReqId === rejectPublishModalReq.id}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer disabled:opacity-50"
-                >
-                  <XCircle className="w-4 h-4" />
-                  <span>
-                    {processingPublishReqId === rejectPublishModalReq.id
-                      ? "جاري الرفض..."
-                      : "تأكيد الرفض"}
-                  </span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </WindowModal>
     </div>
   );
 };
