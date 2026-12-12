@@ -274,29 +274,39 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
     if (rows.length === 0) return { error: null };
 
     const sanitizedRows = rows.map((record) => {
+      const next: Record<string, any> = { ...record };
+      const shouldEnsureId = conflictTarget !== "tenant_slug" || "id" in next;
+
+      // توليد UUID نظيف إذا كان المعرف مفقوداً أو غير صالح
+      if (
+        shouldEnsureId &&
+        (!next.id ||
+          typeof next.id !== "string" ||
+          next.id.trim() === "" ||
+          !UUID_REGEX.test(next.id.trim()))
+      ) {
+        next.id = generateSafeUuid();
+      }
+
+      // معالجة الأسماء الفارغة
       const hasEmptyName =
-        record.name === null ||
-        record.name === undefined ||
-        String(record.name).trim() === "";
+        !next.name || typeof next.name !== "string" || next.name.trim() === "";
+      if (hasEmptyName) {
+        const fallbackName =
+          typeof next.name_ar === "string" && next.name_ar.trim() !== ""
+            ? next.name_ar.trim()
+            : "";
 
-      if (!hasEmptyName) {
-        return record;
-      }
-
-      // 1. معالجة جدول العملاء
-      if (tableName === "customers") {
-        return { ...record, name: "عميل مستورد (بدون اسم)" };
-      }
-      // 2. معالجة جدول الموردين
-      if (tableName === "suppliers") {
-        return { ...record, name: "مورد مستورد (بدون اسم)" };
-      }
-      // 3. معالجة جدول الأصناف
-      if (tableName === "products" || tableName === "inventory") {
-        return { ...record, name: "صنف مستورد (بدون اسم)" };
+        if (tableName === "customers") {
+          next.name = fallbackName || "عميل مستورد";
+        } else if (tableName === "suppliers") {
+          next.name = fallbackName || "مورد مستورد";
+        } else if (tableName === "products" || tableName === "inventory") {
+          next.name = fallbackName || "صنف مستورد";
+        }
       }
 
-      return record;
+      return next;
     });
 
     if (!validColumnsCache.has(tableName)) {
