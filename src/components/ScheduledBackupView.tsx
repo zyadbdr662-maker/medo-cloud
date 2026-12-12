@@ -159,9 +159,66 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
     }
   };
 
+  const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
   const isValidUuid = (val: unknown): val is string =>
-    typeof val === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+    typeof val === "string" && UUID_REGEX.test(val.trim());
+
+  const generateSafeUuid = (): string => {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === "x" ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  };
+
+  const validateChunkUuids = (
+    chunk: Record<string, any>[],
+    idMap?: Map<string, string>
+  ): Record<string, any>[] => {
+    const fkUuidCols = [
+      "journal_id",
+      "invoice_id",
+      "sale_id",
+      "purchase_order_id",
+      "goods_receipt_id",
+    ];
+    return chunk.map((record) => {
+      let updated: Record<string, any> | null = null;
+
+      if (record.id !== undefined && record.id !== null && typeof record.id !== "number") {
+        const rawId = String(record.id).trim();
+        if (rawId && !UUID_REGEX.test(rawId)) {
+          let newUuid = idMap?.get(rawId);
+          if (!newUuid) {
+            newUuid = generateSafeUuid();
+            idMap?.set(rawId, newUuid);
+          }
+          updated = { ...record, id: newUuid };
+        }
+      }
+
+      for (const fk of fkUuidCols) {
+        const fkVal = record[fk];
+        if (fkVal !== undefined && fkVal !== null && typeof fkVal !== "number") {
+          const rawFk = String(fkVal).trim();
+          if (rawFk && !UUID_REGEX.test(rawFk)) {
+            let mappedFk = idMap?.get(rawFk);
+            if (!mappedFk) {
+              mappedFk = generateSafeUuid();
+              idMap?.set(rawFk, mappedFk);
+            }
+            updated = { ...(updated || record), [fk]: mappedFk };
+          }
+        }
+      }
+
+      return updated || record;
+    });
+  };
 
   const toDeterministicUuid = (seed: string): string => {
     if (isValidUuid(seed)) return seed.toLowerCase();
@@ -492,15 +549,17 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
       const CHUNK_SIZE = 100;
       let processedSoFar = 0;
+      const jsonRestoreIdMap = new Map<string, string>();
 
       for (const batch of batches) {
         for (let i = 0; i < batch.rows.length; i += CHUNK_SIZE) {
           const chunk = batch.rows.slice(i, i + CHUNK_SIZE);
+          const validatedChunk = validateChunkUuids(chunk, jsonRestoreIdMap);
           const startRecordNumber = processedSoFar + 1;
 
           const canUpsert =
             Boolean(batch.conflictTarget) &&
-            chunk.every(
+            validatedChunk.every(
               (r) =>
                 r[batch.conflictTarget!] !== undefined &&
                 r[batch.conflictTarget!] !== null &&
@@ -510,8 +569,8 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
           const { error } = canUpsert
             ? await supabase
                 .from(batch.tableName)
-                .upsert(chunk, { onConflict: batch.conflictTarget! })
-            : await supabase.from(batch.tableName).insert(chunk);
+                .upsert(validatedChunk, { onConflict: batch.conflictTarget! })
+            : await supabase.from(batch.tableName).insert(validatedChunk);
 
           if (error) {
             throw new Error(
@@ -875,6 +934,7 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
       if (totalRows > 0) {
         const CHUNK_SIZE = 100;
+        const badrIdMap = new Map<string, string>();
 
         for (const tableName of orderedTableNames) {
           const cfg = BADR_TENANT_TABLES.find((t) => t.table === tableName);
@@ -888,17 +948,18 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
           for (let i = 0; i < preparedRows.length; i += CHUNK_SIZE) {
             const chunk = preparedRows.slice(i, i + CHUNK_SIZE);
+            const validatedChunk = validateChunkUuids(chunk, badrIdMap);
 
             const canUpsert =
               Boolean(onConflict) &&
-              chunk.every(
+              validatedChunk.every(
                 (r) =>
                   r[onConflict] !== undefined && r[onConflict] !== null && r[onConflict] !== ""
               );
 
             const { error } = canUpsert
-              ? await supabase.from(tableName).upsert(chunk, { onConflict })
-              : await supabase.from(tableName).upsert(chunk);
+              ? await supabase.from(tableName).upsert(validatedChunk, { onConflict })
+              : await supabase.from(tableName).upsert(validatedChunk);
 
             if (error) {
               throw new Error(
