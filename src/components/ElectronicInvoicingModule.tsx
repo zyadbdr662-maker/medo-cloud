@@ -414,7 +414,8 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
 
   // Derive E-Invoices list
   const electronicInvoices = useMemo(() => {
-    return invoices.map((inv, idx) => {
+    const safeInvoices = Array.isArray(invoices) ? invoices : [];
+    return safeInvoices.map((inv, idx) => {
       const isB2B = (inv.partyName && inv.partyName.includes("شركة")) || (inv.partyName && inv.partyName.includes("مجموعة")) || (inv.partyName && inv.partyName.includes("مؤسسة")) || idx % 2 === 0;
       const subtotal = inv.subtotal || (inv.grandTotal ? inv.grandTotal / 1.15 : 1000);
       const taxRate = inv.taxRate || (inv.currency === "SAR" ? 0.15 : 0.05);
@@ -486,7 +487,8 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
     const subtotal = quickSubtotal;
     const dateNow = new Date().toISOString().split("T")[0];
     const timeNow = new Date().toTimeString().split(" ")[0] || "14:30:00";
-    const nextInvNum = `INV-${new Date().getFullYear()}-${(invoices.length + 101).toString().padStart(5, "0")}`;
+    const safeInvoicesList = Array.isArray(invoices) ? invoices : [];
+    const nextInvNum = `INV-${new Date().getFullYear()}-${(safeInvoicesList.length + 101).toString().padStart(5, "0")}`;
 
     const qrData = generateZatcaQr(
       sellerInfo.name,
