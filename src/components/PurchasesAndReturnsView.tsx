@@ -64,6 +64,7 @@ import {
   compressInvoiceImageToDataUrl,
   type ScannedInvoiceDraft,
 } from "./common/CameraInvoiceScannerModal";
+import { convertToBaseUnit, formatStockDistribution } from "../utils/unitConversion";
 
 interface PurchasesAndReturnsViewProps {
   invoices: Invoice[];
@@ -513,12 +514,59 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     setPurItems((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
-        const updated = { ...item, [field]: val };
-        if (field === "quantity" || field === "unitPrice") {
-          const qty = field === "quantity" ? Number(val) : item.quantity;
-          const price = field === "unitPrice" ? Number(val) : item.unitPrice;
-          updated.total = qty * price;
+        const updated: InvoiceItem = { ...item, [field]: val };
+
+        const currentItemId = field === "inventoryItemId" ? val : updated.inventoryItemId;
+        const matchedInv = inventoryItems?.find((inv) => inv.id === currentItemId);
+
+        if (field === "inventoryItemId") {
+          if (matchedInv) {
+            const hierarchy = matchedInv.unitHierarchy;
+            const baseUnit = hierarchy?.baseUnit || matchedInv.unit || "حبة";
+            updated.selectedUnit = baseUnit;
+            updated.unitConversionFactor = 1;
+            const qty = Number(updated.quantity) || 1;
+            updated.baseUnitQuantity = qty;
+            updated.unitHierarchyBreakdown = `${qty} ${baseUnit}`;
+          } else {
+            updated.selectedUnit = undefined;
+            updated.unitConversionFactor = 1;
+            updated.baseUnitQuantity = Number(updated.quantity) || 1;
+            updated.unitHierarchyBreakdown = undefined;
+          }
         }
+
+        if (field === "selectedUnit" && matchedInv?.unitHierarchy?.levels) {
+          const lvl = matchedInv.unitHierarchy.levels.find((l) => l.unitName === val);
+          const factor = lvl?.cumulativeFactor || 1;
+          updated.selectedUnit = val;
+          updated.unitConversionFactor = factor;
+          const qty = Number(updated.quantity) || 0;
+          const baseUnitName = matchedInv.unitHierarchy.baseUnit || matchedInv.unit || "حبة";
+          updated.baseUnitQuantity = convertToBaseUnit(qty, val, baseUnitName, factor);
+          updated.unitHierarchyBreakdown = `${qty} ${val} = ${updated.baseUnitQuantity} ${baseUnitName}`;
+
+          if ((lvl as any)?.defaultPurchasePrice && (lvl as any).defaultPurchasePrice > 0) {
+            updated.unitPrice = (lvl as any).defaultPurchasePrice;
+          } else if (matchedInv.purchasePrice && factor > 1) {
+            updated.unitPrice = matchedInv.purchasePrice * factor;
+          }
+        }
+
+        if (field === "quantity" || field === "unitPrice" || field === "selectedUnit") {
+          const qty = field === "quantity" ? Number(val) : (Number(updated.quantity) || 0);
+          const price = field === "unitPrice" ? Number(val) : (Number(updated.unitPrice) || 0);
+          updated.total = qty * price;
+
+          const factor = updated.unitConversionFactor || 1;
+          const baseUnitName = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
+          const currentUnit = updated.selectedUnit || baseUnitName;
+          updated.baseUnitQuantity = convertToBaseUnit(qty, currentUnit, baseUnitName, factor);
+          if (matchedInv?.unitHierarchy?.baseUnit) {
+            updated.unitHierarchyBreakdown = `${qty} ${currentUnit} = ${updated.baseUnitQuantity} ${baseUnitName}`;
+          }
+        }
+
         return updated;
       })
     );
@@ -1843,15 +1891,52 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                             })()}
                           </td>
                           <td className="p-2">
-                            <input
-                              type="number"
-                              min="1"
-                              step="any"
-                              value={item.quantity}
-                              onChange={(e) => updatePurchaseItem(item.id, "quantity", e.target.value)}
-                              className="w-full bg-[#112240] border border-[#1E3A8A]/50 rounded-lg px-2 py-1.5 text-xs text-slate-200 font-mono text-center focus:outline-none focus:border-blue-500"
-                              required
-                            />
+                            {(() => {
+                              const selItem = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
+                              const hasHierarchy = selItem?.unitHierarchy?.levels && selItem.unitHierarchy.levels.length > 1;
+
+                              return (
+                                <div className="space-y-1">
+                                  <input
+                                    type="number"
+                                    min="0.01"
+                                    step="any"
+                                    value={item.quantity}
+                                    onChange={(e) => updatePurchaseItem(item.id, "quantity", e.target.value)}
+                                    className="w-full bg-[#112240] border border-[#1E3A8A]/50 rounded-lg px-2 py-1.5 text-xs text-slate-200 font-mono text-center focus:outline-none focus:border-blue-500 transition-colors"
+                                    required
+                                  />
+                                  {hasHierarchy ? (
+                                    <div className="space-y-0.5">
+                                      <select
+                                        value={item.selectedUnit || selItem.unitHierarchy?.baseUnit || selItem.unit}
+                                        onChange={(e) => updatePurchaseItem(item.id, "selectedUnit", e.target.value)}
+                                        className="w-full bg-[#0A192F] border border-amber-500/50 rounded-md px-1 py-1 text-[11px] text-amber-300 font-bold focus:outline-none focus:border-amber-400 cursor-pointer text-center transition-colors"
+                                        title="اختر وحدة التوريد والشراء"
+                                      >
+                                        {selItem.unitHierarchy?.levels.map((lvl) => (
+                                          <option key={lvl.level} value={lvl.unitName}>
+                                            {lvl.unitName} (×{lvl.cumulativeFactor})
+                                          </option>
+                                        ))}
+                                      </select>
+                                      {item.unitConversionFactor && item.unitConversionFactor > 1 && (
+                                        <div
+                                          className="text-[10px] text-emerald-400 font-mono text-center"
+                                          title="الكمية الإجمالية بالوحدة الأساسية للمخزون"
+                                        >
+                                          = {((Number(item.quantity) || 0) * item.unitConversionFactor).toLocaleString()} {selItem.unitHierarchy?.baseUnit || selItem.unit}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="text-[10px] text-slate-400 text-center font-sans">
+                                      {selItem?.unit || "وحدة"}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="p-2">
                             <input
