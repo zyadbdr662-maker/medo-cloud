@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { ShieldCheck, Lock } from "lucide-react";
-import { BzmtLogo } from "../BzmtLogo";
+import { MeDoLogo } from "../MeDoLogo";
 import { WHATSAPP_CONTACT } from "../../config/plans";
 
 const FOOTER_COLUMNS = [
@@ -87,7 +87,7 @@ export const MarketingFooter: React.FC = () => {
         <div className="pt-8 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="flex items-start sm:items-center gap-3.5 max-w-xl">
-              <BzmtLogo size="md" variant="monogram" />
+              <MeDoLogo variant="cloud" className="h-12 w-12 rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
               <div>
                 <div className="text-base font-black text-white">MeDo ERP</div>
                 <p className="text-xs text-slate-400 leading-relaxed mt-0.5">

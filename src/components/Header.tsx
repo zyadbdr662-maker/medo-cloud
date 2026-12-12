@@ -14,6 +14,7 @@ import { NavTab } from "./Sidebar";
 import { ModuleErrorBoundary } from "./common/ModuleErrorBoundary";
 import { usePlan } from "../context/PlanContext";
 import { supabase } from "../lib/supabaseClient";
+import { MeDoLogo } from "./MeDoLogo";
 
 const isValidArabicTenantDisplay = (name: string | null | undefined, slug: string): boolean => {
   const clean = (name || "").trim();
@@ -162,8 +163,8 @@ export const Header: React.FC<HeaderProps> = ({
       
       {/* 1. الجزء الأيمن: الشعار واسم المنشأة */}
       <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-        <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-blue-900/50 border border-blue-500/50 shadow-inner shrink-0">
-          <span className="text-sm font-black text-blue-300">SAP</span>
+        <div className="flex items-center justify-center rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shadow-inner shrink-0">
+          <MeDoLogo variant="cloud" className="h-10 w-10 rounded-lg" />
         </div>
         <div className="hidden md:flex flex-col min-w-0">
           <span className="text-sm font-bold text-slate-100 truncate">

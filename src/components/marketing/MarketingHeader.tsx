@@ -18,7 +18,7 @@ import {
   ArrowLeft,
   ShieldCheck,
 } from "lucide-react";
-import { BzmtLogo } from "../BzmtLogo";
+import { MeDoLogo } from "../MeDoLogo";
 import { MarketingAnnouncementBar } from "../MarketingAnnouncementBar";
 
 type MegaMenuKey = "product" | "solutions" | "resources" | null;
@@ -192,7 +192,7 @@ export const MarketingHeader: React.FC = () => {
             to="/"
             className="flex items-center gap-2.5 shrink-0 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227] rounded-lg px-1"
           >
-            <BzmtLogo size="sm" variant="monogram" />
+            <MeDoLogo variant="cloud" className="h-10 w-10 rounded-lg bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
             <span className="text-lg font-black text-white tracking-tight whitespace-nowrap">
               MeDo ERP
             </span>
@@ -502,7 +502,7 @@ export const MarketingHeader: React.FC = () => {
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center gap-2.5 min-h-[44px]"
               >
-                <BzmtLogo size="sm" variant="monogram" />
+                <MeDoLogo variant="cloud" className="h-9 w-9 rounded-lg bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
                 <span className="text-base font-black text-white">MeDo ERP</span>
               </Link>
               <button

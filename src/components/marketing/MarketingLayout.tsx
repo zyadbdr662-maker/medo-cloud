@@ -19,6 +19,7 @@ import {
   Cloud
 } from 'lucide-react';
 import { SystemFooter } from '../SystemFooter';
+import { MeDoLogo } from '../MeDoLogo';
 
 interface MarketingLayoutProps {
   children?: React.ReactNode;
@@ -62,9 +63,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
       <header className="bg-[#0B192C] md:bg-[#0B192C]/95 text-white relative md:sticky md:top-0 z-30 md:backdrop-blur-xl border-b border-[#1E3A8A]/50 shadow-lg">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center font-black text-white text-xl shadow-lg border border-blue-400/40 group-hover:scale-105 transition-transform">
-              م
-            </div>
+            <MeDoLogo variant="tech" className="h-11 w-auto rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0 group-hover:scale-105 transition-transform" />
             <div>
               <span className="text-xl font-bold bg-gradient-to-r from-blue-400 via-cyan-300 to-white bg-clip-text text-transparent block">
                 ميدو تك للحلول البرمجية

@@ -48,7 +48,7 @@ import { Branch } from "../types/erp";
 import { blogData, BlogArticle } from "../data/blogData";
 import { TrustCenterView } from "./TrustCenterView";
 import { soundService } from "../services/notificationSoundService";
-import { BzmtLogo } from "./BzmtLogo";
+import { MeDoLogo } from "./MeDoLogo";
 import { SystemFooter } from "./SystemFooter";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { ShowcaseGallery } from "./ShowcaseGallery";
@@ -327,7 +327,7 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({ availableBra
           <div className="flex justify-between items-center h-20">
             {/* Logo */}
             <div className="flex items-center gap-3 cursor-pointer" onClick={() => { setActiveTab("HOME"); setSelectedArticle(null); }}>
-              <BzmtLogo size="md" variant="monogram" />
+              <MeDoLogo variant="tech" className="h-12 w-auto rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-xl sm:text-2xl font-black text-white tracking-tight">MeDo ERP</span>

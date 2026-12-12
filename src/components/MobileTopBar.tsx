@@ -2,6 +2,7 @@ import React from "react";
 import { Menu, Bell, User, ArrowRight } from "lucide-react";
 import { NavTab } from "./Sidebar";
 import { ERPUser } from "../types/erp";
+import { MeDoLogo } from "./MeDoLogo";
 
 interface MobileTopBarProps {
   activeTab: NavTab | "HOME_HUB";
@@ -64,13 +65,16 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           )}
 
           {/* الشعار */}
-          <div className="flex flex-col min-w-0">
-            <span className="font-black text-white text-sm truncate">
-              {isDashboard ? "MeDo ERP" : getModuleTitle()}
-            </span>
-            <span className="text-[10px] text-slate-400 truncate">
-              {isDashboard ? "المنظومة السحابية" : "وحدة محاسبية"}
-            </span>
+          <div className="flex items-center gap-2 min-w-0">
+            <MeDoLogo variant="cloud" className="h-9 w-9 rounded-lg bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
+            <div className="flex flex-col min-w-0">
+              <span className="font-black text-white text-sm truncate">
+                {isDashboard ? "MeDo ERP" : getModuleTitle()}
+              </span>
+              <span className="text-[10px] text-slate-400 truncate">
+                {isDashboard ? "المنظومة السحابية" : "وحدة محاسبية"}
+              </span>
+            </div>
           </div>
         </div>
 

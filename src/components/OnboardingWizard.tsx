@@ -18,7 +18,7 @@ import {
   AlertCircle,
   ArrowLeft,
 } from "lucide-react";
-import { BzmtLogo } from "./BzmtLogo";
+import { MeDoLogo } from "./MeDoLogo";
 import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import {
@@ -760,7 +760,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         <div className="bg-[#0A192F] px-5 sm:px-8 py-5 border-b border-[#1E3A8A]/60 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <BzmtLogo size="md" variant="monogram" />
+              <MeDoLogo variant="cloud" className="h-11 w-11 rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
               <div>
                 <h2 className="text-sm sm:text-base font-black text-white">
                   معالج التهيئة الأولية للمنشأة
@@ -847,8 +847,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           {/* الخطوة 1: الترحيب */}
           {step === 1 && (
             <div className="text-center space-y-5 animate-fadeIn">
-              <div className="w-24 h-24 rounded-2xl bg-[#0A192F] border border-[#C9A227]/40 mx-auto flex items-center justify-center shadow-lg">
-                <BzmtLogo size="xl" variant="monogram" />
+              <div className="w-24 h-24 rounded-2xl bg-[#0A192F] border border-[#C9A227]/40 mx-auto flex items-center justify-center shadow-lg p-2">
+                <MeDoLogo variant="cloud" className="h-20 w-20 rounded-xl" />
               </div>
 
               <div className="space-y-2">

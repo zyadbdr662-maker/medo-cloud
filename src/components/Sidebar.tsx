@@ -42,7 +42,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { PWAInstallButton } from "./PWAInstallButton";
-import { BzmtLogo } from "./BzmtLogo";
+import { MeDoLogo } from "./MeDoLogo";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { usePlan } from "../context/PlanContext";
 import { supabase } from "../lib/supabaseClient";
@@ -550,7 +550,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="p-4 border-b border-[#1E3A8A]/50 bg-gradient-to-b from-[#112240]/50 to-transparent shrink-0">
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <BzmtLogo size="md" variant="monogram" />
+              <MeDoLogo variant="cloud" className="h-10 w-10 rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
               {!isActuallyCollapsed && (
                 <div className="min-w-0 flex-1">
                   <h2

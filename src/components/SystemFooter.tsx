@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { BzmtLogo } from "./BzmtLogo";
+import { MeDoLogo } from "./MeDoLogo";
 import { Scale, ShieldCheck, Lock, RotateCcw, Cookie, FileText, CheckCircle2, Radio, Copy, Check, ExternalLink, Rocket, RefreshCw, GitBranch, Server, Globe } from "lucide-react";
 import { OFFICIAL_APP_DOMAIN, OFFICIAL_APP_VERSION, OFFICIAL_BUILD_NUMBER, OFFICIAL_RELEASE_DATE, OFFICIAL_CUSTOM_DOMAIN } from "../config/appConfig";
 import { liveDeploymentSyncService, LiveDeploymentStatus } from "../services/liveDeploymentSyncService";
@@ -223,7 +223,7 @@ export const SystemFooter: React.FC<SystemFooterProps> = ({
 
         <div className="max-w-7xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-800/60">
           <div className="flex items-center gap-2.5 flex-wrap justify-center lg:justify-start font-medium">
-            <BzmtLogo size="sm" variant="monogram" />
+            <MeDoLogo variant="tech" className="h-9 w-auto rounded-lg bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
             <span className="text-slate-200 font-bold tracking-wide">جميع الحقوق محفوظة © {currentYear}</span>
             <span className="text-[#d4af37] font-semibold font-sans tracking-wide">Bin Ziyad Group & MeDo Tech (BZMT)</span>
           </div>
@@ -264,7 +264,7 @@ export const SystemFooter: React.FC<SystemFooterProps> = ({
         {/* Section 1: Brand & Contact */}
         <div className="flex flex-col items-center space-y-6">
           <div className="flex flex-col items-center gap-3 justify-center">
-            <BzmtLogo size="md" variant="monogram" />
+            <MeDoLogo variant="cloud" className="h-14 w-14 rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
             <div className="text-center">
               <span className="text-2xl font-black block text-white leading-tight">MeDo ERP</span>
               <span className="text-sm text-slate-300 font-medium">ميدو تك للحلول البرمجية</span>
@@ -473,7 +473,7 @@ export const SystemFooter: React.FC<SystemFooterProps> = ({
 
         {/* Copyright & Logo - Centered Stack */}
         <div className="flex flex-col items-center gap-4 text-center">
-          <BzmtLogo size="lg" variant="monogram" />
+          <MeDoLogo variant="tech" className="h-14 w-auto rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
           <div className="space-y-2">
             <p className="text-[16px] text-white font-bold tracking-wide">© {currentYear} ميدو تك للحلول البرمجية - MeDo Tech Software Solutions</p>
             <p className="text-[14px] text-slate-400 font-medium">

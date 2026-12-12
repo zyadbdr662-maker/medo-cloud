@@ -68,7 +68,7 @@ import {
   Search,
 } from "lucide-react";
 import { ERPUser } from "../types/erp";
-import { BzmtLogo } from "./BzmtLogo";
+import { MeDoLogo } from "./MeDoLogo";
 import { ShowcaseGallery } from "./ShowcaseGallery";
 
 export interface SapClientOption {
@@ -1163,7 +1163,7 @@ export const SapEnterpriseLoginPortal: React.FC<SapEnterpriseLoginPortalProps> =
         className="login-header w-full bg-[#112240]/95 backdrop-blur-xl border-b border-[#1E3A8A]/50 py-3.5 px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-3 z-20 shadow-lg shadow-black/20"
       >
         <div className="flex items-center gap-3">
-          <BzmtLogo size="md" variant="monogram" />
+          <MeDoLogo variant="cloud" className="h-12 w-12 rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0" />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="logo text-2xl sm:text-3xl font-black text-white tracking-wide">
