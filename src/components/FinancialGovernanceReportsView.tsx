@@ -28,6 +28,7 @@ import {
   LargeTransactionSecurityAlert,
 } from "../services/cloudSecurityService";
 import { soundService } from "../services/notificationSoundService";
+import { WindowModal } from "./ui/WindowModal";
 
 interface FinancialGovernanceReportsViewProps {
   fullState: ERPState;
@@ -560,22 +561,17 @@ export const FinancialGovernanceReportsView: React.FC<FinancialGovernanceReports
       )}
 
       {/* Biometric WebAuthn Verification Modal */}
-      {pendingBiometricAlert && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-purple-500/50 rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl animate-scaleUp text-right" dir="rtl">
-            <div className="flex items-center gap-3 pb-3 border-b border-slate-800">
-              <div className="w-12 h-12 rounded-2xl bg-purple-600/20 border border-purple-500/40 text-purple-400 flex items-center justify-center shrink-0">
-                <Fingerprint className="w-7 h-7" />
-              </div>
-              <div>
-                <h3 className="text-base font-black text-white">
-                  تحقق بيومتري إلزامي (WebAuthn)
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  بموجب سياسات مركز الأمن السحابي لاعتماد الحركات الكبرى.
-                </p>
-              </div>
-            </div>
+      <WindowModal
+        isOpen={Boolean(pendingBiometricAlert)}
+        onClose={() => setPendingBiometricAlert(null)}
+        title="تحقق بيومتري إلزامي (WebAuthn)"
+        subtitle="بموجب سياسات مركز الأمن السحابي لاعتماد الحركات الكبرى."
+        icon={<Fingerprint className="w-4 h-4 text-purple-400" />}
+        maxWidthClass="max-w-md"
+        bodyClassName="space-y-5 text-right"
+      >
+        {pendingBiometricAlert && (
+          <>
 
             <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
               <div className="flex justify-between items-center text-slate-300">
@@ -636,9 +632,9 @@ export const FinancialGovernanceReportsView: React.FC<FinancialGovernanceReports
                 إلغاء
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </WindowModal>
     </div>
   );
 };

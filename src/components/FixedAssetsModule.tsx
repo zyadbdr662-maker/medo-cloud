@@ -47,6 +47,7 @@ import { AssetMonthlyPerformanceReport } from "./AssetMonthlyPerformanceReport";
 import { PrintPortal, triggerPortalPrint } from "./common/PrintPortal";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { BackButton } from "./common/BackButton";
+import { WindowModal } from "./ui/WindowModal";
 
 interface FixedAssetsModuleProps {
   fixedAssets: FixedAsset[];
@@ -1133,15 +1134,14 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
 
       {/* MODAL 1: ADD NEW FIXED ASSET */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <div className="flex items-center gap-2">
-                <Plus className="w-5 h-5 text-[#C9A227]" />
-                <h3 className="font-bold text-white text-base">إضافة أصل ثابت جديد</h3>
-              </div>
-              <button onClick={() => setShowAddModal(false)} className="p-1 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+        <WindowModal
+          isOpen={showAddModal}
+          onClose={() => setShowAddModal(false)}
+          title="إضافة أصل ثابت جديد"
+          icon={<Plus className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-2xl"
+          bodyClassName="space-y-5 text-right"
+        >
 
             <form onSubmit={handleSubmitAddAsset} className="space-y-4 text-xs">
               <div>
@@ -1220,21 +1220,19 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
                 <button type="submit" className="px-6 py-2 rounded-xl bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white font-black shadow-lg border border-[#C9A227]/30">حفظ الأصل</button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* MODAL 2: EXECUTE DEPRECIATION CONFIRMATION */}
       {showDepreciationModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-3xl w-full max-w-lg shadow-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <div className="flex items-center gap-2">
-                <Calculator className="w-5 h-5 text-[#C9A227]" />
-                <h3 className="font-bold text-white text-base">تأكيد ترحيل الإهلاك</h3>
-              </div>
-              <button onClick={() => setShowDepreciationModal(false)} className="p-1 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+        <WindowModal
+          isOpen={showDepreciationModal}
+          onClose={() => setShowDepreciationModal(false)}
+          title="تأكيد ترحيل الإهلاك"
+          icon={<Calculator className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="space-y-5 text-right"
+        >
 
             <div className="space-y-3 text-xs text-slate-300">
               <p>سيتم احتساب استهلاك كافة الأصول الثابتة النشطة وتوليد قيد آلي في دفتر اليومية وفق معيار IAS 16.</p>
@@ -1250,24 +1248,20 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
               <button onClick={() => setShowDepreciationModal(false)} className="px-4 py-2 rounded-xl bg-[#0A192F] text-slate-300 font-bold">تراجع</button>
               <button onClick={handleExecuteDepreciation} className="px-6 py-2 rounded-xl bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white font-black shadow-lg border border-[#C9A227]/30">تأكيد الترحيل الآن</button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* MODAL 3: ASSET DETAILS / PASSPORT */}
       {selectedAssetForDetails && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold text-[#C9A227] text-xs">{getAssetCode(selectedAssetForDetails)}</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-[#1E3A8A]/50 text-slate-300">{getCategoryLabel(selectedAssetForDetails.category)}</span>
-                </div>
-                <h3 className="font-bold text-white text-base mt-1">{getAssetName(selectedAssetForDetails)}</h3>
-              </div>
-              <button onClick={() => setSelectedAssetForDetails(null)} className="p-1 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+        <WindowModal
+          isOpen={true}
+          onClose={() => setSelectedAssetForDetails(null)}
+          title={getAssetName(selectedAssetForDetails)}
+          subtitle={`${getAssetCode(selectedAssetForDetails)} • ${getCategoryLabel(selectedAssetForDetails.category)}`}
+          icon={<Building2 className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-2xl"
+          bodyClassName="space-y-5 text-right"
+        >
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
               <div className="bg-[#0A192F] p-3 rounded-xl border border-[#1E3A8A]"><span className="text-slate-400 text-[10px]">التكلفة</span><div className="font-mono font-bold text-slate-100 mt-1">{formatMoney(getAssetCost(selectedAssetForDetails), selectedAssetForDetails.currency, currencies)}</div></div>
@@ -1302,18 +1296,19 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#1E3A8A]">
               <button onClick={() => setSelectedAssetForDetails(null)} className="px-5 py-2 rounded-xl bg-[#0A192F] hover:bg-[#112240] text-slate-200 font-bold text-xs">إغلاق</button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* MODAL 4: TRANSFER ASSET TO ANOTHER COST CENTER */}
       {selectedAssetForTransfer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-3xl w-full max-w-md shadow-2xl p-6 space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <div className="flex items-center gap-2"><ArrowRightLeft className="w-5 h-5 text-purple-400" /><h3 className="font-bold text-white text-base">مناقلة أصل</h3></div>
-              <button onClick={() => setSelectedAssetForTransfer(null)} className="p-1 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+        <WindowModal
+          isOpen={true}
+          onClose={() => setSelectedAssetForTransfer(null)}
+          title="مناقلة أصل"
+          icon={<ArrowRightLeft className="w-4 h-4 text-purple-400" />}
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-4 text-xs text-right"
+        >
 
             <div><span className="text-slate-400">الأصل المختار:</span><div className="font-bold text-slate-100 text-sm mt-0.5">{getAssetName(selectedAssetForTransfer)} ({getAssetCode(selectedAssetForTransfer)})</div></div>
 
@@ -1333,18 +1328,19 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
               <button onClick={() => setSelectedAssetForTransfer(null)} className="px-4 py-2 rounded-xl bg-[#0A192F] text-slate-300 font-bold">إلغاء</button>
               <button onClick={handleExecuteTransfer} className="px-5 py-2 rounded-xl bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white font-bold border border-[#C9A227]/30">تأكيد المناقلة</button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* MODAL 5: MAINTENANCE FORM */}
       {selectedAssetForMaintenance && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-3xl w-full max-w-md shadow-2xl p-6 space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <div className="flex items-center gap-2"><Wrench className="w-5 h-5 text-[#C9A227]" /><h3 className="font-bold text-white text-base">تسجيل صيانة</h3></div>
-              <button onClick={() => setSelectedAssetForMaintenance(null)} className="p-1 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+        <WindowModal
+          isOpen={true}
+          onClose={() => setSelectedAssetForMaintenance(null)}
+          title="تسجيل صيانة"
+          icon={<Wrench className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-4 text-xs text-right"
+        >
 
             <div><span className="text-slate-400">الأصل:</span><div className="font-bold text-slate-100 mt-0.5">{getAssetName(selectedAssetForMaintenance)}</div></div>
 
@@ -1368,18 +1364,19 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
               <button onClick={() => setSelectedAssetForMaintenance(null)} className="px-4 py-2 rounded-xl bg-[#0A192F] text-slate-300 font-bold">إلغاء</button>
               <button onClick={handleExecuteMaintenance} className="px-5 py-2 rounded-xl bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white font-black border border-[#C9A227]/30">حفظ الصيانة</button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* MODAL 6: DISPOSAL FORM */}
       {selectedAssetForDisposal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-3xl w-full max-w-md shadow-2xl p-6 space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <div className="flex items-center gap-2"><Trash2 className="w-5 h-5 text-rose-400" /><h3 className="font-bold text-white text-base">استبعاد الأصل</h3></div>
-              <button onClick={() => setSelectedAssetForDisposal(null)} className="p-1 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+        <WindowModal
+          isOpen={true}
+          onClose={() => setSelectedAssetForDisposal(null)}
+          title="استبعاد الأصل"
+          icon={<Trash2 className="w-4 h-4 text-rose-400" />}
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-4 text-xs text-right"
+        >
 
             <div className="bg-[#0A192F] p-3 rounded-xl border border-[#1E3A8A] space-y-1">
               <div className="font-bold text-slate-100">{getAssetName(selectedAssetForDisposal)}</div>
@@ -1403,21 +1400,29 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
               <button onClick={() => setSelectedAssetForDisposal(null)} className="px-4 py-2 rounded-xl bg-[#0A192F] text-slate-300 font-bold">إلغاء</button>
               <button onClick={handleExecuteDisposal} className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold">تأكيد الاستبعاد</button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* MODAL 7: PRINTABLE ASSET REGISTER REPORT */}
       {showPrintRegisterModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-3xl w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <div className="flex items-center gap-2"><Printer className="w-5 h-5 text-[#C9A227]" /><h3 className="font-bold text-white text-base">سجل الأصول الثابتة الرسمي</h3></div>
-              <div className="flex items-center gap-2">
-                <button onClick={() => triggerPortalPrint(setIsPrintMode)} className="px-3 py-1.5 rounded-xl bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white text-xs font-bold flex items-center gap-1.5 border border-[#C9A227]/30"><Printer className="w-4 h-4 text-[#C9A227]" /><span>طباعة</span></button>
-                <button onClick={() => setShowPrintRegisterModal(false)} className="p-1 rounded-lg text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-              </div>
-            </div>
+        <WindowModal
+          isOpen={showPrintRegisterModal}
+          onClose={() => setShowPrintRegisterModal(false)}
+          title="سجل الأصول الثابتة الرسمي"
+          icon={<Printer className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-4xl"
+          bodyClassName="space-y-5 text-right"
+          headerActions={
+            <button
+              type="button"
+              onClick={() => triggerPortalPrint(setIsPrintMode)}
+              className="px-3 py-1 rounded-lg bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white text-xs font-bold flex items-center gap-1.5 border border-[#C9A227]/30 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#C9A227]" />
+              <span>طباعة</span>
+            </button>
+          }
+        >
 
             <div className="bg-white text-slate-900 p-8 rounded-2xl shadow font-sans text-xs space-y-5">
               <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4">
@@ -1472,8 +1477,7 @@ export const FixedAssetsModule: React.FC<FixedAssetsModuleProps> = ({
                 <div><p>المدير المالي</p><p className="mt-8 font-normal text-slate-600">د. طارق المنصوري</p></div>
               </div>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
       <PrintPortal isOpen={isPrintMode} title="سجل الأصول الثابتة الرسمي (IAS 16)">
         <div className="max-w-3xl mx-auto bg-white text-black p-4 space-y-4 text-xs" dir="rtl">

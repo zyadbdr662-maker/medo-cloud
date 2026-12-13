@@ -22,6 +22,7 @@ import {
 import { formatMoney, formatNumberOnly } from "../services/erpStorage";
 import { FixedAssetsModule } from "./FixedAssetsModule";
 import { BackButton } from "./common/BackButton";
+import { WindowModal } from "./ui/WindowModal";
 
 interface CostCentersAndAssetsViewProps {
   costCenters: CostCenter[];
@@ -284,20 +285,14 @@ export const CostCentersAndAssetsView: React.FC<CostCentersAndAssetsViewProps> =
 
       {/* Add Cost Center Modal */}
       {showAddCcModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-          <div
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 text-right animate-in zoom-in-95"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <PieChartIcon className="w-4 h-4 text-purple-400" />
-                <span>إضافة مركز تكلفة جديد (Cost Center)</span>
-              </h3>
-              <button onClick={() => setShowAddCcModal(false)} className="text-slate-400 text-xl font-bold">
-                &times;
-              </button>
-            </div>
+        <WindowModal
+          isOpen={showAddCcModal}
+          onClose={() => setShowAddCcModal(false)}
+          title="إضافة مركز تكلفة جديد (Cost Center)"
+          icon={<PieChartIcon className="w-4 h-4 text-purple-400" />}
+          maxWidthClass="max-w-md"
+          bodyClassName="text-right"
+        >
 
             <form onSubmit={handleSaveCc} className="space-y-3 text-xs">
               <div>
@@ -349,26 +344,19 @@ export const CostCentersAndAssetsView: React.FC<CostCentersAndAssetsViewProps> =
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* Add Asset Modal */}
       {showAddAssetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-          <div
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 text-right animate-in zoom-in-95"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Building className="w-4 h-4 text-emerald-400" />
-                <span>تسجيل أصل ثابت جديد في الدفاتر (Fixed Asset)</span>
-              </h3>
-              <button onClick={() => setShowAddAssetModal(false)} className="text-slate-400 text-xl font-bold">
-                &times;
-              </button>
-            </div>
+        <WindowModal
+          isOpen={showAddAssetModal}
+          onClose={() => setShowAddAssetModal(false)}
+          title="تسجيل أصل ثابت جديد في الدفاتر (Fixed Asset)"
+          icon={<Building className="w-4 h-4 text-emerald-400" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="text-right"
+        >
 
             <form onSubmit={handleSaveAsset} className="space-y-3.5 text-xs">
               <div>
@@ -457,8 +445,7 @@ export const CostCentersAndAssetsView: React.FC<CostCentersAndAssetsViewProps> =
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
     </div>
   );

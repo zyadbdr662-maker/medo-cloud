@@ -21,6 +21,7 @@ import {
   Lock,
 } from "lucide-react";
 import { universalPrint } from "../utils/printHelper";
+import { WindowModal } from "./ui/WindowModal";
 
 export interface TreeFileEntry {
   path: string;
@@ -736,30 +737,16 @@ export const ProjectMapViewer: React.FC = () => {
 
       {/* نافذة عرض الشبكة والروابط (Network View Modal) */}
       {isNetworkModalOpen && networkData && (
-        <div className="fixed inset-0 z-[90] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 print-hide">
-          <div className="bg-[#0A192F] border border-[#1E3A8A]/70 rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-            {/* ترويسة النافذة */}
-            <div className="bg-[#112240] border-b border-[#1E3A8A]/60 px-5 py-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Network className="w-5 h-5 text-[#C9A227]" />
-                <div>
-                  <h3 className="text-base font-black text-white">
-                    شبكة الاعتماديات والملفات المحورية (Dependency Network)
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    {networkData.metadata.total_nodes} عقدة • {networkData.metadata.total_edges} رابط استيراد/تصدير داخلي
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsNetworkModalOpen(false)}
-                className="p-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-300 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+        <WindowModal
+          isOpen={true}
+          onClose={() => setIsNetworkModalOpen(false)}
+          title="شبكة الاعتماديات والملفات المحورية (Dependency Network)"
+          subtitle={`${networkData.metadata.total_nodes} عقدة • ${networkData.metadata.total_edges} رابط استيراد/تصدير داخلي`}
+          icon={<Network className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-6xl"
+          zIndexClass="z-[90] print-hide"
+          bodyClassName="p-0 flex flex-col min-h-0 overflow-hidden"
+        >
 
             {/* جسم النافذة: عمود الملفات المحورية + عمود تفاصيل الروابط */}
             <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-hidden">
@@ -948,8 +935,7 @@ export const ProjectMapViewer: React.FC = () => {
                 )}
               </div>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
     </div>
   );

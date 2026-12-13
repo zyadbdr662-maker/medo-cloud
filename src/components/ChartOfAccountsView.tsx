@@ -14,6 +14,7 @@ import { Account, AccountCategory, AccountNature, CurrencyCode, CurrencyInfo, Jo
 import { formatMoney } from "../services/erpStorage";
 import { AccountLedgerModal } from "./AccountLedgerModal";
 import { BackButton } from "./common/BackButton";
+import { WindowModal } from "./ui/WindowModal";
 
 interface ChartOfAccountsViewProps {
   accounts: Account[];
@@ -405,29 +406,18 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
       </div>
 
       {/* Add Account Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-          <div
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 text-right animate-in zoom-in-95"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <FolderTree className="w-4 h-4 text-emerald-400" />
-                <span>
-                  {selectedParentAccount
-                    ? `إضافة حساب فرعي تحت (${selectedParentAccount.nameAr})`
-                    : "إضافة حساب رئيسي جديد"}
-                </span>
-              </h3>
-              <button
-                onClick={() => setShowAddModal(false)}
-                className="text-slate-400 hover:text-white text-lg font-bold"
-              >
-                &times;
-              </button>
-            </div>
-
+      <WindowModal
+        isOpen={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        title={
+          selectedParentAccount
+            ? `إضافة حساب فرعي تحت (${selectedParentAccount.nameAr})`
+            : "إضافة حساب رئيسي جديد"
+        }
+        icon={<FolderTree className="w-4 h-4" />}
+        maxWidthClass="max-w-lg"
+        bodyClassName="text-right"
+      >
             <form onSubmit={handleCreateAccount} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -538,9 +528,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* Account Ledger Modal */}
       {selectedLedgerAccount && (

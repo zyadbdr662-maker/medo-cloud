@@ -42,6 +42,7 @@ import {
 } from "../types/erp";
 import { convertCurrency } from "../services/erpStorage";
 import { PrintPortal, triggerPortalPrint } from "./common/PrintPortal";
+import { WindowModal } from "./ui/WindowModal";
 
 interface HumanResourcesViewProps {
   employees: HREmployee[];
@@ -1539,23 +1540,16 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
 
       {/* ==================== MODAL: PAY SLIP PRINT VIEW ==================== */}
       {selectedPaySlip && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm print:bg-white print:p-0 print:m-0 print:static print:block print:overflow-visible print:max-h-none print:h-auto">
-          <div id="printable-report" className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-2xl p-6 space-y-6 shadow-2xl relative print:border-none print:shadow-none print:w-full print:max-w-none print:p-0 print:m-0 print:bg-white print:text-black print:overflow-visible print:max-h-none print:h-auto">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-4">
-              <div className="flex items-center gap-3">
-                <Receipt className="w-6 h-6 text-[#C9A227]" />
-                <div>
-                  <h3 className="font-black text-white text-base print:text-slate-900">قسيمة تفاصيل كشف الراتب النهائي (Pay Slip)</h3>
-                  <p className="text-xs text-slate-400 print:text-slate-700">مستند رسمي معتمد لشهر: {selectedPaySlip.period}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedPaySlip(null)}
-                className="text-slate-400 hover:text-white font-bold p-1 rounded-lg hover:bg-[#1E3A8A] print:hidden"
-              >
-                ✕
-              </button>
-            </div>
+        <WindowModal
+          isOpen={true}
+          onClose={() => setSelectedPaySlip(null)}
+          title="قسيمة تفاصيل كشف الراتب النهائي (Pay Slip)"
+          subtitle={`مستند رسمي معتمد لشهر: ${selectedPaySlip.period}`}
+          icon={<Receipt className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-2xl"
+          bodyClassName="space-y-6 text-right"
+        >
+          <div id="printable-report" className="space-y-6 print:border-none print:shadow-none print:w-full print:max-w-none print:p-0 print:m-0 print:bg-white print:text-black print:overflow-visible print:max-h-none print:h-auto">
 
             <div className="bg-[#0A192F] border border-[#1E3A8A] p-5 rounded-xl space-y-4 print:bg-white print:border-slate-300">
               <div className="grid grid-cols-2 gap-4 text-xs border-b border-[#1E3A8A] pb-4 print:border-slate-300">
@@ -1635,19 +1629,19 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* ==================== MODAL: ADD EMPLOYEE ==================== */}
       {showAddEmployeeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <h3 className="font-bold text-white text-base">إضافة موظف وعقد عمل جديد</h3>
-              <button onClick={() => setShowAddEmployeeModal(false)} className="text-slate-400 hover:text-white font-bold">
-                ✕
-              </button>
-            </div>
+        <WindowModal
+          isOpen={showAddEmployeeModal}
+          onClose={() => setShowAddEmployeeModal(false)}
+          title="إضافة موظف وعقد عمل جديد"
+          icon={<UserPlus className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="space-y-4 text-right"
+        >
 
             <form onSubmit={handleAddEmployeeSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
@@ -1749,20 +1743,19 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* ==================== MODAL: ADD DECISION ==================== */}
       {showAddDecisionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <h3 className="font-bold text-white text-base">إصدار قرار إداري رسمـي</h3>
-              <button onClick={() => setShowAddDecisionModal(false)} className="text-slate-400 hover:text-white font-bold">
-                ✕
-              </button>
-            </div>
+        <WindowModal
+          isOpen={showAddDecisionModal}
+          onClose={() => setShowAddDecisionModal(false)}
+          title="إصدار قرار إداري رسمـي"
+          icon={<FileCheck className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="space-y-4 text-right"
+        >
 
             <form onSubmit={handleAddDecisionSubmit} className="space-y-4">
               <div className="space-y-1">
@@ -1839,20 +1832,19 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* ==================== MODAL: ADD SHIFT ==================== */}
       {showAddShiftModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <h3 className="font-bold text-white text-base">إضافة شفت وآلية دوام جديدة</h3>
-              <button onClick={() => setShowAddShiftModal(false)} className="text-slate-400 hover:text-white font-bold">
-                ✕
-              </button>
-            </div>
+        <WindowModal
+          isOpen={showAddShiftModal}
+          onClose={() => setShowAddShiftModal(false)}
+          title="إضافة شفت وآلية دوام جديدة"
+          icon={<Clock className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-4 text-right"
+        >
 
             <form onSubmit={handleAddShiftSubmit} className="space-y-4">
               <div className="space-y-1">
@@ -1926,20 +1918,19 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* ==================== MODAL: ADD ATTENDANCE ==================== */}
       {showAddAttendanceModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <h3 className="font-bold text-white text-base">تسجيل حركة حضور وانصراف جديدة</h3>
-              <button onClick={() => setShowAddAttendanceModal(false)} className="text-slate-400 hover:text-white font-bold">
-                ✕
-              </button>
-            </div>
+        <WindowModal
+          isOpen={showAddAttendanceModal}
+          onClose={() => setShowAddAttendanceModal(false)}
+          title="تسجيل حركة حضور وانصراف جديدة"
+          icon={<Calendar className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="space-y-4 text-right"
+        >
 
             <form onSubmit={handleAddAttendanceSubmit} className="space-y-4">
               <div className="space-y-1">
@@ -2043,20 +2034,19 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* ==================== MODAL: ADD LOAN ==================== */}
       {showAddLoanModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3">
-              <h3 className="font-bold text-white text-base">تسجيل سلفة موظف جديدة</h3>
-              <button onClick={() => setShowAddLoanModal(false)} className="text-slate-400 hover:text-white font-bold">
-                ✕
-              </button>
-            </div>
+        <WindowModal
+          isOpen={showAddLoanModal}
+          onClose={() => setShowAddLoanModal(false)}
+          title="تسجيل سلفة موظف جديدة"
+          icon={<Coins className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="space-y-4 text-right"
+        >
 
             <form onSubmit={handleAddLoanSubmit} className="space-y-4">
               <div className="space-y-1">
@@ -2142,8 +2132,7 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
       <PrintPortal
         isOpen={isPrintMode}

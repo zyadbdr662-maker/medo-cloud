@@ -27,6 +27,7 @@ import { createVoucher } from "../services/voucherService";
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { Toast } from "./Toast";
 import { Combobox, ComboboxOption } from "./Combobox";
+import { WindowModal } from "./ui/WindowModal";
 
 interface VouchersViewProps {
   vouchers?: Voucher[];
@@ -472,12 +473,14 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
       </div>
 
       {/* Modal - SAP Fiori Dark Mode */}
-      {showCreateModal && (
-         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4 overflow-y-auto">
-           <div className="bg-[#112240] border border-[#1E3A8A]/50 rounded-2xl p-6 w-full max-w-2xl my-8 shadow-2xl">
-             <h3 className="text-lg font-bold text-[#C9A227] mb-4 border-b border-[#1E3A8A]/50 pb-3">
-               {createType === "RECEIPT" ? "إنشاء سند قبض جديد" : "إنشاء سند صرف جديد"}
-             </h3>
+      <WindowModal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title={createType === "RECEIPT" ? "إنشاء سند قبض جديد" : "إنشاء سند صرف جديد"}
+        icon={<ReceiptText className="w-4 h-4" />}
+        maxWidthClass="max-w-2xl"
+        bodyClassName="text-right"
+      >
              <form onSubmit={handleSaveVoucher} className="space-y-4">
                 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -636,9 +639,7 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
                   <button type="submit" className="px-5 py-2 rounded-xl bg-[#C9A227] text-[#0A192F] font-bold shadow-md hover:bg-[#b89528] transition-colors">حفظ واعتماد السند</button>
                 </div>
              </form>
-           </div>
-         </div>
-      )}
+      </WindowModal>
 
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     </div>

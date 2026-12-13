@@ -42,6 +42,7 @@ import { createJournalEntry, deleteJournalEntry } from "../services/journalServi
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { Toast } from "./Toast";
+import { WindowModal } from "./ui/WindowModal";
 
 interface JournalEntriesViewProps {
   journalEntries: JournalEntry[];
@@ -712,12 +713,14 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
       )}
 
       {/* Create New Journal Entry Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#0A192F]/85 backdrop-blur-md overflow-y-auto animate-in fade-in">
-          <div
-            className="bg-[#112240] border border-[#1E3A8A]/50 rounded-3xl w-full max-w-5xl shadow-2xl overflow-hidden my-4 text-right animate-in zoom-in-95 max-h-[92vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <WindowModal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="إنشاء سند قيد محاسبي جديد (Journal Voucher)"
+        icon={<BookOpenCheck className="w-4 h-4" />}
+        maxWidthClass="max-w-5xl"
+        bodyClassName="p-0 flex flex-col text-right"
+      >
             <FormNavigationBar
               title="إنشاء سند قيد محاسبي جديد (Journal Voucher)"
               onBack={() => setShowCreateModal(false)}
@@ -955,36 +958,24 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+      </WindowModal>
 
       {/* View Entry Details Modal */}
-      {selectedEntryForView && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div
-            className="bg-[#112240] border border-[#1E3A8A]/50 rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl p-4 sm:p-6 text-right animate-in zoom-in-95"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start sm:items-center justify-between gap-3 pb-3 border-b border-[#1E3A8A]/50 mb-4">
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-[#C9A227] flex items-center gap-2">
-                  <BookOpenCheck className="w-4 h-4 text-[#C9A227] shrink-0" />
-                  <span>تفاصيل سند القيد ({selectedEntryForView.entryNumber})</span>
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  تاريخ: <span className="text-[#C9A227] font-semibold">{formatDate(selectedEntryForView.date)}</span>
-                  <span className="text-slate-400 mr-1.5">({formatDualDate(selectedEntryForView.date)})</span> | بواسطة: {selectedEntryForView.createdBy}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedEntryForView(null)}
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-400 hover:text-white text-xl font-bold shrink-0 transition-colors cursor-pointer"
-              >
-                &times;
-              </button>
-            </div>
+      <WindowModal
+        isOpen={Boolean(selectedEntryForView)}
+        onClose={() => setSelectedEntryForView(null)}
+        title={selectedEntryForView ? `تفاصيل سند القيد (${selectedEntryForView.entryNumber})` : "تفاصيل سند القيد"}
+        subtitle={
+          selectedEntryForView
+            ? `تاريخ: ${formatDate(selectedEntryForView.date)} (${formatDualDate(selectedEntryForView.date)}) | بواسطة: ${selectedEntryForView.createdBy}`
+            : undefined
+        }
+        icon={<BookOpenCheck className="w-4 h-4" />}
+        maxWidthClass="max-w-3xl"
+        bodyClassName="text-right"
+      >
+        {selectedEntryForView && (
+          <>
 
             <div className="p-3.5 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50 mb-4 text-xs">
               <div className="text-slate-400 font-semibold mb-1">البيان:</div>
@@ -1055,9 +1046,9 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
                 <span>طباعة سند القيد الرسمي</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </WindowModal>
 
       {/* Smart AI Journal Generator Modal */}
       {showSmartAiModal && (

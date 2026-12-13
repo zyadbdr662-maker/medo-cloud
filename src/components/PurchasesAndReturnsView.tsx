@@ -65,6 +65,7 @@ import {
   type ScannedInvoiceDraft,
 } from "./common/CameraInvoiceScannerModal";
 import { convertToBaseUnit, formatStockDistribution } from "../utils/unitConversion";
+import { WindowModal } from "./ui/WindowModal";
 
 interface PurchasesAndReturnsViewProps {
   invoices: Invoice[];
@@ -1426,56 +1427,51 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
 
       {/* CREATE PURCHASE / RETURN MODAL */}
       {showAddPurchaseModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm overflow-y-auto animate-in fade-in">
-          <div
-            className="bg-[#112240] border border-[#1E3A8A]/50 rounded-3xl w-full max-w-4xl shadow-2xl p-6 my-8 text-right animate-in zoom-in-95 space-y-5 max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[#1E3A8A]/50">
-              <div>
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  {purType === "PURCHASE" ? (
-                    <>
-                      <Truck className="w-5 h-5 text-blue-400" />
-                      <span>تسجيل فاتورة مشتريات وتوريد جديدة</span>
-                    </>
-                  ) : (
-                    <>
-                      <RotateCcw className="w-5 h-5 text-amber-400" />
-                      <span>تسجيل مرتجع مشتريات (إشعار مدين للمورد)</span>
-                    </>
-                  )}
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  إدخال بضائع المورد، مصاريف الشحن والتخليص والاستيراد، وتحديد وسيلة السداد (بنك / نقد / محافظ)
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5 p-1 bg-[#0A192F] rounded-xl border border-[#1E3A8A]/50">
-                <button
-                  type="button"
-                  onClick={() => setPurType("PURCHASE")}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                    purType === "PURCHASE"
-                      ? "bg-[#C9A227] text-[#0A192F] shadow-md"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  فاتورة مشتريات
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPurType("PURCHASE_RETURN")}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                    purType === "PURCHASE_RETURN"
-                      ? "bg-[#C9A227] text-[#0A192F] shadow-md"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  مرتجع مشتريات
-                </button>
-              </div>
+        <WindowModal
+          isOpen={showAddPurchaseModal}
+          onClose={handleCloseModal}
+          title={
+            purType === "PURCHASE"
+              ? "تسجيل فاتورة مشتريات وتوريد جديدة"
+              : "تسجيل مرتجع مشتريات (إشعار مدين للمورد)"
+          }
+          subtitle="إدخال بضائع المورد، مصاريف الشحن والتخليص والاستيراد، وتحديد وسيلة السداد (بنك / نقد / محافظ)"
+          icon={
+            purType === "PURCHASE" ? (
+              <Truck className="w-4 h-4 text-blue-400" />
+            ) : (
+              <RotateCcw className="w-4 h-4 text-amber-400" />
+            )
+          }
+          maxWidthClass="max-w-4xl"
+          bodyClassName="space-y-5 text-right"
+          headerActions={
+            <div className="flex flex-wrap gap-1 p-1 bg-[#112240] rounded-lg border border-[#1E3A8A]/60">
+              <button
+                type="button"
+                onClick={() => setPurType("PURCHASE")}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  purType === "PURCHASE"
+                    ? "bg-[#C9A227] text-[#0A192F] shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                فاتورة مشتريات
+              </button>
+              <button
+                type="button"
+                onClick={() => setPurType("PURCHASE_RETURN")}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  purType === "PURCHASE_RETURN"
+                    ? "bg-[#C9A227] text-[#0A192F] shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                مرتجع مشتريات
+              </button>
             </div>
+          }
+        >
 
             {/* القارئ الآلي للفواتير بالذكاء المالي المتقدم (OCR) */}
             <div className="bg-[#0A192F] border border-blue-800/40 rounded-2xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 text-right">
@@ -2512,29 +2508,19 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* DETAILS MODAL */}
       {selectedPurchaseDetails && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A192F]/80 backdrop-blur-sm animate-in fade-in">
-          <div
-            className="bg-[#112240] border border-[#1E3A8A]/50 rounded-2xl w-full max-w-2xl shadow-2xl p-6 text-right animate-in zoom-in-95 space-y-4 max-h-[92vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1E3A8A]/50">
-              <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-[#C9A227]" />
-                <span>تفاصيل فاتورة المشتريات: {selectedPurchaseDetails.invoiceNumber}</span>
-              </h3>
-              <button
-                onClick={() => setSelectedPurchaseDetails(null)}
-                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-400 hover:text-white transition-colors"
-              >
-                ✕
-              </button>
-            </div>
+        <WindowModal
+          isOpen={true}
+          onClose={() => setSelectedPurchaseDetails(null)}
+          title={`تفاصيل فاتورة المشتريات: ${selectedPurchaseDetails.invoiceNumber}`}
+          icon={<FileSpreadsheet className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-2xl"
+          bodyClassName="space-y-4 text-right"
+        >
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 bg-[#0A192F] rounded-xl border border-[#1E3A8A]/50">
@@ -2650,8 +2636,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 طباعة الفاتورة
               </button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* Modal: Quick Add Vendor / Creditor */}
