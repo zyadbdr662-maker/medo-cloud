@@ -86,7 +86,8 @@ export const BalanceReconciliationForm: React.FC<BalanceReconciliationFormProps>
 
     journalEntries.forEach((entry) => {
       // Check tenant isolation if tenantSlug exists on entry
-      if (entry.tenantSlug && entry.tenantSlug !== activeTenantSlug) return;
+      const entryTenantSlug = (entry as any).tenantSlug;
+      if (entryTenantSlug && entryTenantSlug !== activeTenantSlug) return;
       if (entry.status && entry.status !== "POSTED") return;
 
       const entryDate = entry.date || "";
@@ -104,10 +105,16 @@ export const BalanceReconciliationForm: React.FC<BalanceReconciliationFormProps>
     });
 
     const net = totalDebit - totalCredit;
+    const fallbackBalance =
+      currentAccount.currentBalance !== undefined
+        ? Number(currentAccount.currentBalance)
+        : (currentAccount as any).balance !== undefined
+          ? Number((currentAccount as any).balance)
+          : net;
     return {
       debit: totalDebit,
       credit: totalCredit,
-      net: currentAccount.balance !== undefined ? Number(currentAccount.balance) : net,
+      net: fallbackBalance,
     };
   }, [currentAccount, journalEntries, fromDate, toDate, activeTenantSlug]);
 

@@ -46,6 +46,7 @@ import { PWAInstallButton } from "./PWAInstallButton";
 import { MeDoLogo } from "./MeDoLogo";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { usePlan } from "../context/PlanContext";
+import { useAuth, normalizeRoleName } from "../context/AuthContext";
 import { supabase } from "../lib/supabaseClient";
 import {
   PLANS_CONFIG,
@@ -290,6 +291,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const userRole = currentUser?.role;
+  const { hasModuleAccess, syncRole, userRole: authRole } = useAuth();
+  const effectiveRole = userRole || authRole;
+  const normalizedEffectiveRole = normalizeRoleName(effectiveRole);
+
+  React.useEffect(() => {
+    if (userRole) {
+      syncRole(userRole);
+    }
+  }, [userRole, syncRole]);
 
   const getSlugFromUrl = (): string => {
     if (typeof window === "undefined") return "";
@@ -516,6 +526,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const filteredGroups = SIDEBAR_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
+      if (normalizedEffectiveRole && normalizedEffectiveRole !== "admin") {
+        if (!hasModuleAccess(item.id, effectiveRole)) {
+          return false;
+        }
+      }
       if (item.id === "ECOMMERCE") return true;
       if (enabledModules && enabledModules[item.id] === false) return false;
       if (item.id === "DASHBOARD") return true;
@@ -524,6 +539,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   })).filter((group) => group.items.length > 0);
 
   const handleTabChange = (id: NavTab, label: string) => {
+    if (
+      normalizedEffectiveRole &&
+      normalizedEffectiveRole !== "admin" &&
+      !hasModuleAccess(id, effectiveRole)
+    ) {
+      navigate("/unauthorized");
+      if (onCloseMobile) onCloseMobile();
+      return;
+    }
+
     if (id === "ECOMMERCE") {
       navigate("/ecommerce");
       if (onCloseMobile) onCloseMobile();
@@ -581,10 +606,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {displayCompanyName}
                   </h2>
                   <p className="text-[11px] text-slate-400 truncate">
-                    {userRole === "CASHIER"
+                    {normalizedEffectiveRole === "cashier"
                       ? "بوابة المبيعات والكاشير"
-                      : userRole === "DATA_ENTRY"
+                      : normalizedEffectiveRole === "purchaser"
                       ? "بوابة المشتريات والتوريدات"
+                      : normalizedEffectiveRole === "accountant"
+                      ? "بوابة المحاسبة والتقارير"
+                      : normalizedEffectiveRole === "viewer" || normalizedEffectiveRole === "auditor"
+                      ? "بوابة التقارير والمراجعة (قراءة فقط)"
                       : "منظومة الإدارة والمحاسبة"}
                   </p>
                 </div>

@@ -14,6 +14,7 @@ import { PrivacyPage, TermsPage, DisclaimerPage } from "./pages/marketing/LegalP
 import { SignupPage } from "./pages/SignupPage";
 import { PricingPage } from "./pages/marketing/PricingPage";
 import { LanguageProvider } from "./context/LanguageContext";
+import { AuthProvider } from "./context/AuthContext";
 import "./index.css";
 
 import { DynamicManifestProvider } from "./components/DynamicManifestProvider";
@@ -23,6 +24,7 @@ import { IsolatedStorefront } from "./components/store/IsolatedStorefront";
 import { StoreOwnerBackoffice } from "./components/store/StoreOwnerBackoffice";
 import { EcommerceStorePage } from "./pages/EcommerceStorePage";
 import { PosPage } from "./pages/PosPage";
+import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
 
 function getStoredTenantSlug(): string {
@@ -154,8 +156,9 @@ root.render(
   <React.StrictMode>
     <BrowserRouter>
       <LanguageProvider>
-        <TokenRedirectGuard>
-          <Routes>
+        <AuthProvider>
+          <TokenRedirectGuard>
+            <Routes>
             {/* 1. مسارات الموقع التسويقي (Marketing) وبوابة المنشأة المخصصة */}
             <Route path="/" element={<RootRoute />} />
             <Route path="/gate" element={<SecureGatewayView />} />
@@ -201,12 +204,14 @@ root.render(
             <Route path="/erp" element={<ErpRoute />} />
             <Route path="/app" element={<ErpRoute />} />
             <Route path="/admin" element={<SaaSAdminPortal />} />
+            <Route path="/unauthorized" element={<UnauthorizedAccessView />} />
 
             {/* 3. أي رابط آخر يعيد التوجيه للرئيسية */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </TokenRedirectGuard>
-        <GlobalWindowControls />
+          </TokenRedirectGuard>
+          <GlobalWindowControls />
+        </AuthProvider>
       </LanguageProvider>
     </BrowserRouter>
     <Analytics />

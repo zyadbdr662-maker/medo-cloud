@@ -14,6 +14,7 @@ import {
 import { supabase } from "../lib/supabaseClient";
 import { resolveAndSyncTenantUserOnLogin } from "../services/registrationRequestsService";
 import { hashPassword, isHashedPassword, verifyPassword } from "../utils/encryption";
+import { fetchAndStoreRolePermissions } from "../context/AuthContext";
 
 export interface TenantUser {
   id?: string | number;
@@ -218,11 +219,15 @@ export const handleLogin = async (
       localStorage.setItem("medo_auth_user", JSON.stringify(userRecord));
       
       // 🌟 المفاتيح التي يبحث عنها App.tsx (لتخطي الشاشة الزرقاء)
+      const effectiveRole = userRecord.role || "TENANT_ADMIN";
       localStorage.setItem("mdo_logged_user_email", cleanEmail);
-      localStorage.setItem("mdo_user_role", "TENANT_ADMIN"); // أو userRecord.role
+      localStorage.setItem("mdo_user_role", effectiveRole);
       localStorage.setItem("is_tenant_session_active", "true");
-      localStorage.setItem("medo_tenant_role", "TENANT_ADMIN");
+      localStorage.setItem("medo_tenant_role", effectiveRole);
       localStorage.removeItem("is_demo_mode"); // التأكد من إلغاء وضع التجربة
+
+      // 🔐 جلب وحفظ صلاحيات الدور من Supabase (role_permissions)
+      await fetchAndStoreRolePermissions(activeTenantSlug, effectiveRole);
     }
 
     // 5. التوجيه إلى النظام

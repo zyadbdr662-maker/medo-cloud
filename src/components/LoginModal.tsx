@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { resolveAndSyncTenantUserOnLogin } from "../services/registrationRequestsService";
 import { hashPassword, isHashedPassword, verifyPassword } from "../utils/encryption";
+import { fetchAndStoreRolePermissions } from "../context/AuthContext";
 
 interface LoginModalProps {
   availableBranches?: { id: string; nameAr: string; city: string; code: string }[];
@@ -197,6 +198,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         status: "ACTIVE",
         isActive: true,
       };
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem("medo_auth_user", JSON.stringify(authenticatedUser));
+        localStorage.setItem("mdo_user_role", mappedRole || "MANAGER");
+        localStorage.setItem("medo_tenant_role", mappedRole || "MANAGER");
+      }
+      await fetchAndStoreRolePermissions(cleanSlug, mappedRole || "MANAGER");
 
       setIsLoading(false);
       onLoginSuccess(authenticatedUser, resolvedBranchId);

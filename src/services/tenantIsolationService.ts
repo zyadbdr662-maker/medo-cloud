@@ -10,6 +10,12 @@
 import { findTenantById, purgeDummyTenantsLocalStorage } from "../data/preGeneratedTenants";
 import { ROLE_WEIGHTS, RoleKey } from "../config/roleWeights";
 import { supabase } from "../lib/supabaseClient";
+import {
+  checkModuleAccess,
+  getDefaultModulesForRole,
+  getStoredAllowedModulesForRole,
+  normalizeRoleName,
+} from "../context/AuthContext";
 
 // ============================================================
 // 📋 الأنواع (Types)
@@ -450,9 +456,13 @@ export class TenantIsolationService {
   public static isTabAllowedForRole(role?: string, activeTab?: string): boolean {
     if (!role || !activeTab) return true;
     const upperRole = role.toUpperCase();
+    const normalizedRole = normalizeRoleName(role);
 
     // الإدارة العليا والمسؤولين لهم وصول كامل لكافة الشاشات
-    if (["SYSTEM_ADMIN", "SUPER_ADMIN", "MANAGER", "ADMIN"].includes(upperRole)) {
+    if (
+      normalizedRole === "admin" ||
+      ["SYSTEM_ADMIN", "SUPER_ADMIN", "TENANT_ADMIN", "MANAGER", "ADMIN"].includes(upperRole)
+    ) {
       return true;
     }
 
@@ -461,13 +471,19 @@ export class TenantIsolationService {
       return true;
     }
 
-    const config = ROLE_WEIGHTS[upperRole as RoleKey];
-    if (config) {
-      if (config.allowedTabs.includes("*")) return true;
-      return config.allowedTabs.includes(activeTab);
+    const storedModules = getStoredAllowedModulesForRole(role);
+    if (storedModules && storedModules.length > 0) {
+      return checkModuleAccess(storedModules, activeTab, role);
     }
 
-    return true;
+    const mappedRoleKey = upperRole === "PURCHASER" ? "DATA_ENTRY" : upperRole;
+    const config = ROLE_WEIGHTS[mappedRoleKey as RoleKey];
+    if (config) {
+      if (config.allowedTabs.includes("*")) return true;
+      if (config.allowedTabs.includes(activeTab)) return true;
+    }
+
+    return checkModuleAccess(getDefaultModulesForRole(role), activeTab, role);
   }
 
   public static isTrialClientTenant(_slug?: string): boolean {

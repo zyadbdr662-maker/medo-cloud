@@ -184,7 +184,8 @@ export async function saveInventoryDocument(
   // 2. Save document locally and attempt Supabase sync
   try {
     if (typeof window !== "undefined") {
-      const storageKey = getStorageKey(STORAGE_PREFIX + tenantSlug, tenantSlug);
+      const cleanTenant = tenantSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const storageKey = `${STORAGE_PREFIX}${cleanTenant}`;
       const existingRaw = localStorage.getItem(storageKey);
       let list: InventoryDocumentRecord[] = existingRaw ? JSON.parse(existingRaw) : [];
       list = [record, ...list.filter((x) => x.id !== record.id)];
@@ -237,7 +238,8 @@ export async function fetchInventoryDocuments(tenantSlug: string): Promise<Inven
   // Fallback to localStorage
   if (typeof window !== "undefined") {
     try {
-      const storageKey = getStorageKey(STORAGE_PREFIX + tenantSlug, tenantSlug);
+      const cleanTenant = tenantSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const storageKey = `${STORAGE_PREFIX}${cleanTenant}`;
       const raw = localStorage.getItem(storageKey);
       if (raw) {
         return JSON.parse(raw) as InventoryDocumentRecord[];

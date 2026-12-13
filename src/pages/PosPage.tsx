@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Navigate } from "react-router-dom";
 import { ShoppingBag } from "lucide-react";
 import { BackButton } from "../components/common/BackButton";
 import { OnlineStatusBadge } from "../components/common/OnlineStatusBadge";
@@ -7,6 +8,7 @@ import { TenantIsolationService } from "../services/tenantIsolationService";
 import { ERPFullState, loadERPState, saveERPState } from "../services/erpStorage";
 import { loadCachedPosCatalog } from "../services/offlinePosStorage";
 import { Customer, InventoryItem, Invoice } from "../types/erp";
+import { useAuth } from "../context/AuthContext";
 
 export const PosPage: React.FC = () => {
   const activeSlug = useMemo(() => {
@@ -70,6 +72,26 @@ export const PosPage: React.FC = () => {
       return next;
     });
   };
+
+  const { isAuthenticated, isLoadingPermissions, hasModuleAccess } = useAuth();
+
+  if (isAuthenticated && isLoadingPermissions) {
+    return (
+      <div
+        className="min-h-screen bg-[#0A192F] text-slate-100 flex flex-col items-center justify-center p-6"
+        dir="rtl"
+      >
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">
+          جاري التحقق من صلاحيات نقطة البيع...
+        </p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && !hasModuleAccess("pos")) {
+    return <Navigate to="/unauthorized" replace />;
+  }
 
   return (
     <div

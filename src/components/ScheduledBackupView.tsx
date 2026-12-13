@@ -162,7 +162,7 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
   const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  const isValidUuid = (val: unknown): val is string =>
+  const isValidUuid = (val: unknown): boolean =>
     typeof val === "string" && UUID_REGEX.test(val.trim());
 
   const generateSafeUuid = (): string => {

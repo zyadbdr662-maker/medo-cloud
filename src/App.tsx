@@ -1753,7 +1753,7 @@ vouchers: Array.from(new Map([...(base.vouchers || []), ...cloudVouchers].map(v 
         ...inv,
         paidAmount: newPaid,
         remainingAmount: newRemaining,
-        status: newRemaining === 0 ? "PAID" : "PARTIAL",
+        status: newRemaining === 0 ? "PAID" : "PARTIALLY_PAID",
       };
     }
     return inv;
@@ -2264,8 +2264,8 @@ vouchers: Array.from(new Map([...(base.vouchers || []), ...cloudVouchers].map(v 
     currency: invoice.currency,
     exchange_rate: invoice.exchangeRate || 1,
     subtotal: invoice.subtotal || invoice.totalAmount,
-    discount: invoice.discount || 0,
-    tax: invoice.tax || 0,
+    discount: invoice.discountAmount ?? invoice.discountTotal ?? 0,
+    tax: invoice.taxAmount ?? invoice.taxTotal ?? 0,
     total_amount: invoice.totalAmount,
     paid_amount: invoice.paidAmount || 0,
     remaining_amount: invoice.remainingAmount || 0,
