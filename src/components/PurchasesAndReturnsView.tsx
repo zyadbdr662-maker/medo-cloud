@@ -154,6 +154,19 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
   );
   const [purCurrency, setPurCurrency] = useState<CurrencyCode>("USD");
+  const [purExchangeRate, setPurExchangeRate] = useState<number>(530);
+
+  React.useEffect(() => {
+    const found = currencies.find((c) => c.code === purCurrency);
+    if (found && found.exchangeRateToUSD) {
+      setPurExchangeRate(found.exchangeRateToUSD);
+    } else {
+      if (purCurrency === "USD") setPurExchangeRate(530);
+      else if (purCurrency === "SAR") setPurExchangeRate(140);
+      else setPurExchangeRate(1);
+    }
+  }, [purCurrency, currencies]);
+
   const [purTaxRate, setPurTaxRate] = useState<number>(0);
   const [purDiscount, setPurDiscount] = useState<number>(0);
   const [purPurchaseExpense, setPurPurchaseExpense] = useState<number>(0); 
@@ -663,7 +676,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       vendorId: ven?.id,
       vendorName: ven?.nameAr || "مورد تجاري",
       currency: purCurrency,
-      exchangeRate: currencies.find((c) => c.code === purCurrency)?.exchangeRateToUSD || 1,
+      exchangeRate: purExchangeRate,
       items: purItems,
       subtotal: purSubtotal,
       discountTotal: purDiscount,
@@ -1727,8 +1740,8 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 </div>
               )}
 
-              {/* Currency & Terms */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Currency & Exchange Rate & Terms */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs text-slate-400 mb-1 font-medium">
                     عملة فاتورة المشتريات
@@ -1747,6 +1760,20 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 </div>
 
                 <div>
+                  <label className="block text-xs text-amber-400 mb-1 font-medium">
+                    سعر الصرف (مقابل العملة الأساسية YER)
+                  </label>
+                  <input
+                    type="number"
+                    min="0.0001"
+                    step="any"
+                    value={purExchangeRate}
+                    onChange={(e) => setPurExchangeRate(Number(e.target.value) || 1)}
+                    className="w-full bg-[#0A192F] border border-amber-500/50 rounded-xl px-3 py-2 text-xs text-amber-300 font-mono text-left focus:outline-none focus:border-amber-400 font-bold"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-xs text-slate-400 mb-1 font-medium">
                     شروط واستحقاق الفاتورة
                   </label>
@@ -1754,7 +1781,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                     type="text"
                     value={purTerms}
                     onChange={(e) => setPurTerms(e.target.value)}
-                    placeholder="مثال: اعتماد سداد بعد الفحص والاستلام..."
+                    placeholder="مثال: اعتماد سداد بعد الفحص..."
                     className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
                   />
                 </div>
