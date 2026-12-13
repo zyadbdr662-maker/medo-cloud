@@ -35,6 +35,7 @@ import {
 } from "../types/erp";
 import { convertCurrency, formatMoney, formatNumberOnly } from "../services/erpStorage";
 import { universalPrint } from "../utils/printHelper";
+import { WindowModal } from "./ui/WindowModal";
 
 interface InventorySettingsSubViewProps {
   inventoryItems: InventoryItem[];
@@ -622,21 +623,14 @@ export const InventorySettingsSubView: React.FC<InventorySettingsSubViewProps> =
 
       {/* Modal for "+ حر" Free Custom Request */}
       {isFreeRequestModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-6 py-4 bg-slate-950 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-purple-400" />
-                <h3 className="text-base font-bold text-white">إضافة طلب حُـر لبضاعة غير متوفرة</h3>
-              </div>
-              <button
-                onClick={() => setIsFreeRequestModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <WindowModal
+          isOpen={isFreeRequestModalOpen}
+          onClose={() => setIsFreeRequestModalOpen(false)}
+          title="إضافة طلب حُـر لبضاعة غير متوفرة"
+          icon={<Sparkles className="w-4 h-4 text-purple-400" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="p-0 text-right"
+        >
             <form onSubmit={handleSaveFreeRequest} className="p-6 space-y-4 text-xs">
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">اسم البضاعة / الصنف المطلوبة حر كتايةً:</label>
@@ -735,8 +729,7 @@ export const InventorySettingsSubView: React.FC<InventorySettingsSubViewProps> =
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
     </div>
   );

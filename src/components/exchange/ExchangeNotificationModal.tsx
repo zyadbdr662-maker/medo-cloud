@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { ExchangeTransaction, CurrencyInfo } from "../../types/erp";
 import { formatMoney } from "../../services/erpStorage";
+import { WindowModal } from "../ui/WindowModal";
 
 interface ExchangeNotificationModalProps {
   transaction: ExchangeTransaction | null;
@@ -76,33 +77,25 @@ export const ExchangeNotificationModal: React.FC<ExchangeNotificationModalProps>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
-        {/* Header */}
-        <div className="px-6 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-[#112240] text-[#C9A227] border border-[#C9A227]/40 shrink-0">
-              <MessageCircle className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="font-bold text-base text-slate-100 flex items-center gap-2 truncate">
-                إشعار العملية الفوري (SMS & WhatsApp)
-              </h3>
-              <p className="text-xs text-slate-400 font-mono">
-                رقم الإشعار: {transaction.transactionNumber}
-              </p>
-            </div>
-          </div>
+    <WindowModal
+      isOpen={true}
+      onClose={onClose}
+      title="إشعار العملية الفوري (SMS & WhatsApp)"
+      subtitle={`رقم الإشعار: ${transaction.transactionNumber}`}
+      icon={<MessageCircle className="w-4 h-4 text-[#C9A227]" />}
+      maxWidthClass="max-w-lg"
+      bodyClassName="space-y-5 text-right"
+      footer={
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <button
             onClick={onClose}
-            className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1.5 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-[#1E3A8A]/40 transition-colors shrink-0"
+            className="min-h-[40px] px-5 py-2 rounded-xl bg-[#112240] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/60 text-slate-200 text-xs font-semibold whitespace-nowrap"
           >
-            <X className="w-5 h-5" />
+            إغلاق الإشعار
           </button>
         </div>
-
-        {/* Body / Phone Simulation */}
-        <div className="p-6 overflow-y-auto space-y-5">
+      }
+    >
           {/* Status Banner */}
           <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-800/50 text-xs">
             <div className="flex items-center gap-2 text-emerald-300 font-medium">
@@ -172,18 +165,6 @@ export const ExchangeNotificationModal: React.FC<ExchangeNotificationModalProps>
               <span>خدمة العملاء: {defaultPhone}</span>
             </div>
           </div>
-        </div>
-
-        {/* Footer */}
-        <div className="px-6 py-3.5 bg-[#0A192F] border-t border-[#1E3A8A]/50 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <button
-            onClick={onClose}
-            className="min-h-[40px] px-5 py-2 rounded-xl bg-[#112240] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/60 text-slate-200 text-xs font-semibold whitespace-nowrap"
-          >
-            إغلاق الإشعار
-          </button>
-        </div>
-      </div>
-    </div>
+    </WindowModal>
   );
 };

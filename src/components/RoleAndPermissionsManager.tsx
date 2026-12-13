@@ -29,6 +29,7 @@ import { ERPRole, ERPRolePermission, ERPUser } from "../types/erp";
 import { ALL_SYSTEM_PERMISSIONS, INITIAL_ROLES } from "../data/initialERPData";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { TenantIsolationService } from "../services/tenantIsolationService";
+import { WindowModal } from "./ui/WindowModal";
 
 interface RoleAndPermissionsManagerProps {
   roles: ERPRole[];
@@ -678,17 +679,14 @@ export const RoleAndPermissionsManager: React.FC<RoleAndPermissionsManagerProps>
 
       {/* Role Add/Edit Modal */}
       {isRoleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-6 py-4 bg-slate-950 border-b border-slate-800">
-              <h3 className="text-base font-bold text-white">
-                {editingRole ? "تعديل الدور المحاسبي المخصص" : "إضافة دور وظيفي مخصص جديد"}
-              </h3>
-              <button onClick={() => setIsRoleModalOpen(false)} className="p-1 text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <WindowModal
+          isOpen={isRoleModalOpen}
+          onClose={() => setIsRoleModalOpen(false)}
+          title={editingRole ? "تعديل الدور المحاسبي المخصص" : "إضافة دور وظيفي مخصص جديد"}
+          icon={<ShieldCheck className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="p-0 text-right"
+        >
             <form onSubmit={handleSaveRole} className="p-6 space-y-4 text-xs">
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">اسم الدور بالعربية:</label>
@@ -747,23 +745,19 @@ export const RoleAndPermissionsManager: React.FC<RoleAndPermissionsManagerProps>
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* User Add/Edit Modal */}
       {isUserModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-6 py-4 bg-slate-950 border-b border-slate-800">
-              <h3 className="text-base font-bold text-white">
-                {editingUser ? "تعديل بيانات ورتبة المستخدم" : "إضافة مستخدم جديد للنظام"}
-              </h3>
-              <button onClick={() => setIsUserModalOpen(false)} className="p-1 text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <WindowModal
+          isOpen={isUserModalOpen}
+          onClose={() => setIsUserModalOpen(false)}
+          title={editingUser ? "تعديل بيانات ورتبة المستخدم" : "إضافة مستخدم جديد للنظام"}
+          icon={<UserPlus className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          bodyClassName="p-0 text-right"
+        >
             <form onSubmit={handleSaveUser} className="p-6 space-y-4 text-xs">
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">اسم المستخدم الكامل:</label>
@@ -864,8 +858,7 @@ export const RoleAndPermissionsManager: React.FC<RoleAndPermissionsManagerProps>
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
     </div>
   );

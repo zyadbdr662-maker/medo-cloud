@@ -3,6 +3,7 @@ import {
   X, MessageCircle, Send, Mail, Printer, Share2, CheckCircle2
 } from "lucide-react";
 import { TenantIsolationService } from "../services/tenantIsolationService";
+import { WindowModal } from "./ui/WindowModal";
 
 interface ShareData {
   customerName?: string;
@@ -249,18 +250,25 @@ export const ARShareModal: React.FC<ARShareModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-      <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-md shadow-2xl my-8">
-        <div className="p-4 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F]">
-          <h3 className="font-bold text-white flex items-center gap-2">
-            <Share2 className="w-4 h-4 text-blue-400" /> {title || "مشاركة بيانات"}
-          </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">
-            <X className="w-4 h-4" />
+    <WindowModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={title || "مشاركة بيانات"}
+      icon={<Share2 className="w-4 h-4 text-[#C9A227]" />}
+      maxWidthClass="max-w-md"
+      zIndexClass="z-[99999]"
+      bodyClassName="space-y-4 text-right"
+      footer={
+        <div className="flex justify-end">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 bg-[#0A192F] text-slate-300 rounded-xl text-xs font-bold hover:bg-[#112240] border border-[#1E3A8A]/60"
+          >
+            إغلاق
           </button>
         </div>
-
-        <div className="p-4 space-y-4">
+      }
+    >
           <div className="bg-[#0A192F] border border-[#1E3A8A] rounded-xl p-3 max-h-64 overflow-y-auto">
             <p className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed font-mono">
               {finalText}
@@ -286,14 +294,6 @@ export const ARShareModal: React.FC<ARShareModalProps> = ({
             {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
             {copied ? "تم النسخ!" : "نسخ النص"}
           </button>
-        </div>
-
-        <div className="p-4 border-t border-[#1E3A8A] flex justify-end">
-          <button onClick={onClose} className="px-4 py-2 bg-[#0A192F] text-slate-300 rounded-xl text-xs font-bold hover:bg-[#112240]">
-            إغلاق
-          </button>
-        </div>
-      </div>
-    </div>
+    </WindowModal>
   );
 };

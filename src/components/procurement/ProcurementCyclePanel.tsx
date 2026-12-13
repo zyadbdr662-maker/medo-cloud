@@ -34,6 +34,7 @@ import {
   handleCompleteGRN,
   resolveActiveTenantSlug,
 } from "../../services/procurementService";
+import { WindowModal } from "../ui/WindowModal";
 
 export type ProcurementSection = "PURCHASE_REQUESTS" | "PURCHASE_ORDERS" | "GOODS_RECEIPTS";
 
@@ -773,17 +774,14 @@ export const ProcurementCyclePanel: React.FC<ProcurementCyclePanelProps> = ({
 
       {/* MODAL 1: CREATE PURCHASE REQUEST */}
       {isPrModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-5 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50">
-              <h3 className="text-sm font-black text-white flex items-center gap-2">
-                <ClipboardList className="w-4 h-4 text-cyan-400" />
-                <span>إنشاء طلب شراء جديد (Purchase Request)</span>
-              </h3>
-              <button type="button" onClick={() => setIsPrModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        <WindowModal
+          isOpen={isPrModalOpen}
+          onClose={() => setIsPrModalOpen(false)}
+          title="إنشاء طلب شراء جديد (Purchase Request)"
+          icon={<ClipboardList className="w-4 h-4 text-cyan-400" />}
+          maxWidthClass="max-w-2xl"
+          bodyClassName="p-0 text-right"
+        >
             <form onSubmit={handleSavePr} className="p-5 space-y-4 text-xs">
               <div>
                 <label className="block text-slate-300 font-bold mb-1">المخزن الطالب للبضاعة *</label>
@@ -894,23 +892,19 @@ export const ProcurementCyclePanel: React.FC<ProcurementCyclePanelProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* MODAL 2: CREATE PURCHASE ORDER FROM APPROVED REQUEST */}
       {isPoModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-5 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50">
-              <h3 className="text-sm font-black text-white flex items-center gap-2">
-                <ShoppingCart className="w-4 h-4 text-indigo-400" />
-                <span>إنشاء أمر شراء من طلب معتمد (Purchase Order)</span>
-              </h3>
-              <button type="button" onClick={() => setIsPoModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        <WindowModal
+          isOpen={isPoModalOpen}
+          onClose={() => setIsPoModalOpen(false)}
+          title="إنشاء أمر شراء من طلب معتمد (Purchase Order)"
+          icon={<ShoppingCart className="w-4 h-4 text-indigo-400" />}
+          maxWidthClass="max-w-3xl"
+          bodyClassName="p-0 text-right"
+        >
             <form onSubmit={handleSavePo} className="p-5 space-y-4 text-xs">
               {approvedRequests.length === 0 ? (
                 <div className="p-4 rounded-xl bg-amber-950/60 border border-amber-700/50 text-amber-300 flex items-center gap-2">
@@ -1037,26 +1031,20 @@ export const ProcurementCyclePanel: React.FC<ProcurementCyclePanelProps> = ({
                 )}
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* MODAL 3: CREATE GOODS RECEIPT (GRN) */}
       {isGrnModalOpen && grnPo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A192F]/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden my-6">
-            <div className="flex items-center justify-between px-5 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50">
-              <div>
-                <h3 className="text-sm font-black text-white flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-emerald-400" />
-                  <span>سند استلام بضاعة (GRN) لأمر الشراء {grnPo.po_number}</span>
-                </h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">المورد: {getSupplierName(grnPo.supplier_id)}</p>
-              </div>
-              <button type="button" onClick={() => setIsGrnModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        <WindowModal
+          isOpen={isGrnModalOpen}
+          onClose={() => setIsGrnModalOpen(false)}
+          title={`سند استلام بضاعة (GRN) لأمر الشراء ${grnPo.po_number}`}
+          subtitle={`المورد: ${getSupplierName(grnPo.supplier_id)}`}
+          icon={<Truck className="w-4 h-4 text-emerald-400" />}
+          maxWidthClass="max-w-3xl"
+          bodyClassName="p-0 text-right"
+        >
             <form onSubmit={handleSubmitGrn} className="p-5 space-y-4 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
@@ -1167,8 +1155,7 @@ export const ProcurementCyclePanel: React.FC<ProcurementCyclePanelProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </WindowModal>
       )}
     </div>
   );

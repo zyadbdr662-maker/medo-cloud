@@ -4,6 +4,7 @@ import { Customer, Voucher, CurrencyCode, ERPState } from "../types/erp";
 import { formatMoney } from "../services/erpStorage";
 import { ARShareModal } from "./ARShareModal";
 import { SmartCustomerSearch } from "./SmartCustomerSearch";
+import { WindowModal } from "./ui/WindowModal";
 
 interface ARExchangeTransfersProps {
   customers?: Customer[];
@@ -230,12 +231,15 @@ export const ARExchangeTransfers: React.FC<ARExchangeTransfersProps> = ({
       </div>
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-lg shadow-2xl my-8">
-            <div className="p-4 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F]">
-              <h3 className="font-bold text-white">إضافة حوالة صرافة</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+        <WindowModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          title="إضافة حوالة صرافة"
+          icon={<Building2 className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          zIndexClass="z-[99999]"
+          bodyClassName="p-0 text-right"
+        >
             <div className="p-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -289,8 +293,7 @@ export const ARExchangeTransfers: React.FC<ARExchangeTransfersProps> = ({
               <button onClick={() => setIsModalOpen(false)} className="px-4 py-2 bg-[#0A192F] text-slate-300 rounded-xl text-xs font-bold">إلغاء</button>
               <button onClick={handleSave} className="px-5 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> حفظ</button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       <ARShareModal

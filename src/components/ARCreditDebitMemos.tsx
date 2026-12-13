@@ -3,6 +3,7 @@ import { FileText, Plus, Search, X, CheckCircle2, TrendingUp, TrendingDown, Doll
 import { Customer, Invoice, CurrencyCode, ERPState } from "../types/erp";
 import { formatMoney } from "../services/erpStorage";
 import { SmartCustomerSearch } from "./SmartCustomerSearch";
+import { WindowModal } from "./ui/WindowModal";
 
 interface ARCreditDebitMemosProps {
   customers: Customer[];
@@ -212,12 +213,15 @@ export const ARCreditDebitMemos: React.FC<ARCreditDebitMemosProps> = ({
       </div>
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-lg shadow-2xl my-8">
-            <div className="p-4 border-b border-[#1E3A8A] flex justify-between items-center bg-[#0A192F]">
-              <h3 className="font-bold text-white flex items-center gap-2"><FileText className="w-4 h-4 text-blue-400"/> إضافة إشعار جديد</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white"><X className="w-4 h-4"/></button>
-            </div>
+        <WindowModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          title="إضافة إشعار جديد"
+          icon={<FileText className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-lg"
+          zIndexClass="z-[99999]"
+          bodyClassName="p-0 text-right"
+        >
             <div className="p-4 space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">نوع الإشعار</label>
@@ -275,8 +279,7 @@ export const ARCreditDebitMemos: React.FC<ARCreditDebitMemosProps> = ({
               <button onClick={() => setIsModalOpen(false)} className="px-4 py-2 bg-[#0A192F] text-slate-300 rounded-xl text-xs font-bold hover:bg-[#112240]">إلغاء</button>
               <button onClick={handleSave} className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4"/> حفظ الإشعار</button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
     </div>
   );

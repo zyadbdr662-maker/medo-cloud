@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { X, Plus, User, Phone, MapPin, Coins, ShieldCheck } from "lucide-react";
 import { Customer, CurrencyCode, CurrencyInfo, ExchangeAccount } from "../../types/erp";
+import { WindowModal } from "../ui/WindowModal";
 
 interface ExchangeNewAccountModalProps {
   customers: Customer[];
@@ -59,31 +60,15 @@ export const ExchangeNewAccountModal: React.FC<ExchangeNewAccountModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl flex flex-col">
-        {/* Header */}
-        <div className="px-6 py-4 bg-[#0A192F] border-b border-[#1E3A8A]/50 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-xl bg-[#112240] text-[#C9A227] border border-[#C9A227]/40 shrink-0">
-              <Plus className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="font-bold text-base text-slate-100 truncate">
-                فتح حساب صرافة وأمانات جديد
-              </h3>
-              <p className="text-xs text-slate-400 font-mono">
-                رقم الحساب التلقائي: {nextAccNum}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1.5 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-[#1E3A8A]/40 transition-colors shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
+    <WindowModal
+      isOpen={true}
+      onClose={onClose}
+      title="فتح حساب صرافة وأمانات جديد"
+      subtitle={`رقم الحساب التلقائي: ${nextAccNum}`}
+      icon={<Plus className="w-4 h-4 text-[#C9A227]" />}
+      maxWidthClass="max-w-lg"
+      bodyClassName="p-0 text-right"
+    >
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
@@ -189,7 +174,6 @@ export const ExchangeNewAccountModal: React.FC<ExchangeNewAccountModalProps> = (
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </WindowModal>
   );
 };

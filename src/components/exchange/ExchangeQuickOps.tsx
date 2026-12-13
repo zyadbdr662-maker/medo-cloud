@@ -40,6 +40,7 @@ import {
   BankAccountItem,
 } from "../../types/erp";
 import { formatMoney, formatNumberOnly } from "../../services/erpStorage";
+import { WindowModal } from "../ui/WindowModal";
 
 interface ExchangeQuickOpsProps {
   accounts: ExchangeAccount[];
@@ -792,12 +793,14 @@ export const ExchangeQuickOps: React.FC<ExchangeQuickOpsProps> = ({
 
       {/* Confirmation Modal */}
       {showConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <h3 className="font-bold text-base text-slate-100 flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-[#C9A227] shrink-0" />
-              <span>تأكيد تنفيذ العملية وقيدها المحاسبي</span>
-            </h3>
+        <WindowModal
+          isOpen={showConfirmModal}
+          onClose={() => setShowConfirmModal(false)}
+          title="تأكيد تنفيذ العملية وقيدها المحاسبي"
+          icon={<AlertCircle className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-4 text-right"
+        >
 
             <div className="p-4 rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/50 space-y-2 text-xs">
               <div className="flex justify-between">
@@ -858,8 +861,7 @@ export const ExchangeQuickOps: React.FC<ExchangeQuickOpsProps> = ({
                 تأكيد وتنفيذ فوري
               </button>
             </div>
-          </div>
-        </div>
+        </WindowModal>
       )}
 
       {/* Recent Transactions List (faithful to user's sketch) */}

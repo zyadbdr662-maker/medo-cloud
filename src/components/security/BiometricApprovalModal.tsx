@@ -15,6 +15,7 @@ import {
   BiometricApprovalConfig,
 } from "../../services/cloudSecurityService";
 import { soundService } from "../../services/notificationSoundService";
+import { WindowModal } from "../ui/WindowModal";
 
 interface BiometricApprovalModalProps {
   isOpen: boolean;
@@ -98,44 +99,20 @@ export const BiometricApprovalModal: React.FC<BiometricApprovalModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto font-['Alexandria','Cairo',sans-serif] text-right"
-      dir="rtl"
+    <WindowModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="المصادقة والتوقيع البيومتري (WebAuthn)"
+      subtitle="حماية الحركات المالية والتوقيع الإلكتروني المشفر"
+      icon={<Fingerprint className="w-4 h-4 text-indigo-400" />}
+      maxWidthClass="max-w-lg"
+      bodyClassName="space-y-6 text-right font-['Alexandria','Cairo',sans-serif]"
+      headerActions={
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-500/40">
+          إلزامي
+        </span>
+      }
     >
-      <div
-        className="bg-gradient-to-b from-slate-900 via-indigo-950/40 to-slate-900 border-2 border-indigo-500/50 rounded-3xl max-w-lg w-full p-6 sm:p-8 text-right shadow-2xl space-y-6 relative overflow-hidden animate-in zoom-in-95"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Glow ambient */}
-        <div className="absolute -top-16 -right-16 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-
-        {/* Top Header */}
-        <div className="flex items-center justify-between border-b border-indigo-500/30 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-indigo-600/30 border border-indigo-400/50 rounded-2xl text-indigo-300 shadow-lg">
-              <Fingerprint className="w-7 h-7" />
-            </div>
-            <div>
-              <h3 className="text-base font-black text-white flex items-center gap-2">
-                <span>المصادقة والتوقيع البيومتري (WebAuthn)</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-500/40">
-                  إلزامي
-                </span>
-              </h3>
-              <p className="text-xs text-slate-300 mt-0.5">
-                حماية الحركات المالية والتوقيع الإلكتروني المشفر
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-white text-xl font-bold p-1 cursor-pointer"
-          >
-            &times;
-          </button>
-        </div>
 
         {/* Transaction Info Alert Box */}
         <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 space-y-2">
@@ -282,7 +259,6 @@ export const BiometricApprovalModal: React.FC<BiometricApprovalModalProps> = ({
           <span>المسؤول المالي: {actorName}</span>
           <span className="font-mono text-indigo-400">FIDO2 / WEBAUTHN CERTIFIED</span>
         </div>
-      </div>
-    </div>
+    </WindowModal>
   );
 };
