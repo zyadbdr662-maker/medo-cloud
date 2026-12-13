@@ -19,6 +19,8 @@ import {
 } from '../services/branchAccountingService';
 import { isExchangeAccount, isWalletAccount } from '../services/erpStorage';
 import { Account, Branch, JournalEntry } from '../types/erp';
+import { useAuth } from '../context/AuthContext';
+import { Unauthorized } from './Unauthorized';
 
 export const FinancialReportsView: React.FC<any> = ({
   systemSettings,
@@ -30,6 +32,7 @@ export const FinancialReportsView: React.FC<any> = ({
   vouchers: propVouchers = [],
   journalEntries: propJournalEntries = [],
 }: any) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const activeTenant = TenantIsolationService.getActiveTenantDetails();
   const dynamicCompanyName =
     systemSettings?.companyNameAr ||
@@ -206,6 +209,29 @@ export const FinancialReportsView: React.FC<any> = ({
     { date: '2026-08-22', docNo: 'INV-2026-0189', docType: 'Sales Invoice', postingKey: '01', ref: 'PO-9980', description: 'توريد أسمنت بورتلاندي 500 كيس', debit: 180000, credit: 0, balance: 430000 },
     { date: '2026-09-05', docNo: 'RCT-2026-0091', docType: 'Payment Receipt', postingKey: '11', ref: 'TRF-3310', description: 'تحويل مصرفي - بنك التضامن', debit: 0, credit: 230000, balance: 200000 },
   ];
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات التقارير المالية...</p>
+      </div>
+    );
+  }
+
+  if (
+    isAuthenticated &&
+    userRole &&
+    !hasModuleAccess("FINANCIAL_REPORTS") &&
+    !hasModuleAccess("CASH_FLOW")
+  ) {
+    return (
+      <Unauthorized
+        moduleKey="FINANCIAL_REPORTS"
+        moduleName="القوائم والتقارير المالية"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-200 space-y-6 p-2 sm:p-6 max-w-7xl mx-auto">

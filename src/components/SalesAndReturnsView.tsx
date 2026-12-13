@@ -82,6 +82,8 @@ import { ColumnCustomizer, useColumnVisibility, ColumnDef } from "./ColumnCustom
 import { Combobox, ComboboxOption } from "./Combobox";
 import { WindowModal } from "./ui/WindowModal";
 import { convertToBaseUnit, formatStockDistribution } from "../utils/unitConversion";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface SalesAndReturnsViewProps {
   invoices?: Invoice[];
@@ -115,6 +117,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   onShareDocument,
 }) => {
   const isOnline = useOnlineStatus();
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [cachedProducts, setCachedProducts] = useState<InventoryItem[]>([]);
   const [cachedCustomers, setCachedCustomers] = useState<Customer[]>([]);
   const [pendingOfflineInvoices, setPendingOfflineInvoices] = useState<Invoice[]>([]);
@@ -1505,6 +1508,24 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
   const activePaymentSummary = getPaymentMethodLabel(invPaymentMethod, invWalletName);
   const ActivePaymentIcon = activePaymentSummary.icon;
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات المبيعات ونقطة البيع...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("SALES_RETURNS")) {
+    return (
+      <Unauthorized
+        moduleKey="SALES_RETURNS"
+        moduleName="المبيعات والمرتجعات ونقطة البيع"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-100 space-y-4 animate-in fade-in duration-300 p-1 sm:p-2" dir="rtl">

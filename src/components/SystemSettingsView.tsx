@@ -61,6 +61,8 @@ import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { FiscalYearClosingView } from "./FiscalYearClosingView";
 import { StoreOrdersManager } from "./store/StoreOrdersManager";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface SystemSettingsViewProps {
   systemSettings: SystemSettings;
@@ -125,6 +127,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
   onUpdateRoles = () => {},
   onUpdateUsersList = () => {},
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const resolveActiveSlug = React.useCallback(() => {
     try {
       const fromService =
@@ -573,6 +576,24 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
       setImporting(false);
     }
   };
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات الإعدادات...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("SETTINGS")) {
+    return (
+      <Unauthorized
+        moduleKey="SETTINGS"
+        moduleName="إعدادات المنشأة والنظام"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-100 space-y-4 p-2 sm:p-4" dir="rtl">

@@ -26,6 +26,8 @@ import { ColumnCustomizer, useColumnVisibility, ColumnDef } from "./ColumnCustom
 import { Combobox, ComboboxOption } from "./Combobox";
 import { universalPrint } from "../utils/printHelper";
 import { BalanceReconciliationForm } from "./accounting/BalanceReconciliationForm";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface GeneralLedgerViewProps {
   accounts: Account[];
@@ -43,6 +45,7 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
   displayCurrency,
   initialAccountId,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const nonHeaders = accounts.filter((a) => !a.isHeader);
   const defaultAcc = nonHeaders.find((a) => a.id === initialAccountId) || nonHeaders[0] || accounts[0];
 
@@ -178,6 +181,24 @@ export const GeneralLedgerView: React.FC<GeneralLedgerViewProps> = ({
   const handlePrint = () => {
     universalPrint("general-ledger-table-container");
   };
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات دفتر الأستاذ العام...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("GENERAL_LEDGER")) {
+    return (
+      <Unauthorized
+        moduleKey="GENERAL_LEDGER"
+        moduleName="دفتر الأستاذ العام"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-200 space-y-6 p-1 sm:p-2 rounded-2xl">

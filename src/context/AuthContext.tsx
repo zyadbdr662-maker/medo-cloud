@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { supabase } from "../lib/supabaseClient";
@@ -68,6 +69,14 @@ export const TAB_TO_MODULE_KEYS: Record<string, string[]> = {
   TRUST_CENTER: ["settings", "security", "TRUST_CENTER"],
   SETTINGS: ["settings", "SETTINGS"],
   LEGAL_DOCUMENTS: ["settings", "legal", "LEGAL_DOCUMENTS"],
+  SUBSCRIPTION_BILLING: ["settings", "billing", "admin", "SUBSCRIPTION_BILLING"],
+  SUBSCRIPTION_PLANS: ["settings", "billing", "admin", "SUBSCRIPTION_PLANS"],
+  SAAS_PLATFORM: ["settings", "admin", "SAAS_PLATFORM"],
+  SUPER_ADMIN_SUBSCRIPTIONS: ["settings", "admin", "SUPER_ADMIN_SUBSCRIPTIONS"],
+  EXECUTIVE_MASTER_SUITE: ["settings", "admin", "EXECUTIVE_MASTER_SUITE"],
+  HUAWEI_CLOUD: ["settings", "sync", "admin", "HUAWEI_CLOUD"],
+  ALIBABA_CLOUD: ["settings", "sync", "admin", "ALIBABA_CLOUD"],
+  QQ_CLOUD: ["settings", "sync", "admin", "QQ_CLOUD"],
 };
 
 export const DEFAULT_ROLE_MODULES: Record<string, string[]> = {
@@ -122,6 +131,51 @@ export function getDefaultModulesForRole(role?: string | null): string[] {
   const normalized = normalizeRoleName(role);
   if (!normalized) return [];
   return DEFAULT_ROLE_MODULES[normalized] || ["reports"];
+}
+
+export function getRoleDisplayNameAr(role?: string | null): string {
+  const normalized = normalizeRoleName(role);
+  switch (normalized) {
+    case "admin":
+      return "مدير النظام";
+    case "cashier":
+      return "مسؤول المبيعات والكاشير";
+    case "accountant":
+      return "المحاسب المالي";
+    case "purchaser":
+      return "مسؤول المشتريات";
+    case "auditor":
+      return "المراجع المالي";
+    case "viewer":
+      return "مشاهد التقارير";
+    default:
+      return role ? String(role) : "مستخدم النظام";
+  }
+}
+
+function parseAllowedModulesValue(rawValue: unknown): string[] | null {
+  if (Array.isArray(rawValue)) {
+    return rawValue.map((m) => String(m).trim()).filter(Boolean);
+  }
+  if (typeof rawValue === "string") {
+    const trimmed = rawValue.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((m) => String(m).trim()).filter(Boolean);
+        }
+      } catch {
+        // fall through to comma-separated parsing
+      }
+    }
+    return trimmed
+      .split(",")
+      .map((m) => m.trim())
+      .filter(Boolean);
+  }
+  return null;
 }
 
 export function checkModuleAccess(
@@ -316,8 +370,11 @@ export async function fetchAndStoreRolePermissions(
               .trim()
               .toLowerCase() === candidate
         );
-        if (match && Array.isArray(match.allowed_modules)) {
-          resolvedModules = match.allowed_modules.map((m: any) => String(m));
+        const parsedModules = match
+          ? parseAllowedModulesValue(match.allowed_modules)
+          : null;
+        if (parsedModules) {
+          resolvedModules = parsedModules;
           break;
         }
       }
@@ -403,12 +460,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isLoadingPermissions, setIsLoadingPermissions] = useState<boolean>(
     Boolean(initial.rawRole)
   );
+  const rawRoleRef = useRef<string>(initial.rawRole);
+  rawRoleRef.current = rawRole;
 
   const refreshPermissions = useCallback(
     async (roleOverride?: string, tenantOverride?: string): Promise<string[]> => {
       const latest = readStoredAuthContext();
       const effectiveRawRole = roleOverride || latest.rawRole;
-      const slug = tenantOverride || resolveActiveTenantSlug();
+      const slug =
+        tenantOverride ||
+        latest.user?.tenantSlug ||
+        resolveActiveTenantSlug();
 
       if (!roleOverride) {
         setCurrentUser(latest.user);
@@ -416,6 +478,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       if (effectiveRawRole) {
         setRawRole(effectiveRawRole);
+        rawRoleRef.current = effectiveRawRole;
       }
 
       if (!effectiveRawRole) {
@@ -443,16 +506,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     (nextRole: string) => {
       const clean = String(nextRole || "").trim();
       if (!clean) return;
+      setIsAuthenticated(true);
       const nextNormalized = normalizeRoleName(clean);
-      const currentNormalized = normalizeRoleName(rawRole);
+      const currentNormalized = normalizeRoleName(rawRoleRef.current);
       if (nextNormalized !== currentNormalized) {
         setRawRole(clean);
+        rawRoleRef.current = clean;
         const cached = getStoredAllowedModulesForRole(clean);
         setAllowedModules(cached || getDefaultModulesForRole(clean));
         void refreshPermissions(clean);
       }
     },
-    [rawRole, refreshPermissions]
+    [refreshPermissions]
   );
 
   useEffect(() => {
@@ -464,11 +529,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsAuthenticated(latest.isAuthenticated);
       if (latest.rawRole) {
         setRawRole(latest.rawRole);
+        rawRoleRef.current = latest.rawRole;
         const cached = getStoredAllowedModulesForRole(latest.rawRole);
         if (cached) setAllowedModules(cached);
         void refreshPermissions(latest.rawRole);
       } else {
         setRawRole("");
+        rawRoleRef.current = "";
         setAllowedModules([]);
       }
     };
@@ -477,7 +544,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const detail = (e as CustomEvent)?.detail;
       if (detail && Array.isArray(detail.allowedModules)) {
         const eventRole = normalizeRoleName(detail.role);
-        const activeNormalized = normalizeRoleName(rawRole);
+        const activeNormalized = normalizeRoleName(rawRoleRef.current);
         if (!activeNormalized || !eventRole || eventRole === activeNormalized) {
           setAllowedModules(detail.allowedModules);
         }
@@ -500,7 +567,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       window.removeEventListener("popstate", handleSync);
     };
-  }, [refreshPermissions, rawRole]);
+  }, [refreshPermissions]);
 
   const userRole = useMemo(() => normalizeRoleName(rawRole), [rawRole]);
 

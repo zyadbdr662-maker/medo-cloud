@@ -15,6 +15,8 @@ import { Toast } from "./Toast";
 import { supabase } from "../lib/supabaseClient";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { WindowModal } from "./ui/WindowModal";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 function generateSafeUuid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -54,6 +56,7 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
   onShareDocument,
   onOpenMohasibMigration,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [activeTab, setActiveTab] = useState<"VENDORS" | "INVOICES" | "STATEMENTS">("VENDORS");
   const [statementVendorId, setStatementVendorId] = useState<string>(vendors[0]?.id || "");
   const [isDetailedVendorStmt, setIsDetailedVendorStmt] = useState<boolean>(false);
@@ -327,6 +330,24 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
       showToast(`تم تخطي ${failCount} مورد لوجود فواتير أو خطأ في الاتصال`, "error");
     }
   };
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات الموردين...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("VENDORS_AP")) {
+    return (
+      <Unauthorized
+        moduleKey="VENDORS_AP"
+        moduleName="الموردين والذمم الدائنة"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-100 space-y-5 animate-in fade-in p-1 sm:p-2" dir="rtl">

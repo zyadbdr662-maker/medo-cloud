@@ -42,6 +42,8 @@ import {
   resolveActiveTenantSlug,
 } from "../services/branchAccountingService";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 export interface RolePermissionConfig {
   id: string; // e.g. "MANAGER", "ACCOUNTANT", "CASHIER", "PURCHASER", "AUDITOR"
@@ -270,6 +272,7 @@ export const RolesAndPermissionsManagementView: React.FC<RolesAndPermissionsMana
   onSwitchBackToManager,
   onNavigateToTab,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [activeSubTab, setActiveSubTab] = useState<"ROLES_LIST" | "USER_BRANCHES" | "MATRIX" | "AUDIT_LOGS" | "DEBUG_LAB">("ROLES_LIST");
   const [tenantUsers, setTenantUsers] = useState<TenantUserBranchRecord[]>([]);
   const [branchesList, setBranchesList] = useState<Branch[]>([]);
@@ -531,6 +534,24 @@ export const RolesAndPermissionsManagementView: React.FC<RolesAndPermissionsMana
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات إدارة الأدوار والأمان...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("SECURITY_AND_ROLES")) {
+    return (
+      <Unauthorized
+        moduleKey="SECURITY_AND_ROLES"
+        moduleName="الأمان والصلاحيات وإدارة الأدوار"
+      />
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fadeIn pb-12" dir="rtl">

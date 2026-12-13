@@ -43,6 +43,8 @@ import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { Toast } from "./Toast";
 import { WindowModal } from "./ui/WindowModal";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface JournalEntriesViewProps {
   journalEntries: JournalEntry[];
@@ -67,6 +69,7 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
   onPrintDocument,
   onOpenAi,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [statusFilter, setStatusFilter] = useState<EntryStatus | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -427,6 +430,24 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
       showToast(`تم تخطي ${failCount} قيد (مرحّل أو خطأ في الاتصال)`, "error");
     }
   };
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات القيود المحاسبية...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("JOURNAL_ENTRIES")) {
+    return (
+      <Unauthorized
+        moduleKey="JOURNAL_ENTRIES"
+        moduleName="قيود اليومية العامة"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-200 space-y-5 animate-in fade-in p-1 sm:p-2 rounded-2xl">

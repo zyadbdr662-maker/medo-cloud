@@ -46,7 +46,7 @@ import { PWAInstallButton } from "./PWAInstallButton";
 import { MeDoLogo } from "./MeDoLogo";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { usePlan } from "../context/PlanContext";
-import { useAuth, normalizeRoleName } from "../context/AuthContext";
+import { useAuth, normalizeRoleName, getRoleDisplayNameAr } from "../context/AuthContext";
 import { supabase } from "../lib/supabaseClient";
 import {
   PLANS_CONFIG,
@@ -291,9 +291,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const userRole = currentUser?.role;
-  const { hasModuleAccess, syncRole, userRole: authRole } = useAuth();
+  const {
+    hasModuleAccess,
+    syncRole,
+    userRole: authRole,
+    allowedModules,
+    isAuthenticated,
+    isLoadingPermissions,
+  } = useAuth();
   const effectiveRole = userRole || authRole;
   const normalizedEffectiveRole = normalizeRoleName(effectiveRole);
+  const canAccessAdminBilling =
+    !normalizedEffectiveRole ||
+    normalizedEffectiveRole === "admin" ||
+    hasModuleAccess("SETTINGS", effectiveRole);
+  const canAccessQuickBackup =
+    !normalizedEffectiveRole ||
+    normalizedEffectiveRole === "admin" ||
+    hasModuleAccess("SCHEDULED_BACKUP", effectiveRole);
 
   React.useEffect(() => {
     if (userRole) {
@@ -526,7 +541,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const filteredGroups = SIDEBAR_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
-      if (normalizedEffectiveRole && normalizedEffectiveRole !== "admin") {
+      const requiresRbacCheck =
+        normalizedEffectiveRole !== "admin" &&
+        (Boolean(normalizedEffectiveRole) || isAuthenticated);
+      if (requiresRbacCheck) {
         if (!hasModuleAccess(item.id, effectiveRole)) {
           return false;
         }
@@ -540,8 +558,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const handleTabChange = (id: NavTab, label: string) => {
     if (
-      normalizedEffectiveRole &&
       normalizedEffectiveRole !== "admin" &&
+      (Boolean(normalizedEffectiveRole) || isAuthenticated) &&
       !hasModuleAccess(id, effectiveRole)
     ) {
       navigate("/unauthorized");
@@ -645,29 +663,47 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           </div>
 
-          {/* شارة الباقة + زر الترقية */}
+          {/* شارة الدور والباقة + زر الترقية */}
           {!isActuallyCollapsed ? (
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 text-[#C9A227]">
-                <div className="text-xs font-bold truncate">{effectivePlanName}</div>
-                <div className="text-[10px] text-[#C9A227]/80 truncate">
-                  {effectivePlanBadge}
+            <div className="space-y-2">
+              {normalizedEffectiveRole && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#112240] border border-[#1E3A8A]/70 text-[11px]">
+                  <span className="text-slate-400 truncate">الصلاحية:</span>
+                  <span className="font-bold text-[#C9A227] truncate">
+                    {isLoadingPermissions
+                      ? "جاري التحقق..."
+                      : `${getRoleDisplayNameAr(effectiveRole)}${
+                          allowedModules.includes("*")
+                            ? ""
+                            : ` (${allowedModules.length})`
+                        }`}
+                  </span>
                 </div>
+              )}
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 text-[#C9A227]">
+                  <div className="text-xs font-bold truncate">{effectivePlanName}</div>
+                  <div className="text-[10px] text-[#C9A227]/80 truncate">
+                    {effectivePlanBadge}
+                  </div>
+                </div>
+                {canAccessAdminBilling && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab("SUBSCRIPTION_BILLING" as any);
+                      if (onCloseMobile) onCloseMobile();
+                    }}
+                    title="ترقية الباقة"
+                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+                  >
+                    <Crown className="w-3.5 h-3.5" />
+                    <span>ترقية</span>
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("SUBSCRIPTION_BILLING" as any);
-                  if (onCloseMobile) onCloseMobile();
-                }}
-                title="ترقية الباقة"
-                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition-colors shrink-0 cursor-pointer whitespace-nowrap"
-              >
-                <Crown className="w-3.5 h-3.5" />
-                <span>ترقية</span>
-              </button>
             </div>
-          ) : (
+          ) : canAccessAdminBilling ? (
             <div className="flex justify-center pt-1">
               <button
                 type="button"
@@ -681,7 +717,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Crown className="w-4 h-4" />
               </button>
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* Collapsible Navigation Groups (SAP Fiori) */}
@@ -831,7 +867,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
 
-          {onQuickBackup && (
+          {onQuickBackup && canAccessQuickBackup && (
             <button
               type="button"
               onClick={onQuickBackup}

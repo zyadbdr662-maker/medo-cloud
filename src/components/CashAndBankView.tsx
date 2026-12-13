@@ -33,6 +33,8 @@ import {
 } from "../services/erpStorage";
 import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface TenantWalletItem {
   id: string;
@@ -81,6 +83,7 @@ export const CashAndBankView: React.FC<CashAndBankViewProps> = ({
   displayCurrency,
   onTransferFunds,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [activeTab, setActiveTab] = useState<"ALL" | "BANKS" | "VAULTS" | "WALLETS" | "RECONCILIATION">("ALL");
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [showReconcileModal, setShowReconcileModal] = useState(false);
@@ -366,6 +369,24 @@ export const CashAndBankView: React.FC<CashAndBankViewProps> = ({
       grandTotal: vaultsTotal + banksTotal + walletsTotal + exchangesTotal,
     };
   }, [accounts, cashVaults, bankAccounts, currencies, displayCurrency]);
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات الخزائن والبنوك...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("CASH_AND_BANK")) {
+    return (
+      <Unauthorized
+        moduleKey="CASH_AND_BANK"
+        moduleName="الخزائن والبنوك"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-200 space-y-5 animate-in fade-in p-1 sm:p-2">

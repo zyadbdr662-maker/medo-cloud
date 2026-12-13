@@ -15,6 +15,8 @@ import { formatMoney } from "../services/erpStorage";
 import { AccountLedgerModal } from "./AccountLedgerModal";
 import { BackButton } from "./common/BackButton";
 import { WindowModal } from "./ui/WindowModal";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface ChartOfAccountsViewProps {
   accounts: Account[];
@@ -31,6 +33,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
   currencies,
   displayCurrency,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<AccountCategory | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedLedgerAccount, setSelectedLedgerAccount] = useState<Account | null>(null);
@@ -305,6 +308,24 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
       </div>
     );
   };
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات شجرة الحسابات...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("CHART_OF_ACCOUNTS")) {
+    return (
+      <Unauthorized
+        moduleKey="CHART_OF_ACCOUNTS"
+        moduleName="شجرة الحسابات"
+      />
+    );
+  }
 
   return (
     <div className="relative min-h-screen bg-[#0A192F] text-slate-100 space-y-5 p-3 sm:p-5 rounded-2xl" dir="rtl">

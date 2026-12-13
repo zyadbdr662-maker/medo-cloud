@@ -23,6 +23,8 @@ import { BalanceAttestationModal } from "./common/BalanceAttestationModal";
 import { ClientCorrespondenceModal } from "./common/ClientCorrespondenceModal";
 import { upsertCustomer } from "../services/supabaseARService";
 import { WindowModal } from "./ui/WindowModal";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 type CustomerWithCredit = Customer & {
   creditHold?: boolean;
@@ -122,6 +124,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
   onShareDocument,
   onOpenMohasibMigration
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   // 🟢 حماية البيانات
   const safeCustomers = Array.isArray(customers) ? customers.filter(Boolean) : [];
   const safeInvoices = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
@@ -839,6 +842,24 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
     const matchType = filterLogType === "ALL" || log.type === filterLogType;
     return matchCustomer && matchType;
   });
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات العملاء...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("CUSTOMERS_AR")) {
+    return (
+      <Unauthorized
+        moduleKey="CUSTOMERS_AR"
+        moduleName="العملاء والمدينون"
+      />
+    );
+  }
 
   return (
     <div 

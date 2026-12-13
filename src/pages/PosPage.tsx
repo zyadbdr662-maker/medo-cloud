@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
 import { ShoppingBag } from "lucide-react";
 import { BackButton } from "../components/common/BackButton";
 import { OnlineStatusBadge } from "../components/common/OnlineStatusBadge";
@@ -9,6 +8,7 @@ import { ERPFullState, loadERPState, saveERPState } from "../services/erpStorage
 import { loadCachedPosCatalog } from "../services/offlinePosStorage";
 import { Customer, InventoryItem, Invoice } from "../types/erp";
 import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "../components/Unauthorized";
 
 export const PosPage: React.FC = () => {
   const activeSlug = useMemo(() => {
@@ -90,7 +90,12 @@ export const PosPage: React.FC = () => {
   }
 
   if (isAuthenticated && !hasModuleAccess("pos")) {
-    return <Navigate to="/unauthorized" replace />;
+    return (
+      <Unauthorized
+        moduleKey="pos"
+        moduleName="نقطة البيع السريعة (POS)"
+      />
+    );
   }
 
   return (

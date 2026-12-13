@@ -46,6 +46,8 @@ import {
 import { universalPrint } from "../utils/printHelper";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { WindowModal } from "./ui/WindowModal";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface InventoryViewProps {
   inventoryItems: InventoryItem[];
@@ -66,6 +68,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   inventoryItems: rawInventoryItems = [], stockMovements: rawStockMovements = [], currencies = [], displayCurrency = "YER_SANAA",
   onAddInventoryItem, onUpdateInventoryItem, onDeleteInventoryItem, onBulkDeleteInventoryItems, onClearAllInventoryItems, onImportInventoryItems, onAddStockMovement, onSaveJournalEntry,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const propInventoryItems = useMemo(
     () => (Array.isArray(rawInventoryItems) ? rawInventoryItems.filter(Boolean) : []),
     [rawInventoryItems]
@@ -627,6 +630,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   };
 
   const handlePrintStock = () => { universalPrint("inventory-stock-printable"); };
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات المخزون...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("INVENTORY")) {
+    return (
+      <Unauthorized
+        moduleKey="INVENTORY"
+        moduleName="المخزون والمستودعات"
+      />
+    );
+  }
 
   return (
     <div id="inventory-stock-printable" className="min-h-screen bg-[#0A192F] text-slate-100 space-y-6 p-1 sm:p-2">

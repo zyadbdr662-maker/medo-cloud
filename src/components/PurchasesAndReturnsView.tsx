@@ -66,6 +66,8 @@ import {
 } from "./common/CameraInvoiceScannerModal";
 import { convertToBaseUnit, formatStockDistribution } from "../utils/unitConversion";
 import { WindowModal } from "./ui/WindowModal";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface PurchasesAndReturnsViewProps {
   invoices: Invoice[];
@@ -98,6 +100,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
   onPrintDocument,
   onShareDocument,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [activeTab, setActiveTab] = useState<
     "ALL" | "PURCHASES" | "RETURNS" | "EXPENSES" | "PURCHASE_REQUESTS" | "PURCHASE_ORDERS" | "GOODS_RECEIPTS"
   >("ALL");
@@ -1062,6 +1065,24 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
         return { label: "آجل (ذمم دائنة)", icon: Clock, color: "text-rose-400 bg-rose-500/10 border-rose-500/30" };
     }
   };
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات المشتريات...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("PURCHASES_RETURNS")) {
+    return (
+      <Unauthorized
+        moduleKey="PURCHASES_RETURNS"
+        moduleName="المشتريات ومرتجعات المشتريات"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-100 space-y-6 animate-in fade-in duration-300 p-1 sm:p-2">

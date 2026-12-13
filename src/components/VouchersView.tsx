@@ -28,6 +28,8 @@ import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { Toast } from "./Toast";
 import { Combobox, ComboboxOption } from "./Combobox";
 import { WindowModal } from "./ui/WindowModal";
+import { useAuth } from "../context/AuthContext";
+import { Unauthorized } from "./Unauthorized";
 
 interface VouchersViewProps {
   vouchers?: Voucher[];
@@ -62,6 +64,7 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
   onSaveVoucher,
   onPrintDocument,
 }) => {
+  const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [voucherTypeTab, setVoucherTypeTab] = useState<"ALL" | "RECEIPT" | "PAYMENT">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [cloudInvoices, setCloudInvoices] = useState<any[]>([]);
@@ -346,6 +349,24 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
   });
 
   const modalPartyList = createType === "RECEIPT" ? (customers || []) : (vendors || []);
+
+  if (isAuthenticated && userRole && userRole !== "admin" && isLoadingPermissions) {
+    return (
+      <div className="min-h-[60vh] bg-[#0A192F] text-slate-200 flex flex-col items-center justify-center p-6" dir="rtl">
+        <div className="w-10 h-10 rounded-xl border-2 border-[#C9A227] border-t-transparent animate-spin mb-3" />
+        <p className="text-xs font-bold text-slate-300">جاري التحقق من صلاحيات السندات...</p>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && userRole && !hasModuleAccess("VOUCHERS")) {
+    return (
+      <Unauthorized
+        moduleKey="VOUCHERS"
+        moduleName="سندات القبض والصرف"
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-200 space-y-5 animate-in fade-in p-1 sm:p-2 rounded-2xl" dir="rtl">
