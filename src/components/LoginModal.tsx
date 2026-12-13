@@ -7,6 +7,7 @@ import { TenantIsolationService } from "../services/tenantIsolationService";
 import { resolveAndSyncTenantUserOnLogin } from "../services/registrationRequestsService";
 import { hashPassword, isHashedPassword, verifyPassword } from "../utils/encryption";
 import { fetchAndStoreRolePermissions } from "../context/AuthContext";
+import { SplashScreen } from "./SplashScreen";
 
 interface LoginModalProps {
   availableBranches?: { id: string; nameAr: string; city: string; code: string }[];
@@ -33,6 +34,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  const [showSplash, setShowSplash] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setShowSplash(false), 9000);
+    return () => clearTimeout(timer);
+  }, []);
 
   // ✅ قراءة رسالة الخطأ المحفوظة (إن وجدت) عند تحميل الشاشة
   // هذا يضمن ظهور الرسالة حتى لو قام النظام بعمل Re-render بعد الطرد
@@ -381,6 +388,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     localStorage.getItem("medo_active_tenant_slug") ||
     ""
   ) : "";
+
+  if (showSplash) {
+    return <SplashScreen />;
+  }
 
   return (
     <div className="w-full bg-[#112240] text-slate-100 p-8 space-y-6" dir="rtl">
