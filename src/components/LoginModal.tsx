@@ -37,7 +37,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
-    const timer = setTimeout(() => setShowSplash(false), 9000);
+    // إخفاء الشاشة الترحيبية بعد 17 ثانية
+    const timer = setTimeout(() => setShowSplash(false), 17000);
     return () => clearTimeout(timer);
   }, []);
 
