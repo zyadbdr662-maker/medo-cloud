@@ -46,6 +46,13 @@ import {
   Barcode,
   ShieldCheck,
   Sparkles,
+  Menu,
+  Trash2,
+  BarChart3,
+  Lock,
+  Zap,
+  X,
+  UserPlus,
 } from "lucide-react";
 import { exportInvoiceToPdf } from "../services/pdfExporter";
 import {
@@ -127,7 +134,21 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     return propInventoryItems.length > 0 ? propInventoryItems : cachedProducts;
   }, [isOnline, propInventoryItems, cachedProducts]);
 
+  const [viewMode, setViewMode] = useState<"POS" | "REPORTS">("POS");
   const [activeTab, setActiveTab] = useState<"ALL" | "SALES" | "RETURNS" | "EXPENSES" | "EINVOICE">("ALL");
+  const [showTopMenu, setShowTopMenu] = useState(false);
+  const [showPaymentToolsModal, setShowPaymentToolsModal] = useState(false);
+  const [showPrintSettingsModal, setShowPrintSettingsModal] = useState(false);
+  const [showShiftCloseModal, setShowShiftCloseModal] = useState(false);
+  const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
+  const [printPaperSize, setPrintPaperSize] = useState<"THERMAL_80MM" | "A4">("THERMAL_80MM");
+  const [autoPrintOnSave, setAutoPrintOnSave] = useState(false);
+  const [printShowQr, setPrintShowQr] = useState(true);
+  const [posToastNotice, setPosToastNotice] = useState<{
+    type: "success" | "warning" | "error";
+    text: string;
+  } | null>(null);
+  const [isManualPaidOverride, setIsManualPaidOverride] = useState(false);
 
   const SALES_COLUMNS: ColumnDef[] = [
     { id: "invoiceNumber", label: "رقم الفاتورة / المستند", locked: true },
@@ -157,7 +178,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   const [barcodeSearchTerm, setBarcodeSearchTerm] = useState("");
   const [showClearanceItems, setShowClearanceItems] = useState(false);
 
-  // New Invoice Form State
+  // New Invoice / POS Form State
   const [invType, setInvType] = useState<"SALES" | "SALES_RETURN">("SALES");
   const [invCustomerId, setInvCustomerId] = useState("");
   const [invOriginalNumber, setInvOriginalNumber] = useState("");
@@ -167,18 +188,63 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
   );
   const [invCurrency, setInvCurrency] = useState<CurrencyCode>(displayCurrency || "YER_SANAA");
-  const [invExchangeRate, setInvExchangeRate] = useState<number>(1);
+
+  const availableCurrencies = useMemo<CurrencyInfo[]>(() => {
+    if (currencies && currencies.length > 0) return currencies;
+    return [
+      { code: "YER_SANAA", name: "ريال يمني (صنعاء)", symbol: "ر.ي", exchangeRateToUSD: 530, isLocal: true, isBase: true },
+      { code: "YER_ADEN", name: "ريال يمني (عدن)", symbol: "ر.ي (ع)", exchangeRateToUSD: 1920, isLocal: true },
+      { code: "SAR", name: "ريال سعودي", symbol: "ر.س", exchangeRateToUSD: 3.75, isLocal: false },
+      { code: "USD", name: "دولار أمريكي", symbol: "$", exchangeRateToUSD: 1, isLocal: false },
+    ];
+  }, [currencies]);
+
+  const isYerCurrency = useCallback((code?: CurrencyCode) => {
+    return !code || code === "YER_SANAA" || code === "YER_ADEN";
+  }, []);
+
+  const getCurrencyToYerRate = useCallback(
+    (code: CurrencyCode): number => {
+      if (isYerCurrency(code)) return 1;
+      const baseYerCode: CurrencyCode = displayCurrency === "YER_ADEN" ? "YER_ADEN" : "YER_SANAA";
+      const baseYerToUsd =
+        availableCurrencies.find((c) => c.code === baseYerCode)?.exchangeRateToUSD ||
+        (baseYerCode === "YER_ADEN" ? 1920 : 530);
+      if (code === "USD") return baseYerToUsd;
+      const targetToUsd = availableCurrencies.find((c) => c.code === code)?.exchangeRateToUSD;
+      if (targetToUsd && targetToUsd > 0) {
+        return Number((baseYerToUsd / targetToUsd).toFixed(2));
+      }
+      if (code === "SAR") return Number((baseYerToUsd / 3.75).toFixed(2));
+      if (code === "EUR") return Number((baseYerToUsd / 0.92).toFixed(2));
+      return 1;
+    },
+    [availableCurrencies, displayCurrency, isYerCurrency]
+  );
+
+  const [invExchangeRate, setInvExchangeRate] = useState<number>(() =>
+    getCurrencyToYerRate(displayCurrency || "YER_SANAA")
+  );
 
   useEffect(() => {
-    const found = currencies.find((c) => c.code === invCurrency);
-    if (found && found.exchangeRateToUSD) {
-      setInvExchangeRate(found.exchangeRateToUSD);
-    } else {
-      if (invCurrency === "USD") setInvExchangeRate(530);
-      else if (invCurrency === "SAR") setInvExchangeRate(140);
-      else setInvExchangeRate(1);
-    }
-  }, [invCurrency, currencies]);
+    setInvExchangeRate(getCurrencyToYerRate(invCurrency));
+  }, [invCurrency, getCurrencyToYerRate]);
+
+  const convertAmountToInvoiceCurrency = useCallback(
+    (amount: number, sourceCurrency?: CurrencyCode, overrideRate?: number, targetCurrency?: CurrencyCode): number => {
+      const target = targetCurrency || invCurrency;
+      const src = sourceCurrency || "YER_SANAA";
+      if (src === target || (isYerCurrency(src) && isYerCurrency(target))) {
+        return amount;
+      }
+      const srcToYer = getCurrencyToYerRate(src);
+      const targetToYer = overrideRate && overrideRate > 0 ? overrideRate : getCurrencyToYerRate(target);
+      const amountInYer = amount * srcToYer;
+      const converted = targetToYer > 0 ? amountInYer / targetToYer : amountInYer;
+      return isYerCurrency(target) ? Math.round(converted) : Math.round(converted * 100) / 100;
+    },
+    [invCurrency, getCurrencyToYerRate, isYerCurrency]
+  );
 
   const [invTaxRate, setInvTaxRate] = useState<number>(0);
   const [invDiscount, setInvDiscount] = useState<number>(0);
@@ -209,18 +275,8 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     }
   }, [customers, invCustomerId]);
 
-  // Items in form
-  const [invItems, setInvItems] = useState<InvoiceItem[]>([
-    {
-      id: "item-1",
-      description: "بضاعة / منتجات تجارية",
-      quantity: 1,
-      unitPrice: 250000,
-      taxPercent: 0,
-      discount: 0,
-      total: 250000,
-    },
-  ]);
+  // Items in POS Cart / Invoice Form (starts empty for clean POS empty state)
+  const [invItems, setInvItems] = useState<InvoiceItem[]>([]);
 
   // --- Supabase Cloud Invoices Integration ---
   const [cloudInvoices, setCloudInvoices] = useState<Invoice[]>([]);
@@ -551,42 +607,149 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     });
   }, [visibleInventoryItems, invCustomerId, getItemPricingDetails]);
 
-  // Calculations for Modal
-  const invSubtotal = invItems.reduce((sum, item) => sum + item.total, 0);
+  // Calculations for POS & Modal
+  const invSubtotal = invItems.reduce((sum, item) => sum + (Number(item.total) || 0), 0);
   const invTaxAmount = (invSubtotal * (invTaxRate || 0)) / 100;
   const rawGrandTotal = invSubtotal + invTaxAmount - (invDiscount || 0) + (Number(invSalesExpense) || 0);
-  const invGrandTotal = Math.max(0, rawGrandTotal);
-  const invRemainingAmount = Math.max(0, invGrandTotal - (Number(invPaidAmount) || 0));
+  const invGrandTotal = Math.max(0, Math.round(rawGrandTotal * 100) / 100);
+  const baseGrandTotalYER = Math.round(invGrandTotal * (invExchangeRate || 1) * 100) / 100;
 
-  // Invoice Profitability & Cost calculations
+  useEffect(() => {
+    if (!isManualPaidOverride && invPaymentMethod !== "CREDIT") {
+      setInvPaidAmount(invGrandTotal);
+    }
+  }, [invGrandTotal, invPaymentMethod, isManualPaidOverride]);
+
+  const invRemainingAmount = Math.max(0, Math.round((invGrandTotal - (Number(invPaidAmount) || 0)) * 100) / 100);
+
+  const getItemUnitCostInInvoiceCurrency = useCallback(
+    (invItem: InventoryItem | undefined, factor: number = 1, unitName?: string): number => {
+      if (!invItem) return 0;
+      const pricing = getItemPricingDetails(invItem, invCustomerId);
+      const lvl = invItem.unitHierarchy?.levels?.find((l) => l.unitName === unitName);
+      const baseCost =
+        lvl?.defaultCostPrice && lvl.defaultCostPrice > 0
+          ? lvl.defaultCostPrice
+          : pricing.costPrice * factor;
+      return convertAmountToInvoiceCurrency(baseCost, invItem.currency);
+    },
+    [getItemPricingDetails, invCustomerId, convertAmountToInvoiceCurrency]
+  );
+
+  const formatItemAvailableStock = useCallback((invItem: InventoryItem): string => {
+    const baseUnit = invItem.unitHierarchy?.baseUnit || invItem.unit || "حبة";
+    const levels = invItem.unitHierarchy?.levels || [];
+    const largest = [...levels].sort((a, b) => (b.cumulativeFactor || 1) - (a.cumulativeFactor || 1))[0];
+    if (largest && (largest.cumulativeFactor || 1) > 1) {
+      return formatStockDistribution(
+        invItem.quantityOnHand || 0,
+        largest.cumulativeFactor,
+        baseUnit,
+        largest.unitName
+      ).replace(/^و\s+/, "");
+    }
+    return `${invItem.quantityOnHand || 0} ${baseUnit}`;
+  }, []);
+
+  // Invoice Profitability & Cost calculations (respecting unit hierarchy & currency)
   const invoiceCOGS = invItems.reduce((sum, item) => {
     const orig = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
-    const itemCost = orig ? (orig.costPrice || 0) : 0;
-    return sum + (item.quantity * itemCost);
+    if (!orig) return sum;
+    const baseUnit = orig.unitHierarchy?.baseUnit || orig.unit || "حبة";
+    const factor = item.unitConversionFactor || 1;
+    const baseQty =
+      item.baseUnitQuantity ??
+      convertToBaseUnit(Number(item.quantity) || 0, item.selectedUnit || baseUnit, baseUnit, factor);
+    const baseUnitCostInCurr = convertAmountToInvoiceCurrency(orig.costPrice || 0, orig.currency);
+    return sum + baseQty * baseUnitCostInCurr;
   }, 0);
   const invoiceGrossProfit = invSubtotal - invoiceCOGS;
   const invoiceMarginPercent = invSubtotal > 0 ? (invoiceGrossProfit / invSubtotal) * 100 : 0;
 
+  const handleCurrencyChange = (newCurrency: CurrencyCode) => {
+    const oldRate = invExchangeRate > 0 ? invExchangeRate : getCurrencyToYerRate(invCurrency);
+    const newRate = getCurrencyToYerRate(newCurrency);
+    const factor = newRate > 0 ? oldRate / newRate : 1;
+    const roundCurr = (val: number) =>
+      isYerCurrency(newCurrency) ? Math.round(val) : Math.round(val * 100) / 100;
+
+    setInvCurrency(newCurrency);
+    setInvExchangeRate(newRate);
+
+    if (factor !== 1 && invItems.length > 0) {
+      setInvItems((prev) =>
+        prev.map((it) => {
+          const newUnitPrice = roundCurr((Number(it.unitPrice) || 0) * factor);
+          return {
+            ...it,
+            unitPrice: newUnitPrice,
+            total: roundCurr((Number(it.quantity) || 0) * newUnitPrice),
+          };
+        })
+      );
+      setInvDiscount((prev) => roundCurr((prev || 0) * factor));
+      setInvSalesExpense((prev) => roundCurr((prev || 0) * factor));
+      setInvPaidAmount((prev) => roundCurr((prev || 0) * factor));
+    }
+  };
+
   // Quick helper to fill full payment or clear
   const handleSetPaidQuick = (type: "FULL" | "ZERO" | "HALF") => {
-    if (type === "FULL") setInvPaidAmount(invGrandTotal);
-    if (type === "ZERO") setInvPaidAmount(0);
-    if (type === "HALF") setInvPaidAmount(Math.round(invGrandTotal / 2));
+    if (type === "FULL") {
+      setIsManualPaidOverride(false);
+      setInvPaidAmount(invGrandTotal);
+    }
+    if (type === "ZERO") {
+      setIsManualPaidOverride(true);
+      setInvPaidAmount(0);
+    }
+    if (type === "HALF") {
+      setIsManualPaidOverride(true);
+      setInvPaidAmount(Math.round((invGrandTotal / 2) * 100) / 100);
+    }
   };
+
+  const handleNewInvoice = useCallback(() => {
+    setInvType("SALES");
+    setInvItems([]);
+    setInvSalesExpense(0);
+    setInvDiscount(0);
+    setInvTaxRate(0);
+    setInvPaidAmount(0);
+    setIsManualPaidOverride(false);
+    setInvPaymentMethod("CASH");
+    setInvPaymentAccountId(cashVaults[0]?.glAccountId || "110101");
+    setInvNotes("");
+    setInvOriginalNumber("");
+    setBarcodeSearchTerm("");
+    setShowSearchSuggestions(false);
+    setCreditControlError(null);
+    setInvoicePointsError(null);
+    setInvDate(new Date().toISOString().split("T")[0]);
+  }, [cashVaults]);
 
   const handleOpenAddModal = (presetType: "SALES" | "SALES_RETURN" = "SALES") => {
     setInvType(presetType);
     setCreditControlError(null);
     setInvoicePointsError(null);
+    setIsManualPaidOverride(presetType !== "SALES");
     const firstInv = inventoryItems && inventoryItems.length > 0 ? inventoryItems[0] : null;
     const firstPricing = firstInv ? getItemPricingDetails(firstInv, invCustomerId) : null;
-    const initialPrice = firstPricing ? firstPricing.lastSellingPrice : 250000;
+    const initialYerPrice = firstPricing ? firstPricing.lastSellingPrice : 250000;
+    const initialPrice = firstInv
+      ? convertAmountToInvoiceCurrency(initialYerPrice, firstInv.currency)
+      : convertAmountToInvoiceCurrency(initialYerPrice, "YER_SANAA");
+    const baseUnit = firstInv?.unitHierarchy?.baseUnit || firstInv?.unit || "حبة";
 
     setInvItems([
       {
         id: `item-${Date.now()}`,
         inventoryItemId: firstInv ? firstInv.id : undefined,
         description: firstInv ? firstInv.nameAr : (presetType === "SALES" ? "توريد بضاعة / خدمات تجارية" : "مردود بضاعة مرتجعة من العميل"),
+        selectedUnit: firstInv ? baseUnit : undefined,
+        unitConversionFactor: 1,
+        baseUnitQuantity: convertToBaseUnit(1, baseUnit, baseUnit, 1),
+        unitHierarchyBreakdown: firstInv ? `1 ${baseUnit}` : undefined,
         quantity: 1,
         unitPrice: initialPrice,
         taxPercent: 0,
@@ -597,7 +760,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     setInvSalesExpense(0);
     setInvDiscount(0);
     setInvTaxRate(0);
-    setInvPaidAmount(initialPrice);
+    setInvPaidAmount(presetType === "SALES" ? initialPrice : 0);
     setInvPaymentMethod(presetType === "SALES" ? "CASH" : "CREDIT");
     setInvPaymentAccountId(presetType === "SALES" ? (cashVaults[0]?.glAccountId || "110101") : "110301");
     setShowAddInvoiceModal(true);
@@ -634,7 +797,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             updated.selectedUnit = baseUnit;
             updated.unitConversionFactor = 1;
             const qty = Number(updated.quantity) || 1;
-            updated.baseUnitQuantity = qty;
+            updated.baseUnitQuantity = convertToBaseUnit(qty, baseUnit, baseUnit, 1);
             updated.unitHierarchyBreakdown = `${qty} ${baseUnit}`;
           } else {
             updated.selectedUnit = undefined;
@@ -644,35 +807,41 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           }
         }
 
-        if (field === "selectedUnit" && matchedInv?.unitHierarchy?.levels) {
-          const lvl = matchedInv.unitHierarchy.levels.find((l) => l.unitName === val);
+        if (field === "selectedUnit" && matchedInv) {
+          const levels = matchedInv.unitHierarchy?.levels || [];
+          const lvl = levels.find((l) => l.unitName === val);
           const factor = lvl?.cumulativeFactor || 1;
           updated.selectedUnit = val;
           updated.unitConversionFactor = factor;
           const qty = Number(updated.quantity) || 0;
-          const baseUnitName = matchedInv.unitHierarchy.baseUnit || matchedInv.unit || "حبة";
+          const baseUnitName = matchedInv.unitHierarchy?.baseUnit || matchedInv.unit || "حبة";
           updated.baseUnitQuantity = convertToBaseUnit(qty, val, baseUnitName, factor);
           updated.unitHierarchyBreakdown = `${qty} ${val} = ${updated.baseUnitQuantity} ${baseUnitName}`;
 
-          // If the selected level has a predefined unit price, auto-populate it
-          if (lvl?.defaultSellingPrice && lvl.defaultSellingPrice > 0) {
-            updated.unitPrice = lvl.defaultSellingPrice;
-          } else if (matchedInv.sellingPrice && factor > 1) {
-            updated.unitPrice = matchedInv.sellingPrice * factor;
-          }
+          // Auto-recalculate selling price from unitHierarchy settings & convert to active invoice currency
+          const rawUnitPrice =
+            lvl?.defaultSellingPrice && lvl.defaultSellingPrice > 0
+              ? lvl.defaultSellingPrice
+              : lvl?.sellingPrice && lvl.sellingPrice > 0
+              ? lvl.sellingPrice
+              : (matchedInv.sellingPrice || matchedInv.costPrice || 0) * factor;
+          updated.unitPrice = convertAmountToInvoiceCurrency(rawUnitPrice, matchedInv.currency);
         }
 
         if (field === "quantity" || field === "unitPrice" || field === "selectedUnit") {
           const qty = field === "quantity" ? Number(val) : (Number(updated.quantity) || 0);
           const price = field === "unitPrice" ? Number(val) : (Number(updated.unitPrice) || 0);
-          updated.total = qty * price;
+          updated.total = Math.round(qty * price * 100) / 100;
 
           const factor = updated.unitConversionFactor || 1;
           const baseUnitName = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
           const currentUnit = updated.selectedUnit || baseUnitName;
           updated.baseUnitQuantity = convertToBaseUnit(qty, currentUnit, baseUnitName, factor);
-          if (matchedInv?.unitHierarchy?.baseUnit) {
-            updated.unitHierarchyBreakdown = `${qty} ${currentUnit} = ${updated.baseUnitQuantity} ${baseUnitName}`;
+          if (matchedInv) {
+            updated.unitHierarchyBreakdown =
+              factor > 1
+                ? `${qty} ${currentUnit} = ${updated.baseUnitQuantity} ${baseUnitName}`
+                : `${qty} ${currentUnit}`;
           }
         }
 
@@ -682,9 +851,53 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   };
 
   const removeInvoiceItem = (id: string) => {
-    if (invItems.length <= 1) return;
     setInvItems((prev) => prev.filter((i) => i.id !== id));
   };
+
+  const addInventoryItemToCart = useCallback(
+    (matchedItem: InventoryItem) => {
+      setCreditControlError(null);
+      const pricing = getItemPricingDetails(matchedItem, invCustomerId);
+      const baseUnit = matchedItem.unitHierarchy?.baseUnit || matchedItem.unit || "حبة";
+      const existingLine = invItems.find(
+        (i) => i.inventoryItemId === matchedItem.id && (!i.selectedUnit || i.selectedUnit === baseUnit)
+      );
+
+      if (existingLine) {
+        updateInvoiceItem(existingLine.id, "quantity", (Number(existingLine.quantity) || 1) + 1);
+      } else {
+        const rawBasePrice = pricing.lastSellingPrice || matchedItem.sellingPrice || matchedItem.costPrice || 0;
+        const unitPriceInCurr = convertAmountToInvoiceCurrency(rawBasePrice, matchedItem.currency);
+        const baseQty = convertToBaseUnit(1, baseUnit, baseUnit, 1);
+
+        const newItem: InvoiceItem = {
+          id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          inventoryItemId: matchedItem.id,
+          materialNumber: matchedItem.code || matchedItem.sku,
+          description: matchedItem.nameAr,
+          selectedUnit: baseUnit,
+          unitConversionFactor: 1,
+          baseUnitQuantity: baseQty,
+          unitHierarchyBreakdown: `1 ${baseUnit}`,
+          quantity: 1,
+          unitPrice: unitPriceInCurr,
+          total: unitPriceInCurr,
+        };
+
+        const hasSingleEmptyRow =
+          invItems.length === 1 && !invItems[0].inventoryItemId && !invItems[0].description && invItems[0].total === 0;
+
+        if (hasSingleEmptyRow) {
+          setInvItems([newItem]);
+        } else {
+          setInvItems((prev) => [...prev, newItem]);
+        }
+      }
+      setBarcodeSearchTerm("");
+      setShowSearchSuggestions(false);
+    },
+    [getItemPricingDetails, invCustomerId, invItems, convertAmountToInvoiceCurrency]
+  );
 
   const handleScanOrAddBarcode = (codeToScan?: string) => {
     const term = (codeToScan || barcodeSearchTerm).trim().toLowerCase();
@@ -694,6 +907,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       (item) =>
         item.code?.toLowerCase() === term ||
         (item as any).barcode?.toLowerCase() === term ||
+        item.sku?.toLowerCase() === term ||
         item.id.toLowerCase() === term ||
         item.nameAr.toLowerCase().includes(term)
     );
@@ -710,40 +924,29 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         if (cat === "CONSIGNMENT") {
           setCreditControlError(`الصنف "${hiddenMatch.nameAr}" مصنف كبضاعة أمانة ولا يُعرض في نقطة البيع.`);
         } else if (cat === "CLEARANCE" && !showClearanceItems) {
-          setCreditControlError(`الصنف "${hiddenMatch.nameAr}" مصنف كبضاعة تصفية؛ فعّل زر "عرض بضاعة التصفية" لإضافته.`);
+          setCreditControlError(`الصنف "${hiddenMatch.nameAr}" مصنف كبضاعة تصفية؛ فعّل زر "بضاعة التصفية" لإضافته.`);
         }
       }
       return;
     }
 
-    if (matchedItem) {
-      const pricing = getItemPricingDetails(matchedItem, invCustomerId);
-      const existingLine = invItems.find((i) => i.inventoryItemId === matchedItem.id);
-
-      if (existingLine) {
-        updateInvoiceItem(existingLine.id, "quantity", (existingLine.quantity || 1) + 1);
-      } else {
-        const hasSingleEmptyRow =
-          invItems.length === 1 && !invItems[0].inventoryItemId && !invItems[0].description && invItems[0].total === 0;
-
-        const newItem: InvoiceItem = {
-          id: `item-${Date.now()}`,
-          inventoryItemId: matchedItem.id,
-          description: matchedItem.nameAr,
-          quantity: 1,
-          unitPrice: pricing.lastSellingPrice || matchedItem.sellingPrice || matchedItem.costPrice || 0,
-          total: pricing.lastSellingPrice || matchedItem.sellingPrice || matchedItem.costPrice || 0,
-        };
-
-        if (hasSingleEmptyRow) {
-          setInvItems([newItem]);
-        } else {
-          setInvItems((prev) => [...prev, newItem]);
-        }
-      }
-      setBarcodeSearchTerm("");
-    }
+    addInventoryItemToCart(matchedItem);
   };
+
+  const smartSearchMatches = useMemo(() => {
+    const q = barcodeSearchTerm.trim().toLowerCase();
+    if (!q) return [];
+    return visibleInventoryItems
+      .filter(
+        (item) =>
+          item.nameAr?.toLowerCase().includes(q) ||
+          item.nameEn?.toLowerCase().includes(q) ||
+          item.code?.toLowerCase().includes(q) ||
+          item.sku?.toLowerCase().includes(q) ||
+          (item as any).barcode?.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [barcodeSearchTerm, visibleInventoryItems]);
 
   // Filter all sales & returns
   const salesAndReturns = mergedInvoices.filter(
@@ -880,56 +1083,121 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     return true;
   }, [invType, getActiveTenantSlug, invPaymentMethod, invRemainingAmount, invGrandTotal]);
 
+  const nextInvoiceNumberPreview = useMemo(() => {
+    const prefix = invType === "SALES" ? "INV-SALES" : "RET-SALES";
+    return `${prefix}-${new Date().getFullYear()}-${(salesAndReturns.length + 1).toString().padStart(4, "0")}`;
+  }, [invType, salesAndReturns.length]);
+
+  const validateBeforeSave = useCallback(
+    async (opts?: { quickWalkIn?: boolean }): Promise<{ ok: boolean; cust?: Customer }> => {
+      setCreditControlError(null);
+      setInvoicePointsError(null);
+
+      if (invItems.length === 0 || invItems.every((i) => !i.description?.trim())) {
+        setCreditControlError("يرجى إضافة صنف واحد على الأقل إلى السلة قبل الحفظ.");
+        return { ok: false };
+      }
+
+      const fallbackWalkIn: Customer = {
+        id: customers[0]?.id || "WALK_IN",
+        code: customers[0]?.code || "CASH-POS",
+        nameAr: "عميل نقدي (بيع سريع)",
+        nameEn: "Walk-in Cash Customer",
+        phone: "",
+        city: "",
+        currentBalance: 0,
+        currency: invCurrency,
+        glAccountId: "110101",
+      };
+
+      const selectedCust = opts?.quickWalkIn
+        ? (customers.find((c) => c.id === invCustomerId) || fallbackWalkIn)
+        : customers.find((c) => c.id === invCustomerId);
+
+      if (!selectedCust) {
+        setCreditControlError("⚠️ يرجى اختيار عميل صحيح أولاً قبل الحفظ.");
+        return { ok: false };
+      }
+
+      if (!opts?.quickWalkIn && selectedCust.id !== "WALK_IN") {
+        const isCreditAllowed = await validateCustomerCreditControl(selectedCust);
+        if (!isCreditAllowed) return { ok: false };
+      }
+
+      const itemsBelowCost = invItems.filter((item) => {
+        const originalInvItem = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
+        if (!originalInvItem) return false;
+        const unitCost = getItemUnitCostInInvoiceCurrency(
+          originalInvItem,
+          item.unitConversionFactor || 1,
+          item.selectedUnit
+        );
+        return (item.unitPrice || 0) < unitCost;
+      });
+
+      if (itemsBelowCost.length > 0) {
+        setShowProfitGuardModal(true);
+        return { ok: false };
+      }
+
+      return { ok: true, cust: selectedCust };
+    },
+    [
+      invItems,
+      customers,
+      invCurrency,
+      invCustomerId,
+      validateCustomerCreditControl,
+      inventoryItems,
+      getItemUnitCostInInvoiceCurrency,
+    ]
+  );
+
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCreditControlError(null);
-
-    if (!invCustomerId) {
-      setCreditControlError("⚠️ يرجى اختيار عميل صحيح أولاً قبل الحفظ.");
-      return;
-    }
-
-    const selectedCust = customers.find((c) => c.id === invCustomerId);
-    if (!selectedCust) {
-      setCreditControlError("⚠️ يرجى اختيار عميل صحيح أولاً قبل الحفظ.");
-      return;
-    }
-
-    const isCreditAllowed = await validateCustomerCreditControl(selectedCust);
-    if (!isCreditAllowed) {
-      return;
-    }
-
-    // Check if any items are sold below cost
-    const itemsBelowCost = invItems.filter((item) => {
-      const originalInvItem = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
-      if (!originalInvItem) return false;
-      return (item.unitPrice || 0) < (originalInvItem.costPrice || 0);
-    });
-
-    if (itemsBelowCost.length > 0) {
-      // Trigger guard modal instead of saving immediately
-      setShowProfitGuardModal(true);
-      return;
-    }
-
-    executeSave();
+    const check = await validateBeforeSave({ quickWalkIn: false });
+    if (!check.ok) return;
+    await executeSave({ quickWalkIn: false, fromProfitOverride: false });
   };
 
-  const executeSave = async () => {
+  const handleQuickCashSale = async () => {
+    const check = await validateBeforeSave({ quickWalkIn: true });
+    if (!check.ok) return;
+    await executeSave({ quickWalkIn: true, fromProfitOverride: false });
+  };
+
+  const executeSave = async (opts?: { quickWalkIn?: boolean; fromProfitOverride?: boolean }) => {
     setInvoicePointsError(null);
     setCreditControlError(null);
-    const cust = customers.find((c) => c.id === invCustomerId);
-    
+
+    const isQuick = Boolean(opts?.quickWalkIn);
+    const fallbackWalkIn: Customer = {
+      id: customers[0]?.id || "WALK_IN",
+      code: customers[0]?.code || "CASH-POS",
+      nameAr: "عميل نقدي (بيع سريع)",
+      nameEn: "Walk-in Cash Customer",
+      phone: "",
+      city: "",
+      currentBalance: 0,
+      currency: invCurrency,
+      glAccountId: "110101",
+    };
+
+    const cust = isQuick
+      ? customers.find((c) => c.id === invCustomerId) || fallbackWalkIn
+      : customers.find((c) => c.id === invCustomerId);
+
     if (!cust) {
       setCreditControlError("⚠️ يرجى اختيار عميل صحيح أولاً قبل الحفظ.");
       return;
     }
 
-    const isCreditAllowed = await validateCustomerCreditControl(cust);
-    if (!isCreditAllowed) {
-      setShowProfitGuardModal(false);
-      return;
+    if (!isQuick && cust.id !== "WALK_IN") {
+      const isCreditAllowed = await validateCustomerCreditControl(cust);
+      if (!isCreditAllowed) {
+        setShowProfitGuardModal(false);
+        return;
+      }
     }
 
     const tenantSlug = getActiveTenantSlug();
@@ -942,8 +1210,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     const prefix = invType === "SALES" ? "INV-SALES" : "RET-SALES";
     const nextNum = `${prefix}-${new Date().getFullYear()}-${(salesAndReturns.length + 1).toString().padStart(4, "0")}`;
 
-    const paidVal = Number(invPaidAmount) || 0;
-    const remainingVal = Math.max(0, invGrandTotal - paidVal);
+    const effectivePaymentMethod: InvoicePaymentMethod = isQuick ? "CASH" : invPaymentMethod;
+    const effectivePaymentAccount = isQuick ? (cashVaults[0]?.glAccountId || "110101") : invPaymentAccountId;
+    const paidVal = isQuick ? invGrandTotal : Number(invPaidAmount) || 0;
+    const remainingVal = Math.max(0, Math.round((invGrandTotal - paidVal) * 100) / 100);
 
     let calculatedStatus: Invoice["status"] = "PENDING";
     if (invType === "SALES_RETURN") {
@@ -954,6 +1224,33 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       calculatedStatus = "PARTIALLY_PAID";
     }
 
+    const normalizedItems: InvoiceItem[] = invItems.map((item) => {
+      const matchedInv = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
+      const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || item.selectedUnit || "حبة";
+      const factor = item.unitConversionFactor || 1;
+      const qty = Number(item.quantity) || 1;
+      const baseQty = convertToBaseUnit(qty, item.selectedUnit || baseUnit, baseUnit, factor);
+      return {
+        ...item,
+        billingQuantity: qty,
+        selectedUnit: item.selectedUnit || baseUnit,
+        unitConversionFactor: factor,
+        baseUnitQuantity: baseQty,
+        unitHierarchyBreakdown:
+          factor > 1 ? `${qty} ${item.selectedUnit || baseUnit} = ${baseQty} ${baseUnit}` : `${qty} ${baseUnit}`,
+      };
+    });
+
+    const baseTotalYER = Math.round(invGrandTotal * (invExchangeRate || 1) * 100) / 100;
+    const currencyMetaNote = !isYerCurrency(invCurrency)
+      ? `[عملة: ${invCurrency} | سعر الصرف: ${invExchangeRate} | المعادل الأساسي YER: ${baseTotalYER.toLocaleString()}]`
+      : "";
+    const quickSaleTag = isQuick ? "[بيع سريع - بدون فاتورة]" : "";
+    const overrideTag = opts?.fromProfitOverride ? `[تجاوز مبيعات تحت التكلفة: ${overrideReason}]` : "";
+    const combinedNotes = [invNotes?.trim(), quickSaleTag, currencyMetaNote, overrideTag]
+      .filter(Boolean)
+      .join(" ");
+
     const defaultBranchId = getUserDefaultBranchId(tenantSlug);
 
     const newInvoice: Invoice = {
@@ -961,6 +1258,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       invoiceNumber: nextNum,
       type: invType,
       date: invDate,
+      billingDate: invDate,
       dueDate: invDueDate,
       branchId: defaultBranchId,
       partyId: cust.id,
@@ -968,9 +1266,11 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       customerId: cust.id,
       customerName: cust.nameAr || cust.name || "عميل عام",
       currency: invCurrency,
-      exchangeRate: invExchangeRate,
-      items: invItems,
+      documentCurrency: invCurrency,
+      exchangeRate: invExchangeRate || 1,
+      items: normalizedItems,
       subtotal: invSubtotal,
+      netValue: invSubtotal - invDiscount,
       discountTotal: invDiscount,
       discountAmount: invDiscount,
       taxTotal: invTaxAmount,
@@ -981,21 +1281,21 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       totalAmount: invGrandTotal,
       paidAmount: paidVal,
       remainingAmount: remainingVal,
-      paymentMethod: invPaymentMethod,
-      walletName: invPaymentMethod.startsWith("WALLET") ? invWalletName : undefined,
-      walletNumber: invPaymentMethod.startsWith("WALLET") ? invWalletNumber : undefined,
-      walletEmail: invPaymentMethod.startsWith("WALLET") ? invWalletEmail : undefined,
-      paymentAccountId: invPaymentAccountId,
+      paymentMethod: effectivePaymentMethod,
+      walletName: effectivePaymentMethod.startsWith("WALLET") ? invWalletName : undefined,
+      walletNumber: effectivePaymentMethod.startsWith("WALLET") ? invWalletNumber : undefined,
+      walletEmail: effectivePaymentMethod.startsWith("WALLET") ? invWalletEmail : undefined,
+      paymentAccountId: effectivePaymentAccount,
       originalInvoiceNumber: invOriginalNumber || undefined,
       returnReason: invType === "SALES_RETURN" ? invReturnReason : undefined,
       status: calculatedStatus,
       paymentTerms: invTerms,
-      notes: invNotes ? `${invNotes} [تجاوز مبيعات: ${overrideReason}]` : `[تجاوز مبيعات تحت التكلفة: ${overrideReason}]`,
+      notes: combinedNotes || undefined,
       qrCodeData: generateZatcaQr(
-        "مجموعة بدر زياد التجارية المحدودة", 
-        "300000000000003", 
-        new Date().toISOString(), 
-        invGrandTotal.toString(), 
+        "مجموعة بدر زياد التجارية المحدودة",
+        "300000000000003",
+        new Date().toISOString(),
+        invGrandTotal.toString(),
         invTaxAmount.toString()
       ),
     };
@@ -1003,26 +1303,40 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     // أولاً: حفظ الفاتورة في state_data كما هو معتاد لضمان العمل دون اتصال
     onSaveInvoice(newInvoice);
 
-    // ثانياً: استدعاء دالة createInvoice لحفظ الفاتورة وبنودها في Supabase
+    // ثانياً: استدعاء دالة createInvoice لحفظ الفاتورة وبنودها في Supabase (بالعملة الأساسية أو الأصلية مع المعادل)
     const invoiceData = {
       tenant_slug: tenantSlug,
       branch_id: defaultBranchId,
-      customer_id: cust.id,
+      customer_id: cust.id === "WALK_IN" ? null : cust.id,
       invoice_number: nextNum,
       date: invDate,
       due_date: invDueDate || null,
-      total_amount: invGrandTotal,
+      total_amount: baseTotalYER,
       status: calculatedStatus.toLowerCase(),
-      payment_method: invPaymentMethod,
+      payment_method: effectivePaymentMethod,
       notes: newInvoice.notes || null,
     };
 
-    const itemsData = (invItems || []).map((item) => ({
+    const itemsData = (normalizedItems || []).map((item) => ({
       description: item.description || "بند مبيعات",
-      quantity: Number(item.quantity) || 1,
+      quantity: Number(item.baseUnitQuantity || item.quantity) || 1,
       unit_price: Number(item.unitPrice) || 0,
       total: Number(item.total) || 0,
     }));
+
+    const finalizeUiAfterSave = (noticeText: string, type: "success" | "warning") => {
+      setPosToastNotice({ type, text: noticeText });
+      if (autoPrintOnSave) {
+        onPrintDocument("INVOICE", newInvoice);
+      }
+      setShowAddInvoiceModal(false);
+      setShowProfitGuardModal(false);
+      setManagerPasscode("");
+      setPasscodeError("");
+      if (viewMode === "POS") {
+        handleNewInvoice();
+      }
+    };
 
     // في وضع عدم الاتصال: الحفظ في localforage تحت مفتاح pending_offline_sales
     if (!isOnline) {
@@ -1041,15 +1355,12 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         type: "warning",
         text: `تم حفظ الفاتورة (${nextNum}) في الذاكرة المحلية (وضع الأوفلاين) وستُرفع تلقائياً إلى السحابة فور عودة الإنترنت.`,
       });
-      setShowAddInvoiceModal(false);
-      setShowProfitGuardModal(false);
-      setManagerPasscode("");
-      setPasscodeError("");
+      finalizeUiAfterSave(`تم حفظ العملية (${nextNum}) محلياً (أوفلاين).`, "warning");
       return;
     }
 
     // عند الاتصال: الحفظ في Supabase مع احتياطي محلي عند فشل الشبكة
-    createInvoice(invoiceData, itemsData)
+    createInvoice(invoiceData as any, itemsData)
       .then(async (res) => {
         if (res.error) {
           const nextQueue = await enqueueOfflineSale({
@@ -1077,13 +1388,13 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           });
 
           // إرسال إشعار واتساب تلقائي إن توفر رقم العميل
-          const customer = customers.find((c) => c.id === invCustomerId);
+          const customer = customers.find((c) => c.id === cust.id);
           if (customer && customer.phone && customer.phone.trim() !== "") {
             const previousBalance =
               customer.currentBalance !== undefined
                 ? customer.currentBalance
                 : (customer as any).balance || 0;
-            const currentPaid = Number(invPaidAmount) || 0;
+            const currentPaid = paidVal;
             const currentRemaining = Number(invGrandTotal) - currentPaid;
             const remainingBalance = previousBalance + currentRemaining;
 
@@ -1127,10 +1438,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         console.warn("⚠️ تعذر الاتصال بالسحابة؛ تم حفظ الفاتورة في pending_offline_sales:", err);
       });
 
-    setShowAddInvoiceModal(false);
-    setShowProfitGuardModal(false);
-    setManagerPasscode("");
-    setPasscodeError("");
+    finalizeUiAfterSave(
+      isQuick ? `تم تنفيذ البيع السريع (${nextNum}) بنجاح.` : `تم حفظ وترحيل الفاتورة (${nextNum}) بنجاح.`,
+      "success"
+    );
   };
 
   const getPaymentMethodLabel = (method?: InvoicePaymentMethod, walletName?: string) => {
@@ -1169,9 +1480,763 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     }
   };
 
+  const todayShiftStats = useMemo(() => {
+    const todayOps = salesAndReturns.filter((inv) => inv.date === invDate);
+    const sales = todayOps.filter((i) => i.type === "SALES");
+    const returns = todayOps.filter((i) => i.type === "SALES_RETURN");
+    const grossSales = sales.reduce((s, i) => s + (i.totalAmount || 0), 0);
+    const totalRet = returns.reduce((s, i) => s + (i.totalAmount || 0), 0);
+    const cashCollected = sales.reduce(
+      (s, i) => s + (i.paidAmount !== undefined ? i.paidAmount : i.status === "PAID" ? i.totalAmount : 0),
+      0
+    );
+    const creditRemaining = sales.reduce((s, i) => s + (i.remainingAmount || 0), 0);
+    return {
+      count: todayOps.length,
+      salesCount: sales.length,
+      returnsCount: returns.length,
+      grossSales,
+      totalRet,
+      netSales: grossSales - totalRet,
+      cashCollected,
+      creditRemaining,
+    };
+  }, [salesAndReturns, invDate]);
+
+  const activePaymentSummary = getPaymentMethodLabel(invPaymentMethod, invWalletName);
+  const ActivePaymentIcon = activePaymentSummary.icon;
+
   return (
-    <div className="min-h-screen bg-[#0A192F] text-slate-100 space-y-6 animate-in fade-in duration-300 p-1 sm:p-2">
-      {/* Top Header & Action */}
+    <div className="min-h-screen bg-[#0A192F] text-slate-100 space-y-4 animate-in fade-in duration-300 p-1 sm:p-2" dir="rtl">
+      {viewMode === "POS" ? (
+        <div className="flex flex-col min-h-[calc(100vh-2rem)] max-w-6xl mx-auto w-full gap-3.5 pb-4">
+          {/* 1. SAP FIORI TOP BAR */}
+          <header className="bg-[#112240] border border-[#1E3A8A]/60 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3 relative z-30">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {/* Right Side: Hamburger Menu & POS Mode Title */}
+              <div className="flex items-center gap-2.5">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowTopMenu((prev) => !prev)}
+                    aria-label="قائمة أدوات الكاشير"
+                    className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#C9A227]/60 text-[#C9A227] flex items-center justify-center gap-2 font-bold text-sm transition-colors cursor-pointer"
+                  >
+                    <Menu className="w-5 h-5" />
+                    <span className="hidden sm:inline text-xs">القائمة</span>
+                  </button>
+
+                  {showTopMenu && (
+                    <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-[#112240] border border-[#C9A227]/50 shadow-2xl py-1.5 z-50">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTopMenu(false);
+                          setShowPaymentToolsModal(true);
+                        }}
+                        className="w-full min-h-[42px] px-4 py-2 text-right text-xs font-bold text-slate-100 hover:bg-[#1E3A8A]/50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <Wallet className="w-4 h-4 text-[#C9A227]" />
+                        <span>أدوات الدفع والمحافظ</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTopMenu(false);
+                          setActiveTab("ALL");
+                          setViewMode("REPORTS");
+                        }}
+                        className="w-full min-h-[42px] px-4 py-2 text-right text-xs font-bold text-slate-100 hover:bg-[#1E3A8A]/50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <BarChart3 className="w-4 h-4 text-cyan-400" />
+                        <span>تقارير المبيعات</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTopMenu(false);
+                          setActiveTab("EINVOICE");
+                          setViewMode("REPORTS");
+                        }}
+                        className="w-full min-h-[42px] px-4 py-2 text-right text-xs font-bold text-slate-100 hover:bg-[#1E3A8A]/50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <QrCode className="w-4 h-4 text-purple-400" />
+                        <span>الفاتورة الإلكترونية (ZATCA)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTopMenu(false);
+                          setShowPrintSettingsModal(true);
+                        }}
+                        className="w-full min-h-[42px] px-4 py-2 text-right text-xs font-bold text-slate-100 hover:bg-[#1E3A8A]/50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <Printer className="w-4 h-4 text-emerald-400" />
+                        <span>إعدادات الطباعة</span>
+                      </button>
+
+                      <div className="my-1 border-t border-[#1E3A8A]/50" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTopMenu(false);
+                          setShowShiftCloseModal(true);
+                        }}
+                        className="w-full min-h-[42px] px-4 py-2 text-right text-xs font-bold text-rose-300 hover:bg-rose-500/15 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <Lock className="w-4 h-4 text-rose-400" />
+                        <span>إغلاق الوردية</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Sale / Return Type Switch */}
+                <div className="flex items-center p-1 bg-[#0A192F] rounded-xl border border-[#1E3A8A]/60">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInvType("SALES");
+                      setInvPaymentMethod("CASH");
+                      setIsManualPaidOverride(false);
+                    }}
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      invType === "SALES"
+                        ? "bg-[#C9A227] text-[#0A192F] font-black"
+                        : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    بيع
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInvType("SALES_RETURN");
+                      setInvPaymentMethod("CREDIT");
+                      setIsManualPaidOverride(true);
+                      setInvPaidAmount(0);
+                    }}
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      invType === "SALES_RETURN"
+                        ? "bg-rose-500 text-white font-black"
+                        : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    مرتجع
+                  </button>
+                </div>
+              </div>
+
+              {/* Center / Metadata: Invoice Number, Date, Currency */}
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                <div className="px-3 py-1.5 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 flex items-center gap-2 min-h-[40px]">
+                  <span className="text-[11px] text-slate-400 font-bold">رقم الفاتورة:</span>
+                  <span className="text-xs sm:text-sm font-mono tabular-nums font-black text-[#C9A227]">
+                    {nextInvoiceNumberPreview}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 min-h-[40px]">
+                  <Calendar className="w-3.5 h-3.5 text-[#C9A227] shrink-0" />
+                  <input
+                    type="date"
+                    value={invDate}
+                    onChange={(e) => setInvDate(e.target.value)}
+                    aria-label="تاريخ الفاتورة"
+                    className="bg-transparent text-xs font-mono tabular-nums text-slate-100 focus:outline-none cursor-pointer"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={invCurrency}
+                    onChange={(e) => handleCurrencyChange(e.target.value as CurrencyCode)}
+                    aria-label="العملة"
+                    className="min-h-[40px] bg-[#0A192F] border border-[#C9A227]/60 rounded-xl px-2.5 py-1.5 text-xs font-bold text-[#C9A227] focus:outline-none focus:border-[#C9A227] cursor-pointer"
+                  >
+                    {availableCurrencies.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.name} ({c.symbol})
+                      </option>
+                    ))}
+                  </select>
+
+                  {!isYerCurrency(invCurrency) && (
+                    <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#0A192F] border border-amber-500/50 min-h-[40px]">
+                      <span className="text-[10px] text-amber-300 font-bold whitespace-nowrap">الصرف:</span>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        value={invExchangeRate}
+                        onChange={(e) => setInvExchangeRate(Number(e.target.value) || 1)}
+                        aria-label="سعر الصرف مقابل الريال اليمني"
+                        className="w-16 bg-transparent text-xs font-mono tabular-nums font-bold text-amber-300 text-center focus:outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Left Side: Online badge & Back */}
+              <div className="flex items-center gap-2">
+                <OnlineStatusBadge tenantSlug={getActiveTenantSlug()} className="min-h-[40px]" />
+                <BackButton className="min-h-[40px] px-3 whitespace-nowrap" />
+              </div>
+            </div>
+
+            {/* Customer & Payment Trigger Strip */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-[#1E3A8A]/40">
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <div className="flex-1 min-w-0">
+                  <Combobox
+                    options={customerOptions}
+                    value={invCustomerId}
+                    onChange={(val) => {
+                      setInvCustomerId(val);
+                      setCreditControlError(null);
+                    }}
+                    placeholder="اختر العميل أو ابحث بالاسم / الهاتف..."
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickAddCustomer(true)}
+                  title="إضافة عميل جديد"
+                  className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#C9A227]/50 text-[#C9A227] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <UserPlus className="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowPaymentToolsModal(true)}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/70 text-slate-100 text-xs font-bold flex items-center justify-between sm:justify-center gap-2 transition-colors cursor-pointer shrink-0"
+              >
+                <span className="flex items-center gap-1.5">
+                  <ActivePaymentIcon className="w-4 h-4 text-[#C9A227]" />
+                  <span>{activePaymentSummary.label}</span>
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-emerald-400">
+                  {invRemainingAmount === 0 ? "مسدد" : `متبقي: ${formatNumberOnly(invRemainingAmount)}`}
+                </span>
+              </button>
+            </div>
+
+            {invType === "SALES_RETURN" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-rose-500/30">
+                <input
+                  type="text"
+                  value={invOriginalNumber}
+                  onChange={(e) => setInvOriginalNumber(e.target.value)}
+                  placeholder="رقم الفاتورة الأصلية (اختياري)..."
+                  className="min-h-[40px] bg-[#0A192F] border border-rose-500/40 rounded-xl px-3 text-xs font-mono text-slate-100 focus:outline-none focus:border-rose-400"
+                />
+                <input
+                  type="text"
+                  value={invReturnReason}
+                  onChange={(e) => setInvReturnReason(e.target.value)}
+                  placeholder="سبب المرتجع..."
+                  className="min-h-[40px] bg-[#0A192F] border border-rose-500/40 rounded-xl px-3 text-xs text-slate-100 focus:outline-none focus:border-rose-400"
+                />
+              </div>
+            )}
+          </header>
+
+          {/* 2. SMART SEARCH BAR WITH + ADD BUTTON */}
+          <div className="relative z-20">
+            <div className="flex items-center gap-2 bg-[#112240] border-2 border-[#C9A227]/70 focus-within:border-[#C9A227] rounded-2xl p-1.5 shadow-lg">
+              <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                <Barcode className="w-5 h-5 text-[#C9A227] shrink-0" />
+                <input
+                  type="text"
+                  value={barcodeSearchTerm}
+                  onFocus={() => setShowSearchSuggestions(true)}
+                  onChange={(e) => {
+                    setBarcodeSearchTerm(e.target.value);
+                    setShowSearchSuggestions(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleScanOrAddBarcode();
+                    } else if (e.key === "Escape") {
+                      setShowSearchSuggestions(false);
+                    }
+                  }}
+                  placeholder="البحث الذكي: اكتب اسم الصنف أو امسح الباركود لإضافته..."
+                  className="flex-1 min-h-[42px] bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none"
+                />
+                {barcodeSearchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBarcodeSearchTerm("");
+                      setShowSearchSuggestions(false);
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-white cursor-pointer"
+                    aria-label="مسح البحث"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {invType === "SALES" && (
+                <button
+                  type="button"
+                  onClick={() => setShowClearanceItems((prev) => !prev)}
+                  title="عرض أو إخفاء بضاعة التصفية"
+                  className={`hidden sm:flex min-h-[42px] px-3 rounded-xl text-xs font-bold items-center gap-1.5 border transition-colors cursor-pointer ${
+                    showClearanceItems
+                      ? "bg-[#C9A227]/20 text-[#C9A227] border-[#C9A227]"
+                      : "bg-[#0A192F] text-slate-300 border-[#1E3A8A]/60 hover:text-white"
+                  }`}
+                >
+                  <Filter className="w-3.5 h-3.5" />
+                  <span>التصفية</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveRowForItemAdd(null);
+                  setShowQuickAddItem(true);
+                }}
+                title="إضافة صنف جديد للمخزون (+)"
+                aria-label="إضافة صنف جديد"
+                className="min-w-[44px] min-h-[44px] px-3.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] font-black text-base flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer shrink-0"
+              >
+                <Plus className="w-5 h-5 stroke-[2.5]" />
+                <span className="hidden sm:inline text-xs font-black">صنف جديد</span>
+              </button>
+            </div>
+
+            {/* Smart Search Instant Dropdown */}
+            {showSearchSuggestions && barcodeSearchTerm.trim() !== "" && (
+              <div className="absolute left-0 right-0 mt-1.5 bg-[#112240] border border-[#C9A227]/60 rounded-2xl shadow-2xl overflow-hidden max-h-80 overflow-y-auto z-40 divide-y divide-[#1E3A8A]/40">
+                {smartSearchMatches.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-center gap-2">
+                    <span>لا توجد أصناف مطابقة لـ "{barcodeSearchTerm}"</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSearchSuggestions(false);
+                        setActiveRowForItemAdd(null);
+                        setShowQuickAddItem(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#0A192F] font-bold text-xs cursor-pointer"
+                    >
+                      + إضافة كصنف جديد
+                    </button>
+                  </div>
+                ) : (
+                  smartSearchMatches.map((item) => {
+                    const p = getItemPricingDetails(item, invCustomerId);
+                    const priceInCurr = convertAmountToInvoiceCurrency(p.lastSellingPrice, item.currency);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => addInventoryItemToCart(item)}
+                        className="w-full px-4 py-3 text-right hover:bg-[#1E3A8A]/40 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-sm text-white truncate">{item.nameAr}</div>
+                          <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5">
+                            {item.code || item.sku} · المتوفر: {formatItemAvailableStock(item)}
+                          </div>
+                        </div>
+                        <div className="text-left shrink-0">
+                          <div className="font-mono tabular-nums font-black text-sm text-[#C9A227]">
+                            {formatMoney(priceInCurr, invCurrency, availableCurrencies)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">اضغط للإضافة</div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Notices & Alerts */}
+          {(creditControlError || invoicePointsError || posToastNotice || pendingOfflineInvoices.length > 0 || !isOnline) && (
+            <div className="space-y-2">
+              {creditControlError && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/50 text-rose-200 text-xs font-bold flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{creditControlError}</span>
+                  </span>
+                  <button type="button" onClick={() => setCreditControlError(null)} className="text-rose-300 hover:text-white cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {invoicePointsError && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/50 text-rose-200 text-xs font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{invoicePointsError}</span>
+                </div>
+              )}
+
+              {posToastNotice && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+                    posToastNotice.type === "success"
+                      ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-200"
+                      : posToastNotice.type === "warning"
+                      ? "bg-amber-500/15 border-amber-500/50 text-amber-200"
+                      : "bg-rose-500/15 border-rose-500/50 text-rose-200"
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{posToastNotice.text}</span>
+                  </span>
+                  <button type="button" onClick={() => setPosToastNotice(null)} className="opacity-70 hover:opacity-100 cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {(pendingOfflineInvoices.length > 0 || !isOnline) && (
+                <div className="p-2.5 rounded-xl bg-[#112240] border border-amber-500/40 text-amber-200 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      {!isOnline
+                        ? "وضع عدم الاتصال: تحفظ الفواتير محلياً وتتم مزامنتها تلقائياً عند عودة الشبكة."
+                        : `توجد ${pendingOfflineInvoices.length} فاتورة أوفلاين بانتظار المزامنة.`}
+                    </span>
+                  </span>
+                  {pendingOfflineInvoices.length > 0 && isOnline && (
+                    <button
+                      type="button"
+                      disabled={isSyncingOffline}
+                      onClick={handleSyncOfflineQueue}
+                      className="px-3 py-1 rounded-lg bg-[#C9A227] text-[#0A192F] font-black text-[11px] cursor-pointer disabled:opacity-60"
+                    >
+                      {isSyncingOffline ? "جاري المزامنة..." : "مزامنة الآن"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. CART ITEMS AREA (EMPTY STATE OR 2-ROW CARDS) */}
+          <div className="flex-1 space-y-2.5">
+            {invItems.length === 0 ? (
+              <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-2xl p-6 sm:p-10 text-center space-y-5 shadow-lg">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-[#0A192F] border border-[#C9A227]/50 text-[#C9A227] flex items-center justify-center">
+                  <ShoppingBag className="w-8 h-8" />
+                </div>
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <h2 className="text-base sm:text-lg font-black text-white">
+                    نقطة البيع جاهزة لبدء عملية جديدة
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-400">
+                    امسح الباركود أو ابحث عن الصنف في الشريط العلوي لإضافته، أو أضف صنفاً جديداً عبر زر (+).
+                  </p>
+                </div>
+
+                {visibleInventoryItems.length > 0 && (
+                  <div className="pt-3 border-t border-[#1E3A8A]/40 space-y-2.5">
+                    <div className="text-xs font-bold text-slate-300">إضافة سريعة من الأصناف المتوفرة:</div>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {visibleInventoryItems.slice(0, 6).map((quickItem) => {
+                        const qPrice = convertAmountToInvoiceCurrency(
+                          getItemPricingDetails(quickItem, invCustomerId).lastSellingPrice,
+                          quickItem.currency
+                        );
+                        return (
+                          <button
+                            key={quickItem.id}
+                            type="button"
+                            onClick={() => addInventoryItemToCart(quickItem)}
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/70 hover:border-[#C9A227]/60 text-right transition-colors cursor-pointer"
+                          >
+                            <div className="text-xs font-bold text-slate-100">{quickItem.nameAr}</div>
+                            <div className="text-[11px] font-mono tabular-nums text-[#C9A227]">
+                              {formatMoney(qPrice, invCurrency, availableCurrencies)}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              invItems.map((item) => {
+                const selInv = inventoryItems.find((inv) => inv.id === item.inventoryItemId);
+                const pricing = selInv ? getItemPricingDetails(selInv, invCustomerId) : null;
+                const baseUnit = selInv?.unitHierarchy?.baseUnit || selInv?.unit || "حبة";
+                const factor = item.unitConversionFactor || 1;
+                const levels =
+                  selInv?.unitHierarchy?.levels && selInv.unitHierarchy.levels.length > 0
+                    ? selInv.unitHierarchy.levels
+                    : [{ level: 1, unitName: baseUnit, cumulativeFactor: 1 }];
+
+                const unitCost = selInv
+                  ? getItemUnitCostInInvoiceCurrency(selInv, factor, item.selectedUnit)
+                  : 0;
+                const currentPrice = Number(item.unitPrice) || 0;
+                const profitDiff = currentPrice - unitCost;
+                const profitPercent = unitCost > 0 ? (profitDiff / unitCost) * 100 : 0;
+                const isLoss = selInv && unitCost > 0 && currentPrice < unitCost;
+
+                const lastPurchaseInUnit = pricing
+                  ? convertAmountToInvoiceCurrency(pricing.purchasePrice * factor, selInv?.currency)
+                  : 0;
+                const lastSaleInUnit = pricing
+                  ? convertAmountToInvoiceCurrency(pricing.lastSellingPrice * factor, selInv?.currency)
+                  : 0;
+
+                const baseQtyNeeded =
+                  item.baseUnitQuantity ??
+                  convertToBaseUnit(Number(item.quantity) || 0, item.selectedUnit || baseUnit, baseUnit, factor);
+                const exceedsStock = Boolean(selInv && invType === "SALES" && baseQtyNeeded > (selInv.quantityOnHand || 0));
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`bg-[#112240] rounded-2xl p-3 sm:p-4 border transition-colors shadow-md space-y-2 ${
+                      isLoss
+                        ? "border-rose-500/70"
+                        : "border-[#1E3A8A]/60 hover:border-[#C9A227]/50"
+                    }`}
+                  >
+                    {/* ROW 1: Name | Qty + Unit | Price | Line Total + Delete */}
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-bold text-sm sm:text-base text-white truncate">
+                          {item.description || "صنف"}
+                        </div>
+                        {selInv?.code && (
+                          <div className="text-[11px] font-mono text-slate-400">
+                            {selInv.code}
+                            {factor > 1 && (
+                              <span className="text-[#C9A227] mr-2">
+                                (= {baseQtyNeeded} {baseUnit})
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Quantity + Unit Selector */}
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="any"
+                            value={item.quantity}
+                            onChange={(e) => updateInvoiceItem(item.id, "quantity", e.target.value)}
+                            aria-label="الكمية"
+                            className="w-18 sm:w-20 min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/70 rounded-xl px-2 text-xs sm:text-sm font-mono tabular-nums font-bold text-white text-center focus:outline-none focus:border-[#C9A227]"
+                          />
+                          {selInv ? (
+                            <select
+                              value={item.selectedUnit || baseUnit}
+                              onChange={(e) => updateInvoiceItem(item.id, "selectedUnit", e.target.value)}
+                              aria-label="وحدة البيع"
+                              className="min-h-[40px] bg-[#0A192F] border border-[#C9A227]/60 rounded-xl px-2.5 text-xs font-bold text-[#C9A227] focus:outline-none focus:border-[#C9A227] cursor-pointer"
+                            >
+                              {levels.map((lvl) => (
+                                <option key={`${lvl.level}-${lvl.unitName}`} value={lvl.unitName}>
+                                  {lvl.unitName}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-xs text-slate-400 px-2">{item.selectedUnit || "وحدة"}</span>
+                          )}
+                        </div>
+
+                        {/* Unit Price */}
+                        <div className="flex items-center gap-1">
+                          <span className="text-[11px] text-slate-400 sm:hidden">السعر:</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={item.unitPrice}
+                            onChange={(e) => updateInvoiceItem(item.id, "unitPrice", e.target.value)}
+                            aria-label="سعر الوحدة"
+                            className="w-24 sm:w-28 min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/70 rounded-xl px-2.5 text-xs sm:text-sm font-mono tabular-nums font-bold text-slate-100 text-left focus:outline-none focus:border-[#C9A227]"
+                          />
+                        </div>
+
+                        {/* Line Total */}
+                        <div className="min-w-[84px] text-left font-mono tabular-nums font-black text-sm sm:text-base text-[#C9A227]">
+                          {formatNumberOnly(item.total)}
+                        </div>
+
+                        {/* Delete Button */}
+                        <button
+                          type="button"
+                          onClick={() => removeInvoiceItem(item.id)}
+                          aria-label="حذف الصنف"
+                          className="min-w-[40px] min-h-[40px] rounded-xl bg-[#0A192F] hover:bg-rose-500/20 border border-[#1E3A8A]/60 hover:border-rose-500/50 text-rose-400 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* ROW 2: Profit % · Available Stock · Cost · Last Purchase · Last Sale */}
+                    {selInv && (
+                      <div className="pt-2 border-t border-[#1E3A8A]/40 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                        <span
+                          className={`font-mono tabular-nums font-bold ${
+                            isLoss ? "text-rose-400" : "text-emerald-400"
+                          }`}
+                        >
+                          الربح: {profitPercent >= 0 ? "+" : ""}
+                          {profitPercent.toFixed(1)}%
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span
+                          className={`font-medium tabular-nums ${
+                            exceedsStock ? "text-amber-400 font-bold" : "text-slate-300"
+                          }`}
+                        >
+                          المتوفر: {formatItemAvailableStock(selInv)}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400 font-mono tabular-nums">
+                          التكلفة: {formatNumberOnly(unitCost)}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400 font-mono tabular-nums">
+                          آخر شراء: {formatNumberOnly(lastPurchaseInUnit)}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <button
+                          type="button"
+                          onClick={() => updateInvoiceItem(item.id, "unitPrice", lastSaleInUnit)}
+                          title="انقر لتطبيق آخر سعر بيع"
+                          className="text-slate-300 hover:text-[#C9A227] font-mono tabular-nums underline-offset-2 hover:underline cursor-pointer"
+                        >
+                          آخر بيع: {formatNumberOnly(lastSaleInUnit)}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* 4. STICKY FOOTER (#0A192F + #C9A227 BORDER) */}
+          <footer className="sticky bottom-0 z-30 bg-[#0A192F]/95 backdrop-blur-md border-t-2 border-[#C9A227] rounded-2xl p-3 sm:p-4 shadow-2xl space-y-3">
+            {/* Totals Bar */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 items-center text-xs">
+              <div className="bg-[#112240] rounded-xl px-3 py-2 border border-[#1E3A8A]/50 flex items-center justify-between">
+                <span className="text-slate-400 font-bold">المجموع</span>
+                <span className="font-mono tabular-nums font-bold text-slate-100">
+                  {formatNumberOnly(invSubtotal)}
+                </span>
+              </div>
+
+              <div className="bg-[#112240] rounded-xl px-3 py-1.5 border border-[#1E3A8A]/50 flex items-center justify-between gap-2">
+                <span className="text-slate-400 font-bold shrink-0">الخصم</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={invDiscount}
+                  onChange={(e) => setInvDiscount(Number(e.target.value) || 0)}
+                  aria-label="الخصم"
+                  className="w-20 bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg px-2 py-1 text-xs font-mono tabular-nums font-bold text-rose-300 text-left focus:outline-none focus:border-[#C9A227]"
+                />
+              </div>
+
+              <div className="bg-[#112240] rounded-xl px-3 py-1.5 border border-[#1E3A8A]/50 flex items-center justify-between gap-2">
+                <span className="text-slate-400 font-bold shrink-0">الضريبة</span>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={invTaxRate}
+                    onChange={(e) => setInvTaxRate(Number(e.target.value) || 0)}
+                    aria-label="نسبة الضريبة"
+                    className="bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg px-1.5 py-1 text-[11px] font-mono text-slate-200 focus:outline-none cursor-pointer"
+                  >
+                    <option value={0}>0%</option>
+                    <option value={5}>5%</option>
+                    <option value={15}>15%</option>
+                  </select>
+                  <span className="font-mono tabular-nums font-bold text-emerald-400">
+                    {formatNumberOnly(invTaxAmount)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="bg-[#112240] rounded-xl px-3 py-2 border border-[#C9A227]/60 flex items-center justify-between gap-2">
+                <span className="text-[#C9A227] font-black">الصافي</span>
+                <div className="text-left">
+                  <div className="font-mono tabular-nums font-black text-sm sm:text-base text-[#C9A227]">
+                    {formatMoney(invGrandTotal, invCurrency, availableCurrencies)}
+                  </div>
+                  {!isYerCurrency(invCurrency) && (
+                    <div className="text-[10px] font-mono tabular-nums text-slate-300">
+                      ≈ {baseGrandTotalYER.toLocaleString()} ر.ي
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={handleNewInvoice}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#112240] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/70 text-slate-100 text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4 text-[#C9A227]" />
+                <span>فاتورة جديدة</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleQuickCashSale}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border-2 border-[#C9A227] text-[#C9A227] text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Zap className="w-4 h-4" />
+                <span>بيع سريع - بدون فاتورة</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const check = await validateBeforeSave({ quickWalkIn: false });
+                  if (check.ok) {
+                    await executeSave({ quickWalkIn: false, fromProfitOverride: false });
+                  }
+                }}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs sm:text-sm font-black shadow-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{invType === "SALES_RETURN" ? "حفظ وترحيل المرتجع" : "حفظ وترحيل الفاتورة"}</span>
+              </button>
+            </div>
+          </footer>
+        </div>
+      ) : (
+        <>
+      {/* Top Header & Action (Reports & Archive View) */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-[#112240] p-5 rounded-xl border border-[#1E3A8A]/50 shadow-lg shadow-black/20">
         <div>
           <div className="flex items-center gap-3">
@@ -1180,7 +2245,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             </div>
             <div>
               <h1 className="page-title text-xl lg:text-2xl font-extrabold text-white flex flex-wrap items-center gap-2">
-                فواتير المبيعات ومرتجع المبيعات
+                تقارير وفواتير المبيعات والمرتجعات
                 <span className="text-xs px-2.5 py-0.5 rounded-lg bg-[#0A192F] text-[#C9A227] border border-[#1E3A8A]/60 font-mono">
                   Sales & Returns Hub
                 </span>
@@ -1193,6 +2258,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full lg:w-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode("POS")}
+            className="min-h-[40px] px-4 py-2 whitespace-nowrap flex items-center justify-center gap-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs sm:text-sm font-black shadow-lg transition-all cursor-pointer"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>العودة إلى نقطة البيع (POS)</span>
+          </button>
           <OnlineStatusBadge tenantSlug={getActiveTenantSlug()} className="min-h-[40px] justify-center" />
           <BackButton className="min-h-[40px] px-3 whitespace-nowrap" />
           {/* Electronic Invoicing & Barcode Quick Button */}
@@ -1211,7 +2284,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           {/* Main Prominent Action Button */}
           <button
             onClick={() => handleOpenAddModal("SALES")}
-            className="flex-1 sm:flex-none min-h-[40px] px-4 py-2 whitespace-nowrap flex items-center justify-center gap-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs sm:text-sm font-black shadow-lg transition-all transform active:scale-95 cursor-pointer"
+            className="flex-1 sm:flex-none min-h-[40px] px-4 py-2 whitespace-nowrap flex items-center justify-center gap-2 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/50 text-[#C9A227] border border-[#C9A227]/60 text-xs sm:text-sm font-black shadow-lg transition-all transform active:scale-95 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>إنشاء فاتورة مبيعات أو مرتجع</span>
@@ -1855,6 +2928,8 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       </div>
       </>
       )}
+      </>
+      )}
 
       {/* CREATE INVOICE OR RETURN MODAL */}
       <WindowModal
@@ -2035,10 +3110,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                   </label>
                   <select
                     value={invCurrency}
-                    onChange={(e) => setInvCurrency(e.target.value as CurrencyCode)}
+                    onChange={(e) => handleCurrencyChange(e.target.value as CurrencyCode)}
                     className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-blue-500 font-mono transition-colors"
                   >
-                    {currencies.map((c) => (
+                    {availableCurrencies.map((c) => (
                       <option key={c.code} value={c.code}>
                         {c.name} ({c.symbol})
                       </option>
@@ -3132,10 +4207,15 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         defaultCategory="مواد بناء وأسمنت"
         onItemCreated={(newItem) => {
           onAddInventoryItem?.(newItem);
+          const baseUnit = newItem.unitHierarchy?.baseUnit || newItem.unit || "حبة";
+          const convertedPrice = convertAmountToInvoiceCurrency(
+            newItem.sellingPrice || newItem.costPrice || 0,
+            newItem.currency
+          );
           if (activeRowForItemAdd) {
             updateInvoiceItem(activeRowForItemAdd, "inventoryItemId", newItem.id);
             updateInvoiceItem(activeRowForItemAdd, "description", newItem.nameAr);
-            updateInvoiceItem(activeRowForItemAdd, "unitPrice", newItem.sellingPrice || newItem.costPrice || 0);
+            updateInvoiceItem(activeRowForItemAdd, "unitPrice", convertedPrice);
           } else {
             // Append as new invoice line item
             setInvItems((prev) => [
@@ -3143,10 +4223,15 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
               {
                 id: `item-${Date.now()}`,
                 inventoryItemId: newItem.id,
+                materialNumber: newItem.code,
                 description: newItem.nameAr,
+                selectedUnit: baseUnit,
+                unitConversionFactor: 1,
+                baseUnitQuantity: convertToBaseUnit(1, baseUnit, baseUnit, 1),
+                unitHierarchyBreakdown: `1 ${baseUnit}`,
                 quantity: 1,
-                unitPrice: newItem.sellingPrice || newItem.costPrice || 0,
-                total: newItem.sellingPrice || newItem.costPrice || 0,
+                unitPrice: convertedPrice,
+                total: convertedPrice,
                 notes: newItem.code,
               },
             ]);
@@ -3154,6 +4239,387 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           setActiveRowForItemAdd(null);
         }}
       />
+
+      {/* POS PAYMENT TOOLS MODAL */}
+      <WindowModal
+        isOpen={showPaymentToolsModal}
+        onClose={() => setShowPaymentToolsModal(false)}
+        title="أدوات الدفع والسداد والمحافظ"
+        subtitle="اختر وسيلة السداد، الحساب المودع فيه، والمبلغ المحصل"
+        icon={<Wallet className="w-4 h-4 text-[#C9A227]" />}
+        maxWidthClass="max-w-2xl"
+        bodyClassName="space-y-4 text-right"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPaymentToolsModal(false)}
+              className="min-h-[40px] px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs font-black cursor-pointer"
+            >
+              اعتماد وسيلة الدفع
+            </button>
+          </div>
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1E3A8A]/50">
+          <span className="text-xs font-bold text-slate-300">خيارات التحصيل السريع:</span>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handleSetPaidQuick("FULL")}
+              className="min-h-[36px] text-xs px-3 py-1 bg-emerald-950 text-emerald-300 border border-emerald-700 rounded-lg hover:bg-emerald-900 font-bold cursor-pointer"
+            >
+              سداد كامل (100%)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetPaidQuick("HALF")}
+              className="min-h-[36px] text-xs px-3 py-1 bg-amber-950 text-amber-300 border border-amber-700 rounded-lg hover:bg-amber-900 font-bold cursor-pointer"
+            >
+              سداد 50%
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInvPaymentMethod("CREDIT");
+                handleSetPaidQuick("ZERO");
+              }}
+              className="min-h-[36px] text-xs px-3 py-1 bg-[#0A192F] text-rose-300 border border-rose-500/50 rounded-lg hover:bg-rose-950/50 font-bold cursor-pointer"
+            >
+              آجل بالكامل (0%)
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setInvPaymentMethod("CASH");
+              setInvPaymentAccountId(cashVaults[0]?.glAccountId || "110101");
+              setIsManualPaidOverride(false);
+              setInvPaidAmount(invGrandTotal);
+            }}
+            className={`min-h-[42px] p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+              invPaymentMethod === "CASH"
+                ? "bg-[#C9A227]/20 border-[#C9A227] text-[#C9A227]"
+                : "bg-[#0A192F] border-[#1E3A8A]/60 text-slate-300 hover:text-white"
+            }`}
+          >
+            <DollarSign className="w-4 h-4" />
+            <span>نقداً (الخزينة)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setInvPaymentMethod("CREDIT");
+              setIsManualPaidOverride(true);
+              setInvPaidAmount(0);
+            }}
+            className={`min-h-[42px] p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+              invPaymentMethod === "CREDIT"
+                ? "bg-rose-500/20 border-rose-500 text-rose-300"
+                : "bg-[#0A192F] border-[#1E3A8A]/60 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            <span>آجل (ذمة العميل)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setInvPaymentMethod("BANK_TRANSFER");
+              setInvPaymentAccountId(bankAccounts[0]?.glAccountId || "110201");
+              setIsManualPaidOverride(false);
+              setInvPaidAmount(invGrandTotal);
+            }}
+            className={`min-h-[42px] p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+              invPaymentMethod === "BANK_TRANSFER"
+                ? "bg-indigo-500/20 border-indigo-400 text-indigo-300"
+                : "bg-[#0A192F] border-[#1E3A8A]/60 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Building className="w-4 h-4" />
+            <span>حوالة / بنك</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setInvPaymentMethod("WALLET_JAWWALI");
+              setInvWalletName("محفظة جوالي");
+              setInvPaymentAccountId(resolvePaymentMethodToGLAccountId("WALLET_JAWWALI", accounts, "110205"));
+              setIsManualPaidOverride(false);
+              setInvPaidAmount(invGrandTotal);
+            }}
+            className={`min-h-[42px] p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+              invPaymentMethod === "WALLET_JAWWALI"
+                ? "bg-amber-500/20 border-amber-400 text-amber-300"
+                : "bg-[#0A192F] border-[#1E3A8A]/60 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+            <span>محفظة جوالي</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setInvPaymentMethod("WALLET_JEEB");
+              setInvWalletName("محفظة جيب");
+              setInvPaymentAccountId(resolvePaymentMethodToGLAccountId("WALLET_JEEB", accounts, "110206"));
+              setIsManualPaidOverride(false);
+              setInvPaidAmount(invGrandTotal);
+            }}
+            className={`min-h-[42px] p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+              invPaymentMethod === "WALLET_JEEB"
+                ? "bg-blue-500/20 border-blue-400 text-blue-300"
+                : "bg-[#0A192F] border-[#1E3A8A]/60 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+            <span>محفظة جيب</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setInvPaymentMethod("WALLET_ONECASH");
+              setInvWalletName("محفظة ون كاش");
+              setInvPaymentAccountId(resolvePaymentMethodToGLAccountId("WALLET_ONECASH", accounts, "110207"));
+              setIsManualPaidOverride(false);
+              setInvPaidAmount(invGrandTotal);
+            }}
+            className={`min-h-[42px] p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+              invPaymentMethod === "WALLET_ONECASH"
+                ? "bg-cyan-500/20 border-cyan-400 text-cyan-300"
+                : "bg-[#0A192F] border-[#1E3A8A]/60 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+            <span>ون كاش / فلوسك</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">حساب الإيداع</label>
+            <select
+              value={invPaymentAccountId}
+              onChange={(e) => setInvPaymentAccountId(e.target.value)}
+              className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#C9A227]"
+            >
+              {paymentInstrumentOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  [{o.code}] {o.label}
+                </option>
+              ))}
+              <option value="2104">[2104] أمانات ودفعات مقدمة</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs text-cyan-400 mb-1 font-bold">المبلغ المدفوع الآن</label>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={invPaidAmount}
+              onChange={(e) => {
+                setIsManualPaidOverride(true);
+                setInvPaidAmount(Number(e.target.value) || 0);
+              }}
+              className="w-full min-h-[40px] bg-[#0A192F] border border-cyan-500/50 rounded-xl px-3 py-2 text-xs text-cyan-300 font-mono tabular-nums font-bold text-left focus:outline-none focus:border-cyan-400"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs text-amber-400 mb-1 font-bold">المتبقي (ذمة)</label>
+            <div className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-xs text-amber-400 font-mono tabular-nums font-bold flex items-center justify-between">
+              <span>{formatNumberOnly(invRemainingAmount)}</span>
+              <span className="text-[10px] text-slate-400">{invRemainingAmount === 0 ? "مسدد" : "مستحق"}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">مصروفات المبيعات / الشحن</label>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={invSalesExpense}
+              onChange={(e) => setInvSalesExpense(Number(e.target.value) || 0)}
+              className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono tabular-nums text-left"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">ملاحظات الفاتورة</label>
+            <input
+              type="text"
+              value={invNotes}
+              onChange={(e) => setInvNotes(e.target.value)}
+              placeholder="ملاحظات إضافية..."
+              className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-xs text-slate-200"
+            />
+          </div>
+        </div>
+      </WindowModal>
+
+      {/* POS PRINT SETTINGS MODAL */}
+      <WindowModal
+        isOpen={showPrintSettingsModal}
+        onClose={() => setShowPrintSettingsModal(false)}
+        title="إعدادات الطباعة والفوترة"
+        icon={<Printer className="w-4 h-4 text-[#C9A227]" />}
+        maxWidthClass="max-w-md"
+        bodyClassName="space-y-4 text-right"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            {salesAndReturns.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  onPrintDocument("INVOICE", salesAndReturns[0]);
+                  setShowPrintSettingsModal(false);
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/70 text-slate-100 text-xs font-bold cursor-pointer"
+              >
+                طباعة آخر فاتورة
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowPrintSettingsModal(false)}
+              className="min-h-[40px] px-5 py-2 rounded-xl bg-[#C9A227] text-[#0A192F] text-xs font-black cursor-pointer"
+            >
+              حفظ الإعدادات
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-2">حجم ورق الطباعة:</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPrintPaperSize("THERMAL_80MM")}
+                className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                  printPaperSize === "THERMAL_80MM"
+                    ? "bg-[#C9A227]/20 border-[#C9A227] text-[#C9A227]"
+                    : "bg-[#0A192F] border-[#1E3A8A]/60 text-slate-300"
+                }`}
+              >
+                طابعة كاشير حرارية (80mm)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintPaperSize("A4")}
+                className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                  printPaperSize === "A4"
+                    ? "bg-[#C9A227]/20 border-[#C9A227] text-[#C9A227]"
+                    : "bg-[#0A192F] border-[#1E3A8A]/60 text-slate-300"
+                }`}
+              >
+                ورق رسمي (A4)
+              </button>
+            </div>
+          </div>
+
+          <label className="flex items-center justify-between p-3 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50 cursor-pointer">
+            <span className="text-xs font-bold text-slate-200">طباعة الفاتورة تلقائياً بعد الحفظ</span>
+            <input
+              type="checkbox"
+              checked={autoPrintOnSave}
+              onChange={(e) => setAutoPrintOnSave(e.target.checked)}
+              className="w-4 h-4 accent-[#C9A227]"
+            />
+          </label>
+
+          <label className="flex items-center justify-between p-3 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/50 cursor-pointer">
+            <span className="text-xs font-bold text-slate-200">إظهار رمز QR للفاتورة الإلكترونية</span>
+            <input
+              type="checkbox"
+              checked={printShowQr}
+              onChange={(e) => setPrintShowQr(e.target.checked)}
+              className="w-4 h-4 accent-[#C9A227]"
+            />
+          </label>
+        </div>
+      </WindowModal>
+
+      {/* POS SHIFT CLOSE MODAL */}
+      <WindowModal
+        isOpen={showShiftCloseModal}
+        onClose={() => setShowShiftCloseModal(false)}
+        title="ملخص وإغلاق الوردية (Shift Closing)"
+        subtitle={`تاريخ الوردية: ${invDate}`}
+        icon={<Lock className="w-4 h-4 text-rose-400" />}
+        maxWidthClass="max-w-lg"
+        bodyClassName="space-y-4 text-right"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowShiftCloseModal(false)}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 text-xs font-bold cursor-pointer"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleNewInvoice();
+                setShowShiftCloseModal(false);
+                setPosToastNotice({
+                  type: "success",
+                  text: `تم إغلاق وترحيل وردية ${invDate} (${todayShiftStats.salesCount} فاتورة بيع) بنجاح.`,
+                });
+              }}
+              className="min-h-[40px] px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs font-black cursor-pointer"
+            >
+              تأكيد إغلاق الوردية
+            </button>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60">
+            <div className="text-slate-400">عدد عمليات اليوم</div>
+            <div className="text-lg font-mono tabular-nums font-black text-white mt-1">
+              {todayShiftStats.count}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              مبيعات: {todayShiftStats.salesCount} · مرتجع: {todayShiftStats.returnsCount}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60">
+            <div className="text-slate-400">صافي المبيعات</div>
+            <div className="text-lg font-mono tabular-nums font-black text-[#C9A227] mt-1">
+              {formatMoney(todayShiftStats.netSales, displayCurrency, availableCurrencies)}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#0A192F] border border-emerald-500/40">
+            <div className="text-slate-400">النقد والمحصل بالصندوق</div>
+            <div className="text-lg font-mono tabular-nums font-black text-emerald-400 mt-1">
+              {formatMoney(todayShiftStats.cashCollected, displayCurrency, availableCurrencies)}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#0A192F] border border-amber-500/40">
+            <div className="text-slate-400">الذمم والآجل</div>
+            <div className="text-lg font-mono tabular-nums font-black text-amber-400 mt-1">
+              {formatMoney(todayShiftStats.creditRemaining, displayCurrency, availableCurrencies)}
+            </div>
+          </div>
+        </div>
+      </WindowModal>
 
       {/* FEATURE 1: Modal: Profitability Guard Override Warning */}
       <WindowModal
@@ -3186,7 +4652,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
               type="button"
               onClick={() => {
                 if (managerPasscode === "1234") {
-                  executeSave();
+                  executeSave({ quickWalkIn: false, fromProfitOverride: true });
                 } else {
                   setPasscodeError("❌ رمز المرور غير صحيح! يرجى إدخال رمز المدير المعتمد (1234).");
                 }
@@ -3202,15 +4668,17 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           <div className="text-[10px] text-slate-400 font-bold mb-1">الأصناف المخالفة لسياسة الهامش:</div>
           {invItems.map((item) => {
             const orig = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
-            if (!orig || (item.unitPrice || 0) >= (orig.costPrice || 0)) return null;
-            const itemDeficit = (orig.costPrice || 0) - (item.unitPrice || 0);
+            if (!orig) return null;
+            const unitCost = getItemUnitCostInInvoiceCurrency(orig, item.unitConversionFactor || 1, item.selectedUnit);
+            if ((item.unitPrice || 0) >= unitCost) return null;
+            const itemDeficit = unitCost - (item.unitPrice || 0);
             return (
               <div key={item.id} className="flex justify-between items-center text-[11px] border-b border-[#1E3A8A]/50 last:border-0 pb-1.5 pt-1">
                 <span className="text-slate-300 font-medium">{item.description || "صنف غير مسمى"}</span>
-                <div className="flex items-center gap-1.5 text-right font-mono">
-                  <span className="text-slate-500">التكلفة: {orig.costPrice}</span>
-                  <span className="text-rose-400 font-bold">البيع: {item.unitPrice}</span>
-                  <span className="text-rose-500 font-bold bg-rose-950/40 px-1 rounded">-{itemDeficit}</span>
+                <div className="flex items-center gap-1.5 text-right font-mono tabular-nums">
+                  <span className="text-slate-400">التكلفة: {formatNumberOnly(unitCost)}</span>
+                  <span className="text-rose-400 font-bold">البيع: {formatNumberOnly(item.unitPrice)}</span>
+                  <span className="text-rose-500 font-bold bg-rose-950/40 px-1 rounded">-{formatNumberOnly(itemDeficit)}</span>
                 </div>
               </div>
             );
