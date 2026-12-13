@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { BackButton } from "./common/BackButton";
 import {
   Truck,
@@ -154,28 +154,87 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
   const [purDueDate, setPurDueDate] = useState(
     new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
   );
-  const [purCurrency, setPurCurrency] = useState<CurrencyCode>("USD");
-  const [purExchangeRate, setPurExchangeRate] = useState<number>(530);
 
-  React.useEffect(() => {
-    const found = currencies.find((c) => c.code === purCurrency);
-    if (found && found.exchangeRateToUSD) {
-      setPurExchangeRate(found.exchangeRateToUSD);
-    } else {
-      if (purCurrency === "USD") setPurExchangeRate(530);
-      else if (purCurrency === "SAR") setPurExchangeRate(140);
-      else setPurExchangeRate(1);
-    }
-  }, [purCurrency, currencies]);
+  const availableCurrencies = useMemo<CurrencyInfo[]>(() => {
+    if (currencies && currencies.length > 0) return currencies;
+    return [
+      { code: "YER_SANAA", name: "ريال يمني (صنعاء)", symbol: "ر.ي", exchangeRateToUSD: 530, isLocal: true, isBase: true },
+      { code: "YER_ADEN", name: "ريال يمني (عدن)", symbol: "ر.ي (ع)", exchangeRateToUSD: 1920, isLocal: true },
+      { code: "SAR", name: "ريال سعودي", symbol: "ر.س", exchangeRateToUSD: 3.75, isLocal: false },
+      { code: "USD", name: "دولار أمريكي", symbol: "$", exchangeRateToUSD: 1, isLocal: false },
+    ];
+  }, [currencies]);
+
+  const isYerCurrency = useCallback((code?: CurrencyCode) => {
+    return !code || code === "YER_SANAA" || code === "YER_ADEN";
+  }, []);
+
+  const baseYerCode: CurrencyCode = displayCurrency === "YER_ADEN" ? "YER_ADEN" : "YER_SANAA";
+
+  const getCurrencyToYerRate = useCallback(
+    (code: CurrencyCode): number => {
+      if (isYerCurrency(code)) return 1;
+      const baseYerToUsd =
+        availableCurrencies.find((c) => c.code === baseYerCode)?.exchangeRateToUSD ||
+        (baseYerCode === "YER_ADEN" ? 1920 : 530);
+      if (code === "USD") return baseYerToUsd;
+      const targetToUsd = availableCurrencies.find((c) => c.code === code)?.exchangeRateToUSD;
+      if (targetToUsd && targetToUsd > 0) {
+        return Number((baseYerToUsd / targetToUsd).toFixed(2));
+      }
+      if (code === "SAR") return Number((baseYerToUsd / 3.75).toFixed(2));
+      if (code === "EUR") return Number((baseYerToUsd / 0.92).toFixed(2));
+      return 1;
+    },
+    [availableCurrencies, baseYerCode, isYerCurrency]
+  );
+
+  const [purCurrency, setPurCurrency] = useState<CurrencyCode>(displayCurrency || "YER_SANAA");
+  const [purExchangeRate, setPurExchangeRate] = useState<number>(() =>
+    getCurrencyToYerRate(displayCurrency || "YER_SANAA")
+  );
+
+  useEffect(() => {
+    setPurExchangeRate(getCurrencyToYerRate(purCurrency));
+  }, [purCurrency, getCurrencyToYerRate]);
+
+  const convertAmountToPurchaseCurrency = useCallback(
+    (amount: number, sourceCurrency?: CurrencyCode, overrideRate?: number, targetCurrency?: CurrencyCode): number => {
+      const target = targetCurrency || purCurrency;
+      const src = sourceCurrency || "YER_SANAA";
+      if (src === target || (isYerCurrency(src) && isYerCurrency(target))) {
+        return amount;
+      }
+      const srcToYer = getCurrencyToYerRate(src);
+      const targetToYer = overrideRate && overrideRate > 0 ? overrideRate : getCurrencyToYerRate(target);
+      const amountInYer = amount * srcToYer;
+      const converted = targetToYer > 0 ? amountInYer / targetToYer : amountInYer;
+      return isYerCurrency(target) ? Math.round(converted) : Math.round(converted * 100) / 100;
+    },
+    [purCurrency, getCurrencyToYerRate, isYerCurrency]
+  );
+
+  const getActiveCurrencySymbol = useCallback(
+    (code: CurrencyCode = purCurrency) => {
+      const matched = availableCurrencies.find((c) => c.code === code);
+      if (matched?.symbol) return matched.symbol;
+      if (code === "SAR") return "ر.س";
+      if (code === "USD") return "$";
+      if (code === "EUR") return "€";
+      return "ر.ي";
+    },
+    [availableCurrencies, purCurrency]
+  );
 
   const [purTaxRate, setPurTaxRate] = useState<number>(0);
   const [purDiscount, setPurDiscount] = useState<number>(0);
-  const [purPurchaseExpense, setPurPurchaseExpense] = useState<number>(0); 
+  const [purPurchaseExpense, setPurPurchaseExpense] = useState<number>(0);
   const [purPaymentMethod, setPurPaymentMethod] = useState<InvoicePaymentMethod>("BANK_TRANSFER");
   const [purWalletName, setPurWalletName] = useState("محفظة جوالي");
   const [purWalletNumber, setPurWalletNumber] = useState("");
   const [purWalletEmail, setPurWalletEmail] = useState("");
   const [purPaidAmount, setPurPaidAmount] = useState<number>(0);
+  const [isManualPaidOverride, setIsManualPaidOverride] = useState<boolean>(false);
   const [purPaymentAccountId, setPurPaymentAccountId] = useState<string>(
     bankAccounts[0]?.glAccountId || "110201"
   );
@@ -367,17 +426,31 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
         ? `[قراءة بالكاميرا]: ${draft.notes}`
         : `فاتورة مورد مقروءة بالكاميرا (${draft.vendorName})`
     );
-    const mapped: InvoiceItem[] = draft.items.map((it, idx) => ({
-      id: `item-cam-${Date.now()}-${idx}`,
-      description: it.description,
-      quantity: Number(it.quantity) || 1,
-      unitPrice: Number(it.unitPrice) || 0,
-      taxPercent: 0,
-      discount: 0,
-      total: Number(it.total) || (Number(it.quantity) || 1) * (Number(it.unitPrice) || 0),
-    }));
+    const mapped: InvoiceItem[] = draft.items.map((it, idx) => {
+      const qty = Number(it.quantity) || 1;
+      const price = Number(it.unitPrice) || 0;
+      const matchedInv = inventoryItems?.find(
+        (inv) => inv.nameAr === it.description || inv.name === it.description
+      );
+      const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
+      return {
+        id: `item-cam-${Date.now()}-${idx}`,
+        description: it.description,
+        inventoryItemId: matchedInv?.id,
+        selectedUnit: baseUnit,
+        unitConversionFactor: 1,
+        baseUnitQuantity: convertToBaseUnit(qty, baseUnit, baseUnit, 1),
+        unitHierarchyBreakdown: `${qty} ${baseUnit}`,
+        quantity: qty,
+        unitPrice: price,
+        taxPercent: 0,
+        discount: 0,
+        total: Number(it.total) || qty * price,
+      };
+    });
     setPurItems(mapped);
     const totalSum = mapped.reduce((s, x) => s + x.total, 0);
+    setIsManualPaidOverride(true);
     setPurPaidAmount(0);
     setPurPaymentMethod("CREDIT");
     setOcrSuccess(
@@ -397,15 +470,29 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       `BILL-PUR-${new Date().getFullYear()}-${(purchasesAndReturns.length + 1)
         .toString()
         .padStart(4, "0")}`;
-    const mappedItems: InvoiceItem[] = draft.items.map((it, idx) => ({
-      id: `item-cam-${Date.now()}-${idx}`,
-      description: it.description,
-      quantity: Number(it.quantity) || 1,
-      unitPrice: Number(it.unitPrice) || 0,
-      taxPercent: 0,
-      discount: 0,
-      total: Number(it.total) || (Number(it.quantity) || 1) * (Number(it.unitPrice) || 0),
-    }));
+    const mappedItems: InvoiceItem[] = draft.items.map((it, idx) => {
+      const qty = Number(it.quantity) || 1;
+      const price = Number(it.unitPrice) || 0;
+      const matchedInv = inventoryItems?.find(
+        (inv) => inv.nameAr === it.description || inv.name === it.description
+      );
+      const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
+      return {
+        id: `item-cam-${Date.now()}-${idx}`,
+        description: it.description,
+        inventoryItemId: matchedInv?.id,
+        selectedUnit: baseUnit,
+        unitConversionFactor: 1,
+        baseUnitQuantity: convertToBaseUnit(qty, baseUnit, baseUnit, 1),
+        unitHierarchyBreakdown: `${qty} ${baseUnit}`,
+        quantity: qty,
+        billingQuantity: qty,
+        unitPrice: price,
+        taxPercent: 0,
+        discount: 0,
+        total: Number(it.total) || qty * price,
+      };
+    });
     const subtotal = mappedItems.reduce((s, it) => s + it.total, 0);
 
     const newInvoice: Invoice = {
@@ -419,9 +506,9 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       partyName: ven?.nameAr || ven?.name || draft.vendorName || "مورد عام",
       vendorId: ven?.id,
       vendorName: ven?.nameAr || ven?.name || draft.vendorName || "مورد عام",
-      currency: displayCurrency,
-      exchangeRate:
-        currencies.find((c) => c.code === displayCurrency)?.exchangeRateToUSD || 1,
+      currency: baseYerCode,
+      documentCurrency: displayCurrency,
+      exchangeRate: getCurrencyToYerRate(displayCurrency),
       items: mappedItems,
       subtotal,
       discountTotal: 0,
@@ -457,6 +544,9 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     {
       id: "item-p1",
       description: "توريد بضائع ومعدات من المورد",
+      selectedUnit: "حبة",
+      unitConversionFactor: 1,
+      baseUnitQuantity: 1,
       quantity: 1,
       unitPrice: 1500,
       taxPercent: 0,
@@ -465,25 +555,116 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     },
   ]);
 
-  // Calculations
+  // Calculations (in active invoice currency + Base YER)
   const purSubtotal = purItems.reduce((sum, item) => sum + item.total, 0);
-  const purTaxAmount = (purSubtotal * (purTaxRate || 0)) / 100;
+  const purTaxAmount = Math.round(((purSubtotal * (purTaxRate || 0)) / 100) * 100) / 100;
   const rawGrandTotal = purSubtotal + purTaxAmount - (purDiscount || 0) + (Number(purPurchaseExpense) || 0);
-  const purGrandTotal = Math.max(0, rawGrandTotal);
-  const purRemainingAmount = Math.max(0, purGrandTotal - (Number(purPaidAmount) || 0));
+  const purGrandTotal = Math.max(0, Math.round(rawGrandTotal * 100) / 100);
+  const purRemainingAmount = Math.max(0, Math.round((purGrandTotal - (Number(purPaidAmount) || 0)) * 100) / 100);
+
+  const effectiveRateToYer = isYerCurrency(purCurrency) ? 1 : (Number(purExchangeRate) || 1);
+  const toBaseYer = useCallback(
+    (amount: number) => Math.round((Number(amount) || 0) * effectiveRateToYer * 100) / 100,
+    [effectiveRateToYer]
+  );
+
+  const purSubtotalYER = toBaseYer(purSubtotal);
+  const purTaxAmountYER = toBaseYer(purTaxAmount);
+  const purDiscountYER = toBaseYer(purDiscount || 0);
+  const purExpenseYER = toBaseYer(Number(purPurchaseExpense) || 0);
+  const purGrandTotalYER = toBaseYer(purGrandTotal);
+  const purPaidAmountYER = toBaseYer(Number(purPaidAmount) || 0);
+  const purRemainingAmountYER = Math.max(0, Math.round((purGrandTotalYER - purPaidAmountYER) * 100) / 100);
+
+  useEffect(() => {
+    if (purPaymentMethod === "CREDIT") {
+      setPurPaidAmount(0);
+    } else if (!isManualPaidOverride && purType === "PURCHASE") {
+      setPurPaidAmount(purGrandTotal);
+    }
+  }, [purGrandTotal, purPaymentMethod, isManualPaidOverride, purType]);
+
+  const formatItemStockDistribution = useCallback((invItem: InventoryItem): string => {
+    const baseUnit = invItem.unitHierarchy?.baseUnit || invItem.unit || "حبة";
+    const qty = Number(invItem.quantityOnHand) || 0;
+    const levels = invItem.unitHierarchy?.levels || [];
+    const largest = [...levels].sort((a, b) => (b.cumulativeFactor || 1) - (a.cumulativeFactor || 1))[0];
+    if (largest && (largest.cumulativeFactor || 1) > 1) {
+      const factor = largest.cumulativeFactor;
+      const dist = formatStockDistribution(qty, factor, baseUnit, largest.unitName);
+      const largeUnits = Math.floor(qty / factor);
+      if (qty <= 0) return `0 ${largest.unitName} و 0 ${baseUnit}`;
+      if (largeUnits === 0) {
+        return `0 ${largest.unitName} ${dist}`.trim();
+      }
+      return dist;
+    }
+    return `${qty} ${baseUnit}`;
+  }, []);
+
+  const getBaseUnitCostYER = useCallback(
+    (unitPriceInInvoiceCurr: number, factor: number = 1): number => {
+      const safeFactor = factor > 0 ? factor : 1;
+      const priceInYer = (Number(unitPriceInInvoiceCurr) || 0) * effectiveRateToYer;
+      return Math.round((priceInYer / safeFactor) * 100) / 100;
+    },
+    [effectiveRateToYer]
+  );
+
+  const handleCurrencyChange = (newCurrency: CurrencyCode) => {
+    const oldRate = purExchangeRate > 0 ? purExchangeRate : getCurrencyToYerRate(purCurrency);
+    const newRate = getCurrencyToYerRate(newCurrency);
+    const factor = newRate > 0 ? oldRate / newRate : 1;
+    const roundCurr = (val: number) =>
+      isYerCurrency(newCurrency) ? Math.round(val) : Math.round(val * 100) / 100;
+
+    setPurCurrency(newCurrency);
+    setPurExchangeRate(newRate);
+
+    if (factor !== 1 && purItems.length > 0) {
+      setPurItems((prev) =>
+        prev.map((it) => {
+          const newUnitPrice = roundCurr((Number(it.unitPrice) || 0) * factor);
+          return {
+            ...it,
+            unitPrice: newUnitPrice,
+            total: roundCurr((Number(it.quantity) || 0) * newUnitPrice),
+          };
+        })
+      );
+      setPurDiscount((prev) => roundCurr((prev || 0) * factor));
+      setPurPurchaseExpense((prev) => roundCurr((prev || 0) * factor));
+      setPurPaidAmount((prev) => roundCurr((prev || 0) * factor));
+    }
+  };
 
   const handleSetPaidQuick = (type: "FULL" | "ZERO" | "HALF") => {
-    if (type === "FULL") setPurPaidAmount(purGrandTotal);
-    if (type === "ZERO") setPurPaidAmount(0);
-    if (type === "HALF") setPurPaidAmount(Math.round(purGrandTotal / 2));
+    if (type === "FULL") {
+      setIsManualPaidOverride(false);
+      setPurPaidAmount(purGrandTotal);
+    }
+    if (type === "ZERO") {
+      setIsManualPaidOverride(true);
+      setPurPaidAmount(0);
+    }
+    if (type === "HALF") {
+      setIsManualPaidOverride(true);
+      setPurPaidAmount(Math.round((purGrandTotal / 2) * 100) / 100);
+    }
   };
 
   const handleOpenAddModal = (presetType: "PURCHASE" | "PURCHASE_RETURN" = "PURCHASE") => {
     setPurType(presetType);
+    const defaultCurrency = displayCurrency || "YER_SANAA";
+    setPurCurrency(defaultCurrency);
+    setPurExchangeRate(getCurrencyToYerRate(defaultCurrency));
     setPurItems([
       {
         id: `item-${Date.now()}`,
         description: presetType === "PURCHASE" ? "توريد بضائع ومواد للمخازن" : "إرجاع بضائع غير مطابقة للمورد",
+        selectedUnit: "حبة",
+        unitConversionFactor: 1,
+        baseUnitQuantity: 1,
         quantity: 1,
         unitPrice: 1500,
         taxPercent: 0,
@@ -495,6 +676,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     setPurDiscount(0);
     setPurTaxRate(0);
     setPurAttachments([]);
+    setIsManualPaidOverride(presetType !== "PURCHASE");
     setPurPaidAmount(presetType === "PURCHASE" ? 1500 : 0);
     setPurPaymentMethod(presetType === "PURCHASE" ? "BANK_TRANSFER" : "CREDIT");
     setPurPaymentAccountId(presetType === "PURCHASE" ? (bankAccounts[0]?.glAccountId || "110201") : "210101");
@@ -515,6 +697,9 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       {
         id: `item-${Date.now()}`,
         description: "",
+        selectedUnit: "حبة",
+        unitConversionFactor: 1,
+        baseUnitQuantity: 1,
         quantity: 1,
         unitPrice: 0,
         taxPercent: 0,
@@ -540,44 +725,77 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             updated.selectedUnit = baseUnit;
             updated.unitConversionFactor = 1;
             const qty = Number(updated.quantity) || 1;
-            updated.baseUnitQuantity = qty;
+            updated.baseUnitQuantity = convertToBaseUnit(qty, baseUnit, baseUnit, 1);
             updated.unitHierarchyBreakdown = `${qty} ${baseUnit}`;
+
+            const rawLastBuy =
+              (matchedInv as any).last_purchase_price ??
+              matchedInv.purchasePrice ??
+              (matchedInv as any).cost_price ??
+              matchedInv.costPrice ??
+              0;
+            const convertedPrice = convertAmountToPurchaseCurrency(
+              Number(rawLastBuy) || 0,
+              matchedInv.currency,
+              purExchangeRate,
+              purCurrency
+            );
+            updated.unitPrice = convertedPrice;
+            updated.total = Math.round(qty * convertedPrice * 100) / 100;
           } else {
-            updated.selectedUnit = undefined;
+            updated.selectedUnit = "حبة";
             updated.unitConversionFactor = 1;
             updated.baseUnitQuantity = Number(updated.quantity) || 1;
             updated.unitHierarchyBreakdown = undefined;
           }
         }
 
-        if (field === "selectedUnit" && matchedInv?.unitHierarchy?.levels) {
-          const lvl = matchedInv.unitHierarchy.levels.find((l) => l.unitName === val);
-          const factor = lvl?.cumulativeFactor || 1;
-          updated.selectedUnit = val;
-          updated.unitConversionFactor = factor;
-          const qty = Number(updated.quantity) || 0;
-          const baseUnitName = matchedInv.unitHierarchy.baseUnit || matchedInv.unit || "حبة";
-          updated.baseUnitQuantity = convertToBaseUnit(qty, val, baseUnitName, factor);
-          updated.unitHierarchyBreakdown = `${qty} ${val} = ${updated.baseUnitQuantity} ${baseUnitName}`;
+        if (field === "selectedUnit") {
+          if (matchedInv?.unitHierarchy?.levels && matchedInv.unitHierarchy.levels.length > 0) {
+            const lvl = matchedInv.unitHierarchy.levels.find((l) => l.unitName === val);
+            const factor = lvl?.cumulativeFactor || 1;
+            updated.selectedUnit = val;
+            updated.unitConversionFactor = factor;
+            const qty = Number(updated.quantity) || 0;
+            const baseUnitName = matchedInv.unitHierarchy.baseUnit || matchedInv.unit || "حبة";
+            updated.baseUnitQuantity = convertToBaseUnit(qty, val, baseUnitName, factor);
+            updated.unitHierarchyBreakdown =
+              factor > 1 ? `${qty} ${val} = ${updated.baseUnitQuantity} ${baseUnitName}` : `${qty} ${baseUnitName}`;
 
-          if ((lvl as any)?.defaultPurchasePrice && (lvl as any).defaultPurchasePrice > 0) {
-            updated.unitPrice = (lvl as any).defaultPurchasePrice;
-          } else if (matchedInv.purchasePrice && factor > 1) {
-            updated.unitPrice = matchedInv.purchasePrice * factor;
+            const levelPurPrice = (lvl as any)?.defaultPurchasePrice ?? (lvl as any)?.purchasePrice;
+            const basePurPrice =
+              (matchedInv as any).last_purchase_price ??
+              matchedInv.purchasePrice ??
+              (matchedInv as any).cost_price ??
+              matchedInv.costPrice ??
+              0;
+            const targetPriceInItemCurr =
+              levelPurPrice && levelPurPrice > 0 ? Number(levelPurPrice) : Number(basePurPrice) * factor;
+            updated.unitPrice = convertAmountToPurchaseCurrency(
+              targetPriceInItemCurr,
+              matchedInv.currency,
+              purExchangeRate,
+              purCurrency
+            );
+          } else {
+            updated.selectedUnit = val;
+            updated.unitConversionFactor = 1;
+            updated.baseUnitQuantity = Number(updated.quantity) || 0;
           }
         }
 
         if (field === "quantity" || field === "unitPrice" || field === "selectedUnit") {
           const qty = field === "quantity" ? Number(val) : (Number(updated.quantity) || 0);
           const price = field === "unitPrice" ? Number(val) : (Number(updated.unitPrice) || 0);
-          updated.total = qty * price;
+          updated.total = Math.round(qty * price * 100) / 100;
 
           const factor = updated.unitConversionFactor || 1;
-          const baseUnitName = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
+          const baseUnitName = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || updated.selectedUnit || "حبة";
           const currentUnit = updated.selectedUnit || baseUnitName;
           updated.baseUnitQuantity = convertToBaseUnit(qty, currentUnit, baseUnitName, factor);
-          if (matchedInv?.unitHierarchy?.baseUnit) {
-            updated.unitHierarchyBreakdown = `${qty} ${currentUnit} = ${updated.baseUnitQuantity} ${baseUnitName}`;
+          if (matchedInv) {
+            updated.unitHierarchyBreakdown =
+              factor > 1 ? `${qty} ${currentUnit} = ${updated.baseUnitQuantity} ${baseUnitName}` : `${qty} ${baseUnitName}`;
           }
         }
 
@@ -647,23 +865,54 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
 
   const totalShippingExpenses = purchasesAndReturns.reduce((sum, i) => sum + (i.purchaseExpenseAmount || 0), 0);
 
-  const handleSaveForm = (e: React.FormEvent) => {
+  const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
     const ven = vendors.find((v) => v.id === purVendorId) || vendors[0];
     const prefix = purType === "PURCHASE" ? "BILL-PUR" : "RET-PUR";
     const nextNum = `${prefix}-${new Date().getFullYear()}-${(purchasesAndReturns.length + 1).toString().padStart(4, "0")}`;
 
-    const paidVal = Number(purPaidAmount) || 0;
-    const remainingVal = Math.max(0, purGrandTotal - paidVal);
+    const normalizedItems: InvoiceItem[] = purItems.map((item) => {
+      const matchedInv = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
+      const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || item.selectedUnit || "حبة";
+      const factor = item.unitConversionFactor || 1;
+      const qty = Number(item.quantity) || 1;
+      const selectedUnit = item.selectedUnit || baseUnit;
+      const baseQty = convertToBaseUnit(qty, selectedUnit, baseUnit, factor);
+      const lineTotalInCurrency = Number(item.total) || qty * (Number(item.unitPrice) || 0);
+      const lineTotalInYER = toBaseYer(lineTotalInCurrency);
+      const baseUnitCostYER = baseQty > 0 ? Math.round((lineTotalInYER / baseQty) * 100) / 100 : 0;
+
+      return {
+        ...item,
+        selectedUnit,
+        unitConversionFactor: factor,
+        billingQuantity: qty,
+        baseUnitQuantity: baseQty,
+        unitHierarchyBreakdown:
+          factor > 1 ? `${qty} ${selectedUnit} = ${baseQty} ${baseUnit}` : `${qty} ${baseUnit}`,
+        // Normalize quantity & unitPrice to base unit in YER so App.tsx WAC & stock update accurately
+        quantity: baseQty,
+        unitPrice: baseUnitCostYER,
+        total: lineTotalInYER,
+      };
+    });
+
+    const paidValYER = purPaidAmountYER;
+    const remainingValYER = Math.max(0, Math.round((purGrandTotalYER - paidValYER) * 100) / 100);
 
     let calculatedStatus: Invoice["status"] = "PENDING";
     if (purType === "PURCHASE_RETURN") {
       calculatedStatus = "RETURNED";
-    } else if (remainingVal === 0) {
+    } else if (remainingValYER === 0) {
       calculatedStatus = "PAID";
-    } else if (paidVal > 0) {
+    } else if (paidValYER > 0) {
       calculatedStatus = "PARTIALLY_PAID";
     }
+
+    const currencyMetaTag = !isYerCurrency(purCurrency)
+      ? `[العملة الأصلية: ${purGrandTotal.toLocaleString()} ${purCurrency} | سعر الصرف: ${effectiveRateToYer} | المعادل بالريال: ${purGrandTotalYER.toLocaleString()} YER]`
+      : "";
+    const combinedNotes = [purNotes?.trim(), currencyMetaTag].filter(Boolean).join(" ");
 
     const newInvoice: Invoice = {
       id: `bill-${Date.now()}`,
@@ -676,20 +925,21 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       partyName: ven?.nameAr || "مورد تجاري",
       vendorId: ven?.id,
       vendorName: ven?.nameAr || "مورد تجاري",
-      currency: purCurrency,
-      exchangeRate: purExchangeRate,
-      items: purItems,
-      subtotal: purSubtotal,
-      discountTotal: purDiscount,
-      discountAmount: purDiscount,
-      taxTotal: purTaxAmount,
-      taxAmount: purTaxAmount,
+      currency: baseYerCode,
+      documentCurrency: purCurrency,
+      exchangeRate: effectiveRateToYer,
+      items: normalizedItems,
+      subtotal: purSubtotalYER,
+      discountTotal: purDiscountYER,
+      discountAmount: purDiscountYER,
+      taxTotal: purTaxAmountYER,
+      taxAmount: purTaxAmountYER,
       taxRate: purTaxRate,
-      purchaseExpenseAmount: Number(purPurchaseExpense) || 0,
-      grandTotal: purGrandTotal,
-      totalAmount: purGrandTotal,
-      paidAmount: paidVal,
-      remainingAmount: remainingVal,
+      purchaseExpenseAmount: purExpenseYER,
+      grandTotal: purGrandTotalYER,
+      totalAmount: purGrandTotalYER,
+      paidAmount: paidValYER,
+      remainingAmount: remainingValYER,
       paymentMethod: purPaymentMethod,
       walletName: purPaymentMethod.startsWith("WALLET") ? purWalletName : undefined,
       walletNumber: purPaymentMethod.startsWith("WALLET") ? purWalletNumber : undefined,
@@ -699,25 +949,73 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       returnReason: purType === "PURCHASE_RETURN" ? purReturnReason : undefined,
       status: calculatedStatus,
       paymentTerms: purTerms,
-      notes: purNotes,
+      notes: combinedNotes,
       qrCodeData: generateZatcaQr(
-        "مجموعة بن زياد التجارية المتحدة", 
-        "300000000000003", 
-        new Date().toISOString(), 
-        purGrandTotal.toString(), 
-        purTaxAmount.toString()
+        "مجموعة بن زياد التجارية المتحدة",
+        "300000000000003",
+        new Date().toISOString(),
+        purGrandTotalYER.toString(),
+        purTaxAmountYER.toString()
       ),
       attachments: purAttachments.length > 0 ? purAttachments : undefined,
     };
 
     onSaveInvoice(newInvoice);
 
+    // تحديث جدول المخزون في Supabase بالوحدة الأساسية وتكلفة الحبة/الوحدة الأساسية بالريال اليمني
+    try {
+      const tenantSlug = (localStorage.getItem("medo_active_tenant_slug") || "medo-tech").toLowerCase().trim();
+      for (const normItem of normalizedItems) {
+        if (!normItem.inventoryItemId) continue;
+        const matchedInv = inventoryItems?.find((inv) => inv.id === normItem.inventoryItemId);
+        if (!matchedInv) continue;
+        const baseQty = Number(normItem.baseUnitQuantity) || Number(normItem.quantity) || 0;
+        const currentStock = Number(matchedInv.quantityOnHand) || 0;
+        const nextStock =
+          purType === "PURCHASE" ? currentStock + baseQty : Math.max(0, currentStock - baseQty);
+        const baseUnitCostYER = Number(normItem.unitPrice) || 0;
+        const nowIso = new Date().toISOString();
+
+        const updatePayload: Record<string, any> = {
+          quantity: nextStock,
+          updated_at: nowIso,
+        };
+        if (purType === "PURCHASE" && baseUnitCostYER > 0) {
+          updatePayload.cost_price = baseUnitCostYER;
+          updatePayload.last_purchase_price = baseUnitCostYER;
+        }
+
+        const { error: invErr } = await supabase
+          .from("inventory")
+          .update(updatePayload)
+          .eq("id", matchedInv.id)
+          .eq("tenant_slug", tenantSlug);
+
+        if (invErr && (invErr.code === "42703" || String(invErr.message || "").includes("last_purchase_price"))) {
+          const fallbackPayload: Record<string, any> = {
+            quantity: nextStock,
+            updated_at: nowIso,
+          };
+          if (purType === "PURCHASE" && baseUnitCostYER > 0) {
+            fallbackPayload.cost_price = baseUnitCostYER;
+          }
+          await supabase
+            .from("inventory")
+            .update(fallbackPayload)
+            .eq("id", matchedInv.id)
+            .eq("tenant_slug", tenantSlug);
+        }
+      }
+    } catch (syncErr) {
+      console.warn("Supabase inventory sync skipped/failed:", syncErr);
+    }
+
     // ✅ إرسال إشعار واتساب تلقائي لفاتورة المشتريات
     const vendorObj = vendors.find((v) => v.id === purVendorId);
     if (vendorObj && vendorObj.phone) {
       const previousBalance = vendorObj.currentBalance !== undefined ? vendorObj.currentBalance : ((vendorObj as any).balance || 0);
-      const currentPaid = Number(purPaidAmount) || 0;
-      const currentRemaining = Number(purGrandTotal) - currentPaid;
+      const currentPaid = paidValYER;
+      const currentRemaining = purGrandTotalYER - currentPaid;
       const remainingBalance = previousBalance + currentRemaining;
 
       supabase.functions
@@ -1050,22 +1348,35 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             setPurType("PURCHASE");
             setPurVendorId(po.supplier_id);
             setPurOriginalNumber(po.po_number);
-            setPurCurrency(displayCurrency);
+            const poCurrency = displayCurrency || "YER_SANAA";
+            setPurCurrency(poCurrency);
+            setPurExchangeRate(getCurrencyToYerRate(poCurrency));
             setPurItems(
-              (po.items || []).map((it, idx) => ({
-                id: `item-po-${Date.now()}-${idx}`,
-                description: it.product_name || it.product_id,
-                quantity: Number(it.received_quantity > 0 ? it.received_quantity : it.quantity),
-                unitPrice: Number(it.unit_price || 0),
-                taxPercent: 0,
-                discount: 0,
-                total: Number(it.received_quantity > 0 ? it.received_quantity : it.quantity) * Number(it.unit_price || 0),
-                inventoryItemId: it.product_id,
-              }))
+              (po.items || []).map((it, idx) => {
+                const qty = Number(it.received_quantity > 0 ? it.received_quantity : it.quantity);
+                const price = Number(it.unit_price || 0);
+                const matchedInv = inventoryItems?.find((inv) => inv.id === it.product_id);
+                const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
+                return {
+                  id: `item-po-${Date.now()}-${idx}`,
+                  description: it.product_name || it.product_id,
+                  selectedUnit: baseUnit,
+                  unitConversionFactor: 1,
+                  baseUnitQuantity: convertToBaseUnit(qty, baseUnit, baseUnit, 1),
+                  unitHierarchyBreakdown: `${qty} ${baseUnit}`,
+                  quantity: qty,
+                  unitPrice: price,
+                  taxPercent: 0,
+                  discount: 0,
+                  total: qty * price,
+                  inventoryItemId: it.product_id,
+                };
+              })
             );
             setPurPurchaseExpense(0);
             setPurDiscount(0);
             setPurTaxRate(0);
+            setIsManualPaidOverride(true);
             setPurPaidAmount(0);
             setPurNotes(`فاتورة مشتريات محولة من أمر الشراء ${po.po_number}`);
             setShowAddPurchaseModal(true);
@@ -1155,6 +1466,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                         {isReturn ? "-" : "+"}
                         {formatMoney(inv.totalAmount, inv.currency, currencies)}
                       </span>
+                      {inv.documentCurrency && inv.documentCurrency !== inv.currency && (
+                        <span className="block text-[10px] font-mono text-[#C9A227]">
+                          عملة المستند: {inv.documentCurrency} (سعر الصرف: {inv.exchangeRate})
+                        </span>
+                      )}
                     </div>
 
                     <div className="text-left">
@@ -1309,6 +1625,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                             {isReturn ? "-" : "+"}
                             {formatMoney(inv.totalAmount, inv.currency, currencies)}
                           </span>
+                          {inv.documentCurrency && inv.documentCurrency !== inv.currency && (
+                            <span className="block text-[10px] text-[#C9A227] font-normal">
+                              ({inv.documentCurrency} × {inv.exchangeRate})
+                            </span>
+                          )}
                         </td>
                       )}
 
@@ -1443,10 +1764,10 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
               <RotateCcw className="w-4 h-4 text-amber-400" />
             )
           }
-          maxWidthClass="max-w-4xl"
-          bodyClassName="space-y-5 text-right"
+          maxWidthClass="max-w-5xl"
+          bodyClassName="space-y-5 text-right bg-[#0A192F]/30"
           headerActions={
-            <div className="flex flex-wrap gap-1 p-1 bg-[#112240] rounded-lg border border-[#1E3A8A]/60">
+            <div className="flex flex-wrap gap-1 p-1 bg-[#112240] rounded-lg border border-[#C9A227]/40">
               <button
                 type="button"
                 onClick={() => setPurType("PURCHASE")}
@@ -1469,6 +1790,59 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
               >
                 مرتجع مشتريات
               </button>
+            </div>
+          }
+          footer={
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#0A192F] text-right">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
+                <div className="px-3 py-1.5 rounded-xl bg-[#112240] border border-[#1E3A8A]/70">
+                  <span className="text-[10px] text-slate-400 block">المجموع</span>
+                  <span className="text-xs font-mono font-bold text-slate-100 tabular-nums">
+                    {formatMoney(purSubtotal, purCurrency, availableCurrencies)}
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl bg-[#112240] border border-[#1E3A8A]/70">
+                  <span className="text-[10px] text-slate-400 block">الخصم</span>
+                  <span className="text-xs font-mono font-bold text-rose-400 tabular-nums">
+                    -{formatMoney(purDiscount || 0, purCurrency, availableCurrencies)}
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl bg-[#112240] border border-[#1E3A8A]/70">
+                  <span className="text-[10px] text-slate-400 block">الضريبة</span>
+                  <span className="text-xs font-mono font-bold text-blue-300 tabular-nums">
+                    +{formatMoney(purTaxAmount, purCurrency, availableCurrencies)}
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl bg-[#112240] border border-[#C9A227]/60">
+                  <span className="text-[10px] text-[#C9A227] font-bold block">الصافي</span>
+                  <span className="text-sm font-mono font-black text-[#C9A227] tabular-nums block">
+                    {formatMoney(purGrandTotal, purCurrency, availableCurrencies)}
+                  </span>
+                  {!isYerCurrency(purCurrency) && (
+                    <span className="text-[10px] font-mono text-emerald-400 block tabular-nums">
+                      ≈ {purGrandTotalYER.toLocaleString()} ر.ي
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCloseModal}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#112240] border border-[#1E3A8A]/70 text-slate-300 hover:text-white hover:bg-[#1E3A8A]/40 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  form="purchase-invoice-form"
+                  className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs font-black shadow-lg shadow-[#C9A227]/25 flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>حفظ وترحيل فاتورة المشتريات</span>
+                </button>
+              </div>
             </div>
           }
         >
@@ -1620,7 +1994,68 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
               </div>
             )}
 
-            <form onSubmit={handleSaveForm} className="space-y-5">
+            <form id="purchase-invoice-form" onSubmit={handleSaveForm} className="space-y-5">
+              {/* Top Multi-Currency & Exchange Rate Bar (SAP Fiori) */}
+              <div className="p-4 rounded-2xl bg-[#112240] border border-[#C9A227]/40 space-y-3 shadow-md">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1E3A8A]/60 pb-2">
+                  <span className="text-xs font-black text-[#C9A227] flex items-center gap-2">
+                    <DollarSign className="w-4 h-4" />
+                    <span>إعدادات العملة والتحويل التلقائي (العملة الأساسية: الريال اليمني YER)</span>
+                  </span>
+                  {!isYerCurrency(purCurrency) && (
+                    <span className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 font-mono tabular-nums">
+                      1 {getActiveCurrencySymbol()} = {effectiveRateToYer.toLocaleString()} ر.ي | المعادل: {purGrandTotalYER.toLocaleString()} ر.ي
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs text-[#C9A227] mb-1 font-bold">
+                      عملة فاتورة المشتريات (YER / USD / SAR)
+                    </label>
+                    <select
+                      value={purCurrency}
+                      onChange={(e) => handleCurrencyChange(e.target.value as CurrencyCode)}
+                      className="w-full min-h-[40px] bg-[#0A192F] border border-[#C9A227]/50 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-[#C9A227] font-bold cursor-pointer"
+                    >
+                      {availableCurrencies.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name} ({c.symbol})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-[#C9A227] mb-1 font-bold">
+                      سعر الصرف (مقابل الريال اليمني YER)
+                    </label>
+                    <input
+                      type="number"
+                      min="0.0001"
+                      step="any"
+                      value={isYerCurrency(purCurrency) ? 1 : purExchangeRate}
+                      disabled={isYerCurrency(purCurrency)}
+                      onChange={(e) => setPurExchangeRate(Number(e.target.value) || 1)}
+                      className="w-full min-h-[40px] bg-[#0A192F] border border-[#C9A227]/50 rounded-xl px-3 py-2 text-xs text-amber-300 font-mono tabular-nums text-left focus:outline-none focus:border-[#C9A227] font-bold disabled:opacity-60"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1 font-medium">
+                      شروط واستحقاق الفاتورة
+                    </label>
+                    <input
+                      type="text"
+                      value={purTerms}
+                      onChange={(e) => setPurTerms(e.target.value)}
+                      placeholder="مثال: اعتماد سداد بعد الفحص..."
+                      className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/70 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#C9A227]"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Vendor & Dates */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
@@ -1784,11 +2219,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
               </div>
 
               {/* Items Table */}
-              <div className="space-y-2">
+              <div className="space-y-2 bg-[#112240] p-4 rounded-2xl border border-[#1E3A8A]/60">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-blue-400" />
-                    <span>بنود المشتريات والمواد الموردة ({purItems.length})</span>
+                    <Layers className="w-4 h-4 text-[#C9A227]" />
+                    <span>بنود المشتريات والوحدات المتدرجة ({purItems.length})</span>
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -1797,7 +2232,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                         setActiveRowForItemAdd(null);
                         setShowQuickAddItem(true);
                       }}
-                      className="min-h-[40px] px-3 py-1 text-xs text-blue-400 hover:text-blue-300 font-semibold flex items-center gap-1 bg-blue-950/50 hover:bg-blue-900/60 rounded-lg border border-blue-800/40 whitespace-nowrap transition-colors"
+                      className="min-h-[38px] px-3 py-1 text-xs text-[#C9A227] hover:text-amber-200 font-bold flex items-center gap-1 bg-[#0A192F] hover:bg-[#1E3A8A]/40 rounded-lg border border-[#C9A227]/40 whitespace-nowrap transition-colors cursor-pointer"
                       title="إضافة صنف جديد للمخزون"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1806,7 +2241,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                     <button
                       type="button"
                       onClick={addPurchaseItem}
-                      className="min-h-[40px] px-3 py-1 text-xs text-slate-300 hover:text-white font-semibold flex items-center gap-1 bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 whitespace-nowrap transition-colors"
+                      className="min-h-[38px] px-3 py-1 text-xs text-[#0A192F] font-black flex items-center gap-1 bg-[#C9A227] hover:bg-[#d4b038] rounded-lg border border-[#C9A227] whitespace-nowrap transition-colors cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       سطر مشتريات
@@ -1814,189 +2249,234 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                   </div>
                 </div>
 
-                <div className="border border-[#1E3A8A]/50 rounded-xl overflow-x-auto">
-                  <table className="w-full text-right text-xs min-w-[680px]">
+                <div className="border border-[#C9A227]/30 rounded-xl overflow-x-auto bg-[#0A192F]">
+                  <table className="w-full text-right text-xs min-w-[780px]">
                     <thead>
                       <tr className="bg-[#0A192F] text-[#C9A227] border-b border-[#1E3A8A]">
-                        <th className="p-2.5 whitespace-nowrap">بيان الصنف / المادة</th>
+                        <th className="p-2.5 whitespace-nowrap">بيان الصنف / المخزون والتكلفة</th>
+                        <th className="p-2.5 w-32 whitespace-nowrap">وحدة الشراء</th>
                         <th className="p-2.5 w-24 whitespace-nowrap">الكمية</th>
-                        <th className="p-2.5 w-32 whitespace-nowrap">سعر التوريد</th>
+                        <th className="p-2.5 w-36 whitespace-nowrap">سعر الوحدة ({getActiveCurrencySymbol()})</th>
                         <th className="p-2.5 w-32 text-left whitespace-nowrap">الإجمالي</th>
                         <th className="p-2.5 w-12 text-center whitespace-nowrap">حذف</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#1E3A8A]/30 bg-[#0A192F]/40">
-                      {purItems.map((item) => (
-                        <tr key={item.id} className="hover:bg-[#1E3A8A]/30 transition-colors">
-                          <td className="p-2">
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="text"
-                                list="purchase-inventory-items-list"
-                                value={item.description}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  updatePurchaseItem(item.id, "description", val);
-                                  const matchedItem = inventoryItems?.find(
-                                    (i) =>
-                                      i.nameAr === val ||
-                                      i.name === val ||
-                                      i.sku === val ||
-                                      i.id === val ||
-                                      `[${i.sku}] ${i.nameAr}` === val
-                                  );
-                                  if (matchedItem) {
-                                    updatePurchaseItem(item.id, "inventoryItemId", matchedItem.id);
-                                    updatePurchaseItem(item.id, "description", matchedItem.nameAr);
-                                    updatePurchaseItem(
-                                      item.id,
-                                      "unitPrice",
-                                      matchedItem.purchasePrice || matchedItem.costPrice || 0
+                    <tbody className="divide-y divide-[#1E3A8A]/40 bg-[#112240]/50">
+                      {purItems.map((item) => {
+                        const selInv = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
+                        const baseUnit = selInv?.unitHierarchy?.baseUnit || selInv?.unit || "حبة";
+                        const levels = selInv?.unitHierarchy?.levels && selInv.unitHierarchy.levels.length > 0
+                          ? selInv.unitHierarchy.levels
+                          : [{ level: 1, unitName: baseUnit, conversionFactor: 1, cumulativeFactor: 1 }];
+                        const factor = item.unitConversionFactor || 1;
+                        const currentUnit = item.selectedUnit || baseUnit;
+                        const qty = Number(item.quantity) || 0;
+                        const baseQty = convertToBaseUnit(qty, currentUnit, baseUnit, factor);
+                        const baseUnitCostYER = getBaseUnitCostYER(Number(item.unitPrice) || 0, factor);
+
+                        const rawLastBuy = selInv
+                          ? Number(
+                              (selInv as any).last_purchase_price ??
+                                selInv.purchasePrice ??
+                                (selInv as any).cost_price ??
+                                selInv.costPrice ??
+                                0
+                            )
+                          : 0;
+                        const rawCost = selInv
+                          ? Number((selInv as any).cost_price ?? selInv.costPrice ?? selInv.purchasePrice ?? 0)
+                          : 0;
+                        const lastBuyDisplay = selInv
+                          ? convertAmountToPurchaseCurrency(rawLastBuy, selInv.currency, purExchangeRate, purCurrency)
+                          : 0;
+                        const costDisplay = selInv
+                          ? convertAmountToPurchaseCurrency(rawCost, selInv.currency, purExchangeRate, purCurrency)
+                          : 0;
+                        const sym = getActiveCurrencySymbol();
+
+                        return (
+                          <tr key={item.id} className="hover:bg-[#1E3A8A]/25 transition-colors align-top">
+                            <td className="p-2.5">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  list="purchase-inventory-items-list"
+                                  value={item.description}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    updatePurchaseItem(item.id, "description", val);
+                                    const matchedItem = inventoryItems?.find(
+                                      (i) =>
+                                        i.nameAr === val ||
+                                        i.name === val ||
+                                        i.sku === val ||
+                                        i.id === val ||
+                                        `[${i.sku}] ${i.nameAr}` === val
                                     );
-                                  }
-                                }}
-                                placeholder="ابحث عن صنف بالمخزون أو اكتب بياناً (بحث ذكي)..."
-                                className="flex-1 bg-[#112240] border border-[#1E3A8A]/50 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500 font-medium"
-                                required
-                              />
-                              <datalist id="purchase-inventory-items-list">
-                                {inventoryItems?.map((inv) => (
-                                  <option key={inv.id} value={inv.nameAr}>
-                                    {inv.sku ? `[${inv.sku}] ` : ""}{inv.nameAr} - سعر التوريد: {inv.purchasePrice || inv.costPrice || 0}
+                                    if (matchedItem) {
+                                      updatePurchaseItem(item.id, "inventoryItemId", matchedItem.id);
+                                      updatePurchaseItem(item.id, "description", matchedItem.nameAr);
+                                    }
+                                  }}
+                                  placeholder="ابحث عن صنف بالمخزون أو اكتب بياناً..."
+                                  className="flex-1 bg-[#0A192F] border border-[#C9A227]/40 rounded-lg px-2.5 py-2 text-xs text-slate-100 focus:outline-none focus:border-[#C9A227] font-medium"
+                                  required
+                                />
+                                <datalist id="purchase-inventory-items-list">
+                                  {inventoryItems?.map((inv) => (
+                                    <option key={inv.id} value={inv.nameAr}>
+                                      {inv.sku ? `[${inv.sku}] ` : ""}{inv.nameAr} - آخر شراء: {inv.purchasePrice || inv.costPrice || 0}
+                                    </option>
+                                  ))}
+                                </datalist>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveRowForItemAdd(item.id);
+                                    setShowQuickAddItem(true);
+                                  }}
+                                  className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center p-1.5 bg-[#0A192F] hover:bg-[#C9A227] text-[#C9A227] hover:text-[#0A192F] border border-[#C9A227]/50 rounded-lg text-xs transition-all shrink-0 cursor-pointer"
+                                  title="إضافة صنف جديد للمخزون (+)"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              {/* بيانات الصنف الذكية: آخر شراء، التكلفة الحالية، المخزون الحالي، تكلفة الوحدة الأساسية */}
+                              <div className="mt-2 p-2 bg-[#0A192F] border border-[#1E3A8A]/70 rounded-lg grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
+                                {selInv ? (
+                                  <>
+                                    <div
+                                      onClick={() => updatePurchaseItem(item.id, "unitPrice", lastBuyDisplay * factor)}
+                                      className="bg-[#112240] border border-blue-800/50 p-1.5 rounded cursor-pointer hover:border-[#C9A227] transition-colors"
+                                      title="انقر لتطبيق آخر سعر شراء"
+                                    >
+                                      <span className="text-blue-400 block">آخر شراء:</span>
+                                      <strong className="text-blue-200 font-mono tabular-nums block">
+                                        {lastBuyDisplay.toLocaleString()} {sym}
+                                      </strong>
+                                    </div>
+                                    <div className="bg-[#112240] border border-amber-800/50 p-1.5 rounded">
+                                      <span className="text-amber-400 block">التكلفة الحالية:</span>
+                                      <strong className="text-amber-200 font-mono tabular-nums block">
+                                        {costDisplay.toLocaleString()} {sym}
+                                      </strong>
+                                    </div>
+                                    <div className="bg-[#112240] border border-emerald-800/50 p-1.5 rounded">
+                                      <span className="text-emerald-400 block">المخزون الحالي:</span>
+                                      <strong className="text-emerald-200 font-mono tabular-nums block">
+                                        {formatItemStockDistribution(selInv)}
+                                      </strong>
+                                    </div>
+                                    <div className="bg-[#112240] border border-[#C9A227]/40 p-1.5 rounded">
+                                      <span className="text-[#C9A227] block">تكلفة الوحدة الأساسية:</span>
+                                      <strong className="text-[#C9A227] font-mono tabular-nums block">
+                                        {baseUnitCostYER.toLocaleString()} ر.ي / {baseUnit}
+                                      </strong>
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center justify-between gap-2 px-1 py-0.5 text-slate-400">
+                                    <span>بند مخصص (غير مرتبط بصنف مخزون)</span>
+                                    <span className="font-mono text-[#C9A227]">
+                                      تكلفة الوحدة الأساسية: {baseUnitCostYER.toLocaleString()} ر.ي / {currentUnit}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* وحدة الشراء */}
+                            <td className="p-2.5">
+                              <select
+                                value={currentUnit}
+                                onChange={(e) => updatePurchaseItem(item.id, "selectedUnit", e.target.value)}
+                                className="w-full min-h-[36px] bg-[#0A192F] border border-[#C9A227]/50 rounded-lg px-2 py-1.5 text-xs text-[#C9A227] font-bold focus:outline-none focus:border-[#C9A227] cursor-pointer text-center"
+                                title="اختر وحدة الشراء (كرتون / علبة / حبة)"
+                              >
+                                {levels.map((lvl) => (
+                                  <option key={lvl.level} value={lvl.unitName}>
+                                    {lvl.unitName} {lvl.cumulativeFactor > 1 ? `(×${lvl.cumulativeFactor})` : ""}
                                   </option>
                                 ))}
-                              </datalist>
+                              </select>
+                              {factor > 1 && (
+                                <div className="mt-1 text-[10px] text-slate-400 text-center font-mono">
+                                  1 {currentUnit} = {factor} {baseUnit}
+                                </div>
+                              )}
+                            </td>
+
+                            {/* الكمية */}
+                            <td className="p-2.5">
+                              <input
+                                type="number"
+                                min="0.01"
+                                step="any"
+                                value={item.quantity}
+                                onChange={(e) => updatePurchaseItem(item.id, "quantity", e.target.value)}
+                                className="w-full min-h-[36px] bg-[#0A192F] border border-[#C9A227]/40 rounded-lg px-2 py-1.5 text-xs text-slate-100 font-mono tabular-nums text-center focus:outline-none focus:border-[#C9A227] transition-colors"
+                                required
+                              />
+                              <div className="mt-1 text-[10px] text-emerald-400 font-mono tabular-nums text-center">
+                                = {baseQty.toLocaleString()} {baseUnit}
+                              </div>
+                            </td>
+
+                            {/* سعر التوريد */}
+                            <td className="p-2.5">
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={item.unitPrice}
+                                onChange={(e) => updatePurchaseItem(item.id, "unitPrice", e.target.value)}
+                                className="w-full min-h-[36px] bg-[#0A192F] border border-[#C9A227]/40 rounded-lg px-2 py-1.5 text-xs text-slate-100 font-mono tabular-nums focus:outline-none focus:border-[#C9A227] text-left"
+                                required
+                              />
+                              {!isYerCurrency(purCurrency) && (
+                                <div className="mt-1 text-[10px] text-amber-300 font-mono tabular-nums text-left">
+                                  ≈ {toBaseYer(item.unitPrice).toLocaleString()} ر.ي
+                                </div>
+                              )}
+                            </td>
+
+                            {/* الإجمالي */}
+                            <td className="p-2.5 text-left font-mono tabular-nums">
+                              <div className="font-bold text-[#C9A227]">
+                                {formatNumberOnly(item.total)} {sym}
+                              </div>
+                              {!isYerCurrency(purCurrency) && (
+                                <div className="mt-1 text-[10px] text-emerald-400">
+                                  {toBaseYer(item.total).toLocaleString()} ر.ي
+                                </div>
+                              )}
+                            </td>
+
+                            {/* حذف */}
+                            <td className="p-2.5 text-center">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setActiveRowForItemAdd(item.id);
-                                  setShowQuickAddItem(true);
-                                }}
-                                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1.5 bg-blue-950/60 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-800/50 rounded-lg text-xs transition-all shrink-0"
-                                title="إضافة صنف جديد للمخزون (+)"
+                                onClick={() => removePurchaseItem(item.id)}
+                                disabled={purItems.length <= 1}
+                                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1 rounded text-rose-400 hover:bg-rose-950/50 disabled:opacity-30 transition-colors cursor-pointer"
                               >
-                                <Plus className="w-3.5 h-3.5" />
+                                ✕
                               </button>
-                            </div>
-                            {/* Selected Item Price & Cost Info Banner */}
-                            {(() => {
-                              const selInv = inventoryItems.find((inv) => inv.id === item.inventoryItemId);
-                              if (!selInv) return null;
-                              const lastSale = selInv.lastSellingPrice || selInv.sellingPrice || 0;
-                              const purchase = selInv.purchasePrice || selInv.costPrice || 0;
-                              const cost = selInv.costPrice || purchase || 0;
-                              const sym = purCurrency === "SAR" ? "ر.س" : purCurrency === "USD" ? "$" : "ر.ي";
-
-                              return (
-                                <div className="mt-1.5 p-2 bg-[#112240]/90 border border-blue-800/40 rounded-lg grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
-                                  <div className="bg-[#0A192F] p-1.5 rounded">
-                                    <span className="text-slate-400 block">الصنف:</span>
-                                    <strong className="text-slate-200 truncate block">{selInv.nameAr}</strong>
-                                  </div>
-                                  <div className="bg-emerald-950/40 border border-emerald-800/40 p-1.5 rounded">
-                                    <span className="text-emerald-400 block">آخر سعر بيع:</span>
-                                    <strong className="text-emerald-300 font-mono block">{lastSale.toLocaleString()} {sym}</strong>
-                                  </div>
-                                  <div 
-                                    onClick={() => updatePurchaseItem(item.id, "unitPrice", purchase)}
-                                    className="bg-blue-950/40 border border-blue-800/40 p-1.5 rounded cursor-pointer hover:border-blue-400"
-                                    title="انقر لتطبيق سعر الشراء المسجل"
-                                  >
-                                    <span className="text-blue-400 block">سعر الشراء المسجل:</span>
-                                    <strong className="text-blue-300 font-mono block">{purchase.toLocaleString()} {sym}</strong>
-                                  </div>
-                                  <div className="bg-amber-950/40 border border-amber-800/40 p-1.5 rounded">
-                                    <span className="text-amber-400 block">سعر التكلفة:</span>
-                                    <strong className="text-amber-300 font-mono block">{cost.toLocaleString()} {sym}</strong>
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                          </td>
-                          <td className="p-2">
-                            {(() => {
-                              const selItem = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
-                              const hasHierarchy = selItem?.unitHierarchy?.levels && selItem.unitHierarchy.levels.length > 1;
-
-                              return (
-                                <div className="space-y-1">
-                                  <input
-                                    type="number"
-                                    min="0.01"
-                                    step="any"
-                                    value={item.quantity}
-                                    onChange={(e) => updatePurchaseItem(item.id, "quantity", e.target.value)}
-                                    className="w-full bg-[#112240] border border-[#1E3A8A]/50 rounded-lg px-2 py-1.5 text-xs text-slate-200 font-mono text-center focus:outline-none focus:border-blue-500 transition-colors"
-                                    required
-                                  />
-                                  {hasHierarchy ? (
-                                    <div className="space-y-0.5">
-                                      <select
-                                        value={item.selectedUnit || selItem.unitHierarchy?.baseUnit || selItem.unit}
-                                        onChange={(e) => updatePurchaseItem(item.id, "selectedUnit", e.target.value)}
-                                        className="w-full bg-[#0A192F] border border-amber-500/50 rounded-md px-1 py-1 text-[11px] text-amber-300 font-bold focus:outline-none focus:border-amber-400 cursor-pointer text-center transition-colors"
-                                        title="اختر وحدة التوريد والشراء"
-                                      >
-                                        {selItem.unitHierarchy?.levels.map((lvl) => (
-                                          <option key={lvl.level} value={lvl.unitName}>
-                                            {lvl.unitName} (×{lvl.cumulativeFactor})
-                                          </option>
-                                        ))}
-                                      </select>
-                                      {item.unitConversionFactor && item.unitConversionFactor > 1 && (
-                                        <div
-                                          className="text-[10px] text-emerald-400 font-mono text-center"
-                                          title="الكمية الإجمالية بالوحدة الأساسية للمخزون"
-                                        >
-                                          = {((Number(item.quantity) || 0) * item.unitConversionFactor).toLocaleString()} {selItem.unitHierarchy?.baseUnit || selItem.unit}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ) : (
-                                    <div className="text-[10px] text-slate-400 text-center font-sans">
-                                      {selItem?.unit || "وحدة"}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                          </td>
-                          <td className="p-2">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={item.unitPrice}
-                              onChange={(e) => updatePurchaseItem(item.id, "unitPrice", e.target.value)}
-                              className="w-full bg-[#112240] border border-[#1E3A8A]/50 rounded-lg px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-blue-500 text-left"
-                              required
-                            />
-                          </td>
-                          <td className="p-2 text-left font-mono font-bold text-slate-200">
-                            {formatNumberOnly(item.total)}
-                          </td>
-                          <td className="p-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => removePurchaseItem(item.id)}
-                              disabled={purItems.length <= 1}
-                              className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1 rounded text-rose-400 hover:bg-rose-950/50 disabled:opacity-30 transition-colors"
-                            >
-                              ✕
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               </div>
 
               {/* Purchase Expenses, Taxes, Summary */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-[#0A192F] border border-[#1E3A8A]/50">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-[#112240] border border-[#1E3A8A]/60">
                 <div className="space-y-3">
-                  <span className="text-xs font-bold text-slate-300 block border-b border-[#1E3A8A]/50 pb-1.5">
-                    مصاريف الشحن والاستيراد
+                  <span className="text-xs font-bold text-[#C9A227] block border-b border-[#1E3A8A]/60 pb-1.5">
+                    مصاريف الشحن والاستيراد والخصومات
                   </span>
 
                   {/* Purchase Expense / Shipping field */}
@@ -2006,7 +2486,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                         <Truck className="w-3.5 h-3.5 text-purple-400" />
                         <span>مصاريف الشحن والتخليص الجمركي والتوريد</span>
                       </span>
-                      <span className="text-[10px] text-slate-500">تضاف لتكلفة الشراء</span>
+                      <span className="text-[10px] text-slate-400">تضاف لتكلفة الشراء</span>
                     </label>
                     <input
                       type="number"
@@ -2015,13 +2495,13 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                       value={purPurchaseExpense}
                       onChange={(e) => setPurPurchaseExpense(Number(e.target.value) || 0)}
                       placeholder="0.00"
-                      className="w-full bg-[#112240] border border-purple-900/50 rounded-xl px-3 py-2 text-xs text-purple-200 font-mono focus:outline-none focus:border-purple-500 text-left"
+                      className="w-full bg-[#0A192F] border border-[#C9A227]/40 rounded-xl px-3 py-2 text-xs text-purple-200 font-mono tabular-nums focus:outline-none focus:border-[#C9A227] text-left"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-xs text-slate-400 mb-1">الخصم التجاري المكتسب</label>
+                      <label className="block text-xs text-slate-300 mb-1">الخصم التجاري المكتسب</label>
                       <input
                         type="number"
                         min="0"
@@ -2029,11 +2509,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                         value={purDiscount}
                         onChange={(e) => setPurDiscount(Number(e.target.value) || 0)}
                         placeholder="0.00"
-                        className="w-full bg-[#112240] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono text-left"
+                        className="w-full bg-[#0A192F] border border-[#C9A227]/40 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono tabular-nums focus:outline-none focus:border-[#C9A227] text-left"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-slate-400 mb-1">الضريبة والرسوم %</label>
+                      <label className="block text-xs text-slate-300 mb-1">الضريبة والرسوم %</label>
                       <input
                         type="number"
                         min="0"
@@ -2041,42 +2521,48 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                         value={purTaxRate}
                         onChange={(e) => setPurTaxRate(Number(e.target.value) || 0)}
                         placeholder="0 %"
-                        className="w-full bg-[#112240] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono text-left"
+                        className="w-full bg-[#0A192F] border border-[#C9A227]/40 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono tabular-nums focus:outline-none focus:border-[#C9A227] text-left"
                       />
                     </div>
                   </div>
                 </div>
 
                 {/* Summary Totals */}
-                <div className="space-y-2 text-xs bg-[#112240] p-3.5 rounded-xl border border-[#1E3A8A]/50">
-                  <div className="flex justify-between text-slate-400">
+                <div className="space-y-2 text-xs bg-[#0A192F] p-3.5 rounded-xl border border-[#C9A227]/40">
+                  <div className="flex justify-between text-slate-300">
                     <span>مجموع الأصناف الموردة:</span>
-                    <span className="font-mono">{formatNumberOnly(purSubtotal)}</span>
+                    <span className="font-mono tabular-nums">{formatMoney(purSubtotal, purCurrency, availableCurrencies)}</span>
                   </div>
                   {purTaxAmount > 0 && (
-                    <div className="flex justify-between text-slate-400">
-                      <span>الضريبة والرسوم:</span>
-                      <span className="font-mono text-blue-400">+{formatNumberOnly(purTaxAmount)}</span>
+                    <div className="flex justify-between text-slate-300">
+                      <span>الضريبة والرسوم ({purTaxRate}%):</span>
+                      <span className="font-mono tabular-nums text-blue-400">+{formatMoney(purTaxAmount, purCurrency, availableCurrencies)}</span>
                     </div>
                   )}
                   {purDiscount > 0 && (
-                    <div className="flex justify-between text-slate-400">
+                    <div className="flex justify-between text-slate-300">
                       <span>الخصم المكتسب:</span>
-                      <span className="font-mono text-rose-400">-{formatNumberOnly(purDiscount)}</span>
+                      <span className="font-mono tabular-nums text-rose-400">-{formatMoney(purDiscount, purCurrency, availableCurrencies)}</span>
                     </div>
                   )}
                   {purPurchaseExpense > 0 && (
                     <div className="flex justify-between text-purple-300 font-medium">
                       <span>مصاريف الشحن والتوريد:</span>
-                      <span className="font-mono">+{formatNumberOnly(purPurchaseExpense)}</span>
+                      <span className="font-mono tabular-nums">+{formatMoney(purPurchaseExpense, purCurrency, availableCurrencies)}</span>
                     </div>
                   )}
-                  <div className="pt-2 border-t border-[#1E3A8A]/50 flex justify-between font-bold text-sm text-white">
+                  <div className="pt-2 border-t border-[#1E3A8A]/60 flex justify-between font-bold text-sm text-white">
                     <span>إجمالي استحقاق الفاتورة:</span>
-                    <span className="font-mono text-blue-400">
-                      {formatMoney(purGrandTotal, purCurrency, currencies)}
+                    <span className="font-mono tabular-nums text-[#C9A227]">
+                      {formatMoney(purGrandTotal, purCurrency, availableCurrencies)}
                     </span>
                   </div>
+                  {!isYerCurrency(purCurrency) && (
+                    <div className="flex justify-between items-center text-[11px] text-emerald-400 font-mono tabular-nums pt-1 border-t border-emerald-900/40">
+                      <span>المعادل بالعملة الأساسية (YER):</span>
+                      <span className="font-black">{purGrandTotalYER.toLocaleString()} ر.ي</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2333,6 +2819,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                       type="button"
                       onClick={() => {
                         setPurPaymentMethod("CREDIT");
+                        setIsManualPaidOverride(true);
                         setPurPaidAmount(0);
                       }}
                       className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-all ${
@@ -2417,29 +2904,42 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
 
                   <div>
                     <label className="block text-xs text-emerald-400 mb-1 font-medium">
-                      المبلغ المسدد للمورد الآن *
+                      المبلغ المسدد للمورد الآن ({getActiveCurrencySymbol()}) *
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="any"
                       value={purPaidAmount}
-                      onChange={(e) => setPurPaidAmount(Number(e.target.value) || 0)}
-                      className="w-full bg-[#112240] border border-emerald-500/50 rounded-xl px-3 py-2 text-xs text-emerald-300 font-mono font-bold focus:outline-none focus:border-emerald-400 text-left transition-colors"
+                      onChange={(e) => {
+                        setIsManualPaidOverride(true);
+                        setPurPaidAmount(Number(e.target.value) || 0);
+                      }}
+                      className="w-full bg-[#0A192F] border border-emerald-500/50 rounded-xl px-3 py-2 text-xs text-emerald-300 font-mono tabular-nums font-bold focus:outline-none focus:border-emerald-400 text-left transition-colors"
                       required
                     />
+                    {!isYerCurrency(purCurrency) && (
+                      <div className="mt-1 text-[10px] text-emerald-400 font-mono tabular-nums text-left">
+                        ≈ {purPaidAmountYER.toLocaleString()} ر.ي
+                      </div>
+                    )}
                   </div>
 
                   <div>
                     <label className="block text-xs text-rose-400 mb-1 font-medium">
                       المبلغ المتبقي (ذمة للمورد)
                     </label>
-                    <div className="w-full bg-[#112240] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-rose-400 font-mono font-bold text-left flex items-center justify-between">
-                      <span>{formatNumberOnly(purRemainingAmount)}</span>
-                      <span className="text-[10px] text-slate-500 font-sans">
+                    <div className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-rose-400 font-mono tabular-nums font-bold text-left flex items-center justify-between">
+                      <span>{formatNumberOnly(purRemainingAmount)} {getActiveCurrencySymbol()}</span>
+                      <span className="text-[10px] text-slate-400 font-sans">
                         {purRemainingAmount === 0 ? "مسدد بالكامل" : "مستحق للمورد"}
                       </span>
                     </div>
+                    {!isYerCurrency(purCurrency) && purRemainingAmount > 0 && (
+                      <div className="mt-1 text-[10px] text-rose-300 font-mono tabular-nums text-left">
+                        ≈ {purRemainingAmountYER.toLocaleString()} ر.ي
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2490,23 +2990,6 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 </div>
               </div>
 
-              {/* Modal Actions */}
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-4 border-t border-[#1E3A8A]/50">
-                <button
-                  type="button"
-                  onClick={handleCloseModal}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-300 hover:text-white hover:bg-[#1E3A8A]/40 text-xs font-semibold whitespace-nowrap transition-colors"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs font-black shadow-lg shadow-[#C9A227]/20 flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>حفظ وترحيل فاتورة المشتريات</span>
-                </button>
-              </div>
             </form>
         </WindowModal>
       )}
@@ -2551,8 +3034,17 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 <tbody className="divide-y divide-[#1E3A8A]/30">
                   {selectedPurchaseDetails.items?.map((item, idx) => (
                     <tr key={idx} className="hover:bg-[#1E3A8A]/30 transition-colors">
-                      <td className="p-2.5 text-slate-200">{item.description}</td>
-                      <td className="p-2.5 text-center font-mono text-slate-200 tabular-nums">{item.quantity}</td>
+                      <td className="p-2.5 text-slate-200">
+                        <div>{item.description}</div>
+                        {item.unitHierarchyBreakdown && (
+                          <div className="text-[10px] text-emerald-400 font-mono mt-0.5">
+                            {item.unitHierarchyBreakdown}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-2.5 text-center font-mono text-slate-200 tabular-nums">
+                        {item.billingQuantity ?? item.quantity} {item.selectedUnit || ""}
+                      </td>
                       <td className="p-2.5 text-left font-mono text-slate-200 tabular-nums">{formatNumberOnly(item.unitPrice)}</td>
                       <td className="p-2.5 text-left font-mono font-bold text-slate-200 tabular-nums">
                         {formatNumberOnly(item.total)}
@@ -2564,6 +3056,15 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             </div>
 
             <div className="p-3.5 bg-[#0A192F] rounded-xl border border-[#1E3A8A]/50 space-y-1.5 text-xs">
+              {selectedPurchaseDetails.documentCurrency &&
+                selectedPurchaseDetails.documentCurrency !== selectedPurchaseDetails.currency && (
+                  <div className="flex justify-between text-[#C9A227] pb-1 border-b border-[#1E3A8A]/40">
+                    <span>عملة المستند الأصلية / سعر الصرف:</span>
+                    <span className="font-mono tabular-nums">
+                      {selectedPurchaseDetails.documentCurrency} (×{selectedPurchaseDetails.exchangeRate})
+                    </span>
+                  </div>
+                )}
               <div className="flex justify-between text-slate-400">
                 <span>مجموع المواد:</span>
                 <span className="font-mono tabular-nums">{formatNumberOnly(selectedPurchaseDetails.subtotal)}</span>
@@ -2663,10 +3164,17 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
         defaultCategory="مواد بناء وأسمنت"
         onItemCreated={(newItem) => {
           onAddInventoryItem?.(newItem);
+          const baseUnit = newItem.unitHierarchy?.baseUnit || newItem.unit || "حبة";
+          const convertedCost = convertAmountToPurchaseCurrency(
+            Number(newItem.purchasePrice ?? newItem.costPrice ?? 0),
+            newItem.currency,
+            purExchangeRate,
+            purCurrency
+          );
           if (activeRowForItemAdd) {
             updatePurchaseItem(activeRowForItemAdd, "description", newItem.nameAr);
-            updatePurchaseItem(activeRowForItemAdd, "unitPrice", newItem.costPrice || 0);
             updatePurchaseItem(activeRowForItemAdd, "inventoryItemId", newItem.id);
+            updatePurchaseItem(activeRowForItemAdd, "unitPrice", convertedCost);
           } else {
             // Append as new invoice line item
             setPurItems((prev) => [
@@ -2674,11 +3182,15 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
               {
                 id: `item-${Date.now()}`,
                 description: newItem.nameAr,
+                selectedUnit: baseUnit,
+                unitConversionFactor: 1,
+                baseUnitQuantity: convertToBaseUnit(1, baseUnit, baseUnit, 1),
+                unitHierarchyBreakdown: `1 ${baseUnit}`,
                 quantity: 1,
-                unitPrice: newItem.costPrice || 0,
-                total: newItem.costPrice || 0,
+                unitPrice: convertedCost,
+                total: convertedCost,
                 inventoryItemId: newItem.id,
-                notes: newItem.code,
+                materialNumber: newItem.code,
               },
             ]);
           }
