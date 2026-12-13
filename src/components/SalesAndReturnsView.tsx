@@ -167,6 +167,19 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
   );
   const [invCurrency, setInvCurrency] = useState<CurrencyCode>(displayCurrency || "YER_SANAA");
+  const [invExchangeRate, setInvExchangeRate] = useState<number>(1);
+
+  useEffect(() => {
+    const found = currencies.find((c) => c.code === invCurrency);
+    if (found && found.exchangeRateToUSD) {
+      setInvExchangeRate(found.exchangeRateToUSD);
+    } else {
+      if (invCurrency === "USD") setInvExchangeRate(530);
+      else if (invCurrency === "SAR") setInvExchangeRate(140);
+      else setInvExchangeRate(1);
+    }
+  }, [invCurrency, currencies]);
+
   const [invTaxRate, setInvTaxRate] = useState<number>(0);
   const [invDiscount, setInvDiscount] = useState<number>(0);
   const [invSalesExpense, setInvSalesExpense] = useState<number>(0); // مصروفات المبيعات والشحن
@@ -955,7 +968,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       customerId: cust.id,
       customerName: cust.nameAr || cust.name || "عميل عام",
       currency: invCurrency,
-      exchangeRate: currencies.find((c) => c.code === invCurrency)?.exchangeRateToUSD || 1,
+      exchangeRate: invExchangeRate,
       items: invItems,
       subtotal: invSubtotal,
       discountTotal: invDiscount,
@@ -2014,8 +2027,8 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 </div>
               )}
 
-              {/* Currency & Cost Center */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Currency & Exchange Rate & Terms */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs text-slate-400 mb-1 font-medium">
                     عملة الفاتورة
@@ -2034,6 +2047,20 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 </div>
 
                 <div>
+                  <label className="block text-xs text-amber-400 mb-1 font-medium">
+                    سعر الصرف (مقابل العملة الأساسية YER)
+                  </label>
+                  <input
+                    type="number"
+                    min="0.0001"
+                    step="any"
+                    value={invExchangeRate}
+                    onChange={(e) => setInvExchangeRate(Number(e.target.value) || 1)}
+                    className="w-full bg-[#0A192F] border border-amber-500/50 rounded-xl px-3 py-2 text-xs text-amber-300 font-mono text-left focus:outline-none focus:border-amber-400 font-bold transition-colors"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-xs text-slate-400 mb-1 font-medium">
                     شروط السداد المعتمدة
                   </label>
@@ -2041,7 +2068,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                     type="text"
                     value={invTerms}
                     onChange={(e) => setInvTerms(e.target.value)}
-                    placeholder="مثال: نقداً فور الاستلام، أو 30 يوماً..."
+                    placeholder="مثال: نقداً فور الاستلام..."
                     className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-blue-500 transition-colors"
                   />
                 </div>
