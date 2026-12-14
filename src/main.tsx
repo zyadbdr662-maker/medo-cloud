@@ -23,6 +23,7 @@ import { FilesVaultPage } from "./pages/FilesVaultPage";
 import { IsolatedStorefront } from "./components/store/IsolatedStorefront";
 import { StoreOwnerBackoffice } from "./components/store/StoreOwnerBackoffice";
 import { EcommerceStorePage } from "./pages/EcommerceStorePage";
+import { BranchesView } from "./components/BranchesView";
 import { PosPage } from "./pages/PosPage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
@@ -172,6 +173,7 @@ root.render(
             <Route path="/backoffice" element={<StoreOwnerBackoffice />} />
             <Route path="/backoffice/:tenantSlug" element={<StoreOwnerBackoffice />} />
             <Route path="/ecommerce" element={<EcommerceStorePage />} />
+            <Route path="/branches" element={<BranchesView />} />
             <Route path="/pos" element={<PosPage />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/signup" element={<SignupPage />} />
