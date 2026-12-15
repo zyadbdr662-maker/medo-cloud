@@ -278,19 +278,6 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
       const next: Record<string, any> = { ...record };
       const shouldEnsureId = conflictTarget !== "tenant_slug" || "id" in next;
 
-      // حفظ المعرف القديم كـ code قبل استبداله بـ UUID صالح إن لزم
-      if (
-        tableName === "customers" &&
-        next.id !== undefined &&
-        next.id !== null &&
-        typeof next.id === "string" &&
-        next.id.trim() !== "" &&
-        !UUID_REGEX.test(next.id.trim()) &&
-        !next.code
-      ) {
-        next.code = next.id.trim();
-      }
-
       // توليد UUID نظيف إذا كان المعرف مفقوداً أو غير صالح
       if (
         shouldEnsureId &&
@@ -299,33 +286,7 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
           next.id.trim() === "" ||
           !UUID_REGEX.test(next.id.trim()))
       ) {
-        next.id =
-          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-            ? crypto.randomUUID()
-            : generateSafeUuid();
-      }
-
-      // تعقيم خاص بجدول العملاء (customers) لضمان الحقول الإجبارية
-      if (tableName === "customers") {
-        // 1. ضبط loyalty_points الإجباري على 0 إذا كان فارغاً أو غير موجود
-        const rawLoyalty = next.loyalty_points ?? next.loyaltyPoints;
-        const parsedLoyalty = Number(rawLoyalty);
-        next.loyalty_points =
-          rawLoyalty === undefined ||
-          rawLoyalty === null ||
-          rawLoyalty === "" ||
-          Number.isNaN(parsedLoyalty)
-            ? 0
-            : parsedLoyalty;
-
-        // 2. التأكد من وجود tenant_slug الخاص بالمنشأة النشطة
-        if (
-          !next.tenant_slug ||
-          typeof next.tenant_slug !== "string" ||
-          next.tenant_slug.trim() === ""
-        ) {
-          next.tenant_slug = activeSlug;
-        }
+        next.id = generateSafeUuid();
       }
 
       // معالجة الأسماء الفارغة
@@ -335,10 +296,6 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
         const fallbackName =
           typeof next.name_ar === "string" && next.name_ar.trim() !== ""
             ? next.name_ar.trim()
-            : typeof next.nameAr === "string" && next.nameAr.trim() !== ""
-            ? next.nameAr.trim()
-            : typeof next.nameEn === "string" && next.nameEn.trim() !== ""
-            ? next.nameEn.trim()
             : "";
 
         if (tableName === "customers") {
@@ -583,33 +540,14 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
             conflictTarget: "id",
             rows: erp.customers.map((c: any) => {
               const hasUuid = isValidUuid(c.id);
-              const resolvedName =
-                String(c.name || c.nameAr || c.nameEn || "").trim() || "عميل مستورد";
-              const rawLoyalty = c.loyalty_points ?? c.loyaltyPoints;
-              const parsedLoyalty = Number(rawLoyalty);
-              const loyaltyPoints =
-                rawLoyalty === undefined ||
-                rawLoyalty === null ||
-                rawLoyalty === "" ||
-                Number.isNaN(parsedLoyalty)
-                  ? 0
-                  : parsedLoyalty;
-
-              return {
-                id: hasUuid
-                  ? c.id
-                  : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-                  ? crypto.randomUUID()
-                  : generateSafeUuid(),
+              const row: Record<string, any> = {
                 tenant_slug: activeSlug,
-                name: resolvedName,
-                name_ar: c.nameAr || c.name || resolvedName,
+                name_ar: c.nameAr || c.name || "",
                 name_en: c.nameEn || null,
                 code: c.code || (!hasUuid && c.id ? String(c.id) : null),
                 phone: c.phone || null,
                 city: c.city || null,
                 address: c.address || null,
-                loyalty_points: loyaltyPoints,
                 credit_limit: Number(c.creditLimit ?? 0),
                 opening_balance: Number(c.openingBalance ?? 0),
                 current_balance: Number(c.currentBalance ?? 0),
@@ -617,6 +555,8 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
                 status: c.status || "ACTIVE",
                 currency: c.currency || "YER_SANAA",
               };
+              if (hasUuid) row.id = c.id;
+              return row;
             }),
           });
         }
@@ -788,9 +728,8 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
           });
 
           if (error) {
-            const detailsPart = error.details ? ` — ${error.details}` : "";
             throw new Error(
-              `فشل في السجل رقم ${startRecordNumber} (جدول ${batch.tableName}): ${error.message || "خطأ غير معروف"}${detailsPart}`
+              `فشل في السجل رقم ${startRecordNumber} (جدول ${batch.tableName}): ${error.message}`
             );
           }
 
@@ -1179,9 +1118,8 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
             });
 
             if (error) {
-              const detailsPart = error.details ? ` — ${error.details}` : "";
               throw new Error(
-                `فشل استيراد جدول (${tableName}) عند السجل ${processedRows + 1}: ${error.message || "خطأ غير معروف"}${detailsPart}`
+                `فشل استيراد جدول (${tableName}) عند السجل ${processedRows + 1}: ${error.message}`
               );
             }
 
