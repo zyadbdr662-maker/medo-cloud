@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { FormNavigationBar } from "./FormNavigationBar";
 import { BackButton } from "./common/BackButton";
 import {
@@ -38,13 +38,14 @@ import { cloudSecurityService } from "../services/cloudSecurityService";
 import { ExportPdfButton } from "./ExportPdfButton";
 import { ColumnCustomizer, useColumnVisibility, ColumnDef } from "./ColumnCustomizer";
 import { Combobox, ComboboxOption } from "./Combobox";
-import { createJournalEntry, deleteJournalEntry } from "../services/journalService";
+import { createJournalEntry, deleteJournalEntry, fetchJournalEntries } from "../services/journalService";
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { Toast } from "./Toast";
 import { WindowModal } from "./ui/WindowModal";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
+import { useActiveBranch } from "../hooks/useActiveBranch";
 
 interface JournalEntriesViewProps {
   journalEntries: JournalEntry[];
@@ -70,6 +71,8 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
   onOpenAi,
 }) => {
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
+  const { activeBranchId } = useActiveBranch();
+  const [cloudJournalEntries, setCloudJournalEntries] = useState<JournalEntry[]>([]);
   const [statusFilter, setStatusFilter] = useState<EntryStatus | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -222,14 +225,61 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
   const difference = Math.abs(totalDebit - totalCredit);
   const isBalanced = totalDebit > 0 && difference === 0;
 
+  useEffect(() => {
+    let mounted = true;
+    const loadCloudEntries = async () => {
+      const activeSlug = (
+        (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+        TenantIsolationService.getActiveTenant() ||
+        "medo-tech"
+      )
+        .trim()
+        .toLowerCase();
+
+      try {
+        const res = await fetchJournalEntries(activeSlug, activeBranchId);
+        if (!mounted) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        const mapped: JournalEntry[] = rows.map((row: any) => ({
+          id: String(row.id),
+          entryNumber: String(row.entry_number || "JE-0000"),
+          date: String(row.date || new Date().toISOString().slice(0, 10)),
+          period: String(row.date || "").slice(0, 7),
+          type: "STANDARD",
+          branchId: row.branch_id || undefined,
+          reference: row.reference || "",
+          description: String(row.description || ""),
+          status: String(row.status || "POSTED").toUpperCase() as EntryStatus,
+          currency: (row.currency || displayCurrency || "YER_SANAA") as CurrencyCode,
+          totalDebit: Number(row.total_debit || 0),
+          totalCredit: Number(row.total_credit || 0),
+          lines: [],
+          createdBy: "النظام السحابي",
+          createdAt: String(row.created_at || ""),
+        }));
+        setCloudJournalEntries(mapped);
+      } catch {
+        if (mounted) setCloudJournalEntries([]);
+      }
+    };
+
+    void loadCloudEntries();
+    return () => {
+      mounted = false;
+    };
+  }, [activeBranchId, displayCurrency]);
+
   const saveToSupabase = (entry: JournalEntry) => {
     const activeSlug =
       (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
       TenantIsolationService.getActiveTenant() ||
       "medo-tech";
+    const resolvedBranchId =
+      entry.branchId || activeBranchId || getUserDefaultBranchId(activeSlug);
+
     const entryPayload = {
       tenant_slug: activeSlug,
-      branch_id: entry.branchId || getUserDefaultBranchId(activeSlug),
+      branch_id: resolvedBranchId,
       entry_number: entry.entryNumber,
       date: entry.date,
       description: entry.description,
@@ -240,11 +290,16 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
       currency: entry.currency,
     };
 
-    createJournalEntry(entryPayload, entry.lines)
+    const linesWithBranch = (Array.isArray(entry.lines) ? entry.lines : []).map((l: any) => ({
+      ...l,
+      branch_id: l?.branch_id || l?.branchId || resolvedBranchId,
+    }));
+
+    createJournalEntry(entryPayload, linesWithBranch)
       .then((res) => {
         if (res.error) {
           console.error("Journal Entry Supabase Error:", res.error);
-          showToast("تم الحفظ محلياً، لكن فشل الحفظ السحابي", "error");
+          showToast(res.error?.message || "تم الحفظ محلياً، لكن فشل الحفظ السحابي", "error");
         } else {
           console.log("Journal Entry saved to Supabase:", res.data);
           showToast("✅ تم حفظ القيد في السحابة بنجاح", "success");
@@ -261,26 +316,62 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
       showToast("يرجى إدخال بيان ووصف القيد", "error");
       return;
     }
+
+    const activeSlug =
+      (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+      TenantIsolationService.getActiveTenant() ||
+      "medo-tech";
+    const effectiveBranchId = activeBranchId || getUserDefaultBranchId(activeSlug);
+
+    const linesWithBranch = (Array.isArray(lines) ? lines : []).map((l: any) => ({
+      ...l,
+      branchId: l?.branchId || l?.branch_id || effectiveBranchId,
+    }));
+
+    // التحقق من توازن القيد لكل فرع (Document Splitting: مدين - دائن = صفر لكل branch_id)
+    const branchTotals = new Map<string, { debit: number; credit: number }>();
+    for (const l of linesWithBranch) {
+      const bId = String(l.branchId || effectiveBranchId || "MAIN");
+      const current = branchTotals.get(bId) || { debit: 0, credit: 0 };
+      current.debit += Number(l.debit) || 0;
+      current.credit += Number(l.credit) || 0;
+      branchTotals.set(bId, current);
+    }
+    for (const [bId, totals] of branchTotals.entries()) {
+      if (Math.abs(totals.debit - totals.credit) > 0.0001) {
+        showToast(
+          `رفض الحفظ: القيد غير متوازن للفرع (${bId}) — يجب أن يساوي مجموع (مدين − دائن) صفراً.`,
+          "error"
+        );
+        return;
+      }
+    }
+
     if (!isBalanced && statusToSet === "POSTED") {
       showToast("لا يمكن ترحيل قيد غير متوازن (إجمالي المدين لا يساوي إجمالي الدائن)", "error");
       return;
     }
 
+    const entryId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `je-${Date.now()}`;
+
     const nextNumber = `JV-2026-${(journalEntries.length + 1).toString().padStart(4, "0")}`;
     const newEntry: JournalEntry = {
-      id: `je-${Date.now()}`,
+      id: entryId,
       entryNumber: nextNumber,
       date,
       period: date.slice(0, 7),
       type,
-      branchId: getUserDefaultBranchId(),
+      branchId: effectiveBranchId,
       reference,
       description,
       status: statusToSet,
       currency: entryCurrency,
       totalDebit,
       totalCredit,
-      lines,
+      lines: linesWithBranch as JournalLine[],
       createdBy: "أ. محمد عبد الرقيب",
       createdAt: new Date().toISOString().replace("T", " ").slice(0, 16),
       approvedBy: statusToSet === "APPROVED" || statusToSet === "POSTED" ? "د. طارق المنصوري" : undefined,
@@ -333,11 +424,23 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
     }
   };
 
-  // Filter entries (excludes deleted + applies status filter + search)
+  // دمج وفلترة القيود (يشمل فلترة الفرع النشط)
   const filteredEntries = useMemo(() => {
-    return journalEntries
+    const mergedMap = new Map<string, JournalEntry>();
+    (Array.isArray(journalEntries) ? journalEntries : []).forEach((je) => {
+      if (je && je.id) mergedMap.set(je.entryNumber || je.id, je);
+    });
+    (Array.isArray(cloudJournalEntries) ? cloudJournalEntries : []).forEach((je) => {
+      const key = je.entryNumber || je.id;
+      if (key && !mergedMap.has(key)) mergedMap.set(key, je);
+    });
+
+    return Array.from(mergedMap.values())
       .filter((je) => !deletedEntryIds.includes(je.id))
       .filter((je) => {
+        if (activeBranchId && je.branchId && je.branchId !== activeBranchId) {
+          return false;
+        }
         if (statusFilter !== "ALL" && je.status !== statusFilter) return false;
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase();
@@ -349,7 +452,7 @@ export const JournalEntriesView: React.FC<JournalEntriesViewProps> = ({
         }
         return true;
       });
-  }, [journalEntries, deletedEntryIds, statusFilter, searchQuery]);
+  }, [journalEntries, cloudJournalEntries, deletedEntryIds, statusFilter, searchQuery, activeBranchId]);
 
   // ✅ تحديد/إلغاء قيد واحد
   const toggleSelectEntry = (id: string) => {

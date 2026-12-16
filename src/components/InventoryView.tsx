@@ -20,6 +20,8 @@ import { StockTransferNoteModal } from "./inventory/StockTransferNoteModal";
 import { StockAdjustmentModal } from "./inventory/StockAdjustmentModal";
 import { StockCountSessionModal } from "./inventory/StockCountSessionModal";
 import { fetchInventory, createItem, updateItem, deleteItem, StockCategory, normalizeStockCategory } from "../services/inventoryService";
+import { supabase } from "../lib/supabaseClient";
+import { useActiveBranch } from "../hooks/useActiveBranch";
 
 type InventoryItemWithCategory = InventoryItem & {
   stockCategory?: StockCategory;
@@ -69,11 +71,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onAddInventoryItem, onUpdateInventoryItem, onDeleteInventoryItem, onBulkDeleteInventoryItems, onClearAllInventoryItems, onImportInventoryItems, onAddStockMovement, onSaveJournalEntry,
 }) => {
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
+  const { activeBranchId } = useActiveBranch();
+  const [isInventoryBranchColumnMissing, setIsInventoryBranchColumnMissing] = useState(false);
   const propInventoryItems = useMemo(
     () => (Array.isArray(rawInventoryItems) ? rawInventoryItems.filter(Boolean) : []),
     [rawInventoryItems]
   );
-  const stockMovements = Array.isArray(rawStockMovements) ? rawStockMovements.filter(Boolean) : [];
+  const rawFilteredMovements = Array.isArray(rawStockMovements) ? rawStockMovements.filter(Boolean) : [];
+  const stockMovements = useMemo(() => {
+    if (!activeBranchId || isInventoryBranchColumnMissing) return rawFilteredMovements;
+    return rawFilteredMovements.filter((mv: any) => !mv?.branchId || mv.branchId === activeBranchId);
+  }, [rawFilteredMovements, activeBranchId, isInventoryBranchColumnMissing]);
 
   const [activeTab, setActiveTab] = useState<"ITEMS" | "MOVEMENTS" | "STOCKTAKE" | "WAREHOUSES" | "DOCUMENTS">("ITEMS");
   
@@ -132,27 +140,64 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     const mergedMap = new Map<string, InventoryItem>();
 
     propInventoryItems.forEach((item) => {
-      if (item && item.id && !deletedSet.has(item.id)) {
-        mergedMap.set(item.id, item);
+      if (!item || !item.id || deletedSet.has(item.id)) return;
+      const itemBranchId = (item as any).branchId || (item as any).branch_id;
+      if (activeBranchId && !isInventoryBranchColumnMissing && itemBranchId && itemBranchId !== activeBranchId) {
+        return;
       }
+      mergedMap.set(item.id, item);
     });
 
     cloudInventoryItems.forEach((cloudItem) => {
       if (!cloudItem || !cloudItem.id || deletedSet.has(cloudItem.id)) return;
+      const cloudBranchId = (cloudItem as any).branchId || (cloudItem as any).branch_id;
+      if (activeBranchId && !isInventoryBranchColumnMissing && cloudBranchId && cloudBranchId !== activeBranchId) {
+        return;
+      }
       const existing = mergedMap.get(cloudItem.id);
       mergedMap.set(cloudItem.id, existing ? { ...existing, ...cloudItem } : cloudItem);
     });
 
     return Array.from(mergedMap.values());
-  }, [propInventoryItems, cloudInventoryItems, deletedItemIds]);
+  }, [propInventoryItems, cloudInventoryItems, deletedItemIds, activeBranchId, isInventoryBranchColumnMissing]);
 
   const loadInventory = useCallback(async () => {
     const activeSlug = resolveActiveSlug();
     try {
-      const res = await fetchInventory(activeSlug);
-      if (res.data && Array.isArray(res.data)) {
+      let rawRows: any[] | null = null;
+      if (activeBranchId && !isInventoryBranchColumnMissing && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+        try {
+          const { data: branchRows, error: branchErr } = await supabase
+            .from("inventory")
+            .select("*")
+            .eq("tenant_slug", activeSlug)
+            .eq("branch_id", activeBranchId)
+            .order("name", { ascending: true });
+
+          if (branchErr) {
+            const errText = `${branchErr.code || ""} ${branchErr.message || ""}`;
+            if (/42703|PGRST204|column|schema cache/i.test(errText)) {
+              console.warn("[InventoryView] branch_id column not found on inventory, disabling branch filter:", branchErr.message);
+              setIsInventoryBranchColumnMissing(true);
+            } else {
+              console.warn("[InventoryView] branch inventory fetch warning:", branchErr.message);
+            }
+          } else {
+            rawRows = Array.isArray(branchRows) ? branchRows : [];
+          }
+        } catch (branchFetchErr) {
+          console.warn("[InventoryView] Supabase branch inventory fallback:", branchFetchErr);
+        }
+      }
+
+      if (rawRows === null) {
+        const res = await fetchInventory(activeSlug);
+        rawRows = res.data && Array.isArray(res.data) ? res.data : [];
+      }
+
+      if (Array.isArray(rawRows)) {
         const nextPubMap: Record<string, boolean> = {};
-        const fetched: InventoryItem[] = res.data.map((item: any) => {
+        const fetched: InventoryItem[] = rawRows.map((item: any) => {
           const id = String(item.id || `item-${Date.now()}`);
           const isPub = Boolean(item.is_published);
           nextPubMap[id] = isPub;
@@ -169,6 +214,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             sellingPrice: Number(item.selling_price ?? item.sellingPrice ?? 0),
             currency: displayCurrency || "YER_SANAA",
             warehouseLocation: item.warehouseLocation || "المستودع الرئيسي",
+            branchId: item.branch_id || item.branchId || undefined,
             isPublished: isPub,
             stockCategory: normalizeStockCategory(item.stock_category ?? item.stockCategory),
           } as InventoryItemWithCategory;
@@ -195,8 +241,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       }
     } catch (err) {
       console.warn("Supabase inventory fetch fallback:", err);
+      setCloudInventoryItems([]);
     }
-  }, [resolveActiveSlug, displayCurrency, syncLocalBackup]);
+  }, [resolveActiveSlug, displayCurrency, syncLocalBackup, activeBranchId, isInventoryBranchColumnMissing]);
 
   useEffect(() => {
     void loadInventory();
@@ -413,6 +460,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       const res = await createItem({
         ...updatedItem,
         tenant_slug: activeSlug,
+        ...(activeBranchId ? { branch_id: activeBranchId, branchId: activeBranchId } : {}),
         is_published: nextState,
       });
 
@@ -421,12 +469,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         notifyUser("ERROR", `فشل الحفظ: ${res.error.message || "تعذر تحديث حالة النشر في قاعدة البيانات"}`);
         return;
       }
+      if (activeBranchId && !isInventoryBranchColumnMissing) {
+        try {
+          const { error: branchUpdErr } = await supabase
+            .from("inventory")
+            .update({ branch_id: activeBranchId, tenant_slug: activeSlug })
+            .eq("id", updatedItem.id)
+            .eq("tenant_slug", activeSlug);
+          if (branchUpdErr && /42703|PGRST204|column|schema cache/i.test(String(branchUpdErr.code || branchUpdErr.message || ""))) {
+            setIsInventoryBranchColumnMissing(true);
+            console.warn("[InventoryView] branch_id column not found on inventory update:", branchUpdErr.message);
+          }
+        } catch {}
+      }
     } else {
       void offlineFirstSync.enqueueAndSyncRecord(
         "inventory",
         "UPDATE",
         {
           id: updatedItem.id,
+          tenant_slug: activeSlug,
+          ...(activeBranchId ? { branch_id: activeBranchId } : {}),
           name: updatedItem.nameAr,
           sku: updatedItem.code,
           unit: updatedItem.unit,
@@ -476,12 +539,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
     try {
       if (editingItem) {
-        const updated = { ...editingItem, ...(itemFormData as InventoryItem), isPublished: isPublishedFlag, stockCategory: stockCategoryValue } as InventoryItemWithCategory;
+        const updated = {
+          ...editingItem,
+          ...(itemFormData as InventoryItem),
+          ...(activeBranchId ? { branchId: activeBranchId } : {}),
+          isPublished: isPublishedFlag,
+          stockCategory: stockCategoryValue,
+        } as InventoryItemWithCategory;
 
         if (isOnline) {
           const res = await createItem({
             ...updated,
             tenant_slug: activeSlug,
+            ...(activeBranchId ? { branch_id: activeBranchId } : {}),
             is_published: isPublishedFlag,
             stock_category: stockCategoryValue,
           });
@@ -493,12 +563,28 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             notifyUser("ERROR", msg);
             return;
           }
+
+          if (activeBranchId && !isInventoryBranchColumnMissing) {
+            try {
+              const { error: branchUpdErr } = await supabase
+                .from("inventory")
+                .update({ branch_id: activeBranchId, tenant_slug: activeSlug })
+                .eq("id", updated.id)
+                .eq("tenant_slug", activeSlug);
+              if (branchUpdErr && /42703|PGRST204|column|schema cache/i.test(String(branchUpdErr.code || branchUpdErr.message || ""))) {
+                setIsInventoryBranchColumnMissing(true);
+                console.warn("[InventoryView] branch_id column not found on inventory edit:", branchUpdErr.message);
+              }
+            } catch {}
+          }
         } else {
           void offlineFirstSync.enqueueAndSyncRecord(
             "inventory",
             "UPDATE",
             {
               id: updated.id,
+              tenant_slug: activeSlug,
+              ...(activeBranchId ? { branch_id: activeBranchId } : {}),
               name: updated.nameAr,
               sku: updated.code,
               unit: updated.unit,
@@ -541,14 +627,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           category: itemFormData.category || "عام", unit: itemFormData.unit || "حبة", quantityOnHand: Number(itemFormData.quantityOnHand || 0),
           minStockThreshold: Number(itemFormData.minStockThreshold || 0), costPrice: Number(itemFormData.costPrice || 0),
           sellingPrice: Number(itemFormData.sellingPrice || 0), currency: itemFormData.currency || displayCurrency,
-          warehouseLocation: itemFormData.warehouseLocation || "المستودع الرئيسي", totalSalesQty: 0, totalReturnsQty: 0,
+          warehouseLocation: itemFormData.warehouseLocation || "المستودع الرئيسي",
+          ...(activeBranchId ? { branchId: activeBranchId } : {}),
+          totalSalesQty: 0, totalReturnsQty: 0,
           barcode: itemFormData.barcode || "", description: itemFormData.description || "", createdAt: new Date().toISOString().slice(0, 10), unitHierarchy: itemFormData.unitHierarchy,
           isPublished: isPublishedFlag,
           stockCategory: stockCategoryValue,
         } as InventoryItemWithCategory;
 
         if (isOnline) {
-          const res = await createItem({ ...newItem, tenant_slug: activeSlug, is_published: isPublishedFlag, stock_category: stockCategoryValue });
+          const res = await createItem({
+            ...newItem,
+            tenant_slug: activeSlug,
+            ...(activeBranchId ? { branch_id: activeBranchId } : {}),
+            is_published: isPublishedFlag,
+            stock_category: stockCategoryValue,
+          });
           if (res.error) {
             console.error("خطأ الحفظ (handleSaveItem create):", res.error);
             const msg = `فشل الحفظ: ${res.error.message || "تعذر حفظ الصنف في قاعدة البيانات"}`;
@@ -556,12 +650,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             notifyUser("ERROR", msg);
             return;
           }
+          if (activeBranchId && !isInventoryBranchColumnMissing) {
+            try {
+              const { error: branchUpdErr } = await supabase
+                .from("inventory")
+                .update({ branch_id: activeBranchId, tenant_slug: activeSlug })
+                .eq("id", res.data?.id || newItem.id)
+                .eq("tenant_slug", activeSlug);
+              if (branchUpdErr && /42703|PGRST204|column|schema cache/i.test(String(branchUpdErr.code || branchUpdErr.message || ""))) {
+                setIsInventoryBranchColumnMissing(true);
+                console.warn("[InventoryView] branch_id column not found on inventory create:", branchUpdErr.message);
+              }
+            } catch {}
+          }
         } else {
           void offlineFirstSync.enqueueAndSyncRecord(
             "inventory",
             "INSERT",
             {
               id: newItem.id,
+              tenant_slug: activeSlug,
+              ...(activeBranchId ? { branch_id: activeBranchId } : {}),
               name: newItem.nameAr,
               sku: newItem.code,
               unit: newItem.unit,

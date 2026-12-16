@@ -26,15 +26,61 @@ export interface JournalLineInput {
   [key: string]: any;
 }
 
+function isMissingColumnError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || "");
+  const msg = String(error.message || "").toLowerCase();
+  return code === "42703" || code === "PGRST204" || msg.includes("column") || msg.includes("schema cache");
+}
+
+function generateUuidSafe(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 export async function createJournalEntry(
   entryData: any,
   lines: any[] = []
 ): Promise<{ data: { entry: any; lines: any[] } | null; error: any }> {
   try {
     const tenantSlug = entryData.tenant_slug || entryData.tenantSlug || "medo-tech";
-    const payload = {
+    const resolvedBranchId =
+      entryData.branch_id || entryData.branchId || getUserDefaultBranchId(tenantSlug);
+
+    const safeLines = Array.isArray(lines) ? lines : [];
+
+    // التحقق من توازن القيد لكل فرع (Document Splitting: مجموع مدين - دائن لكل branch_id = صفر)
+    if (safeLines.length > 0) {
+      const branchSums = new Map<string, { debit: number; credit: number }>();
+      for (const line of safeLines) {
+        const lineBranch = String(
+          line?.branch_id || line?.branchId || resolvedBranchId || "MAIN"
+        );
+        const cur = branchSums.get(lineBranch) || { debit: 0, credit: 0 };
+        cur.debit += Number(line?.debit || 0);
+        cur.credit += Number(line?.credit || 0);
+        branchSums.set(lineBranch, cur);
+      }
+      for (const [bId, totals] of branchSums.entries()) {
+        if (Math.abs(totals.debit - totals.credit) > 0.0001) {
+          return {
+            data: null,
+            error: new Error(
+              `القيد غير متوازن للفرع (${bId}): مجموع (مدين − دائن) يجب أن يساوي صفراً.`
+            ),
+          };
+        }
+      }
+    }
+
+    const basePayload = {
       tenant_slug: tenantSlug,
-      branch_id: entryData.branch_id || entryData.branchId || getUserDefaultBranchId(tenantSlug),
       entry_number: entryData.entry_number || entryData.entryNumber || "JE-0000",
       date: entryData.date || new Date().toISOString().slice(0, 10),
       description: entryData.description || "قيد يومية عام",
@@ -45,22 +91,38 @@ export async function createJournalEntry(
       currency: entryData.currency || "YER_SANAA",
     };
 
-    const { data: entryResult, error: entryError } = await supabase
+    const payload = {
+      ...basePayload,
+      branch_id: resolvedBranchId,
+    };
+
+    let { data: entryResult, error: entryError } = await supabase
       .from("journal_entries")
       .insert([payload])
       .select()
-      .single();
+      .maybeSingle();
 
-    if (entryError) {
+    if (entryError && isMissingColumnError(entryError)) {
+      console.warn("[journalService] branch_id column not found on journal_entries, retrying without branch_id:", entryError.message);
+      const retryRes = await supabase
+        .from("journal_entries")
+        .insert([basePayload])
+        .select()
+        .maybeSingle();
+      entryResult = retryRes.data;
+      entryError = retryRes.error;
+    }
+
+    if (entryError || !entryResult) {
       console.error("Error inserting journal entry in Supabase:", entryError);
-      return { data: null, error: entryError };
+      return { data: null, error: entryError || new Error("تعذر إنشاء القيد") };
     }
 
     const journalId = entryResult.id;
     let insertedLines: any[] = [];
 
-    if (lines && lines.length > 0) {
-      const linesToInsert = lines.map((line) => ({
+    if (safeLines.length > 0) {
+      const linesBase = safeLines.map((line) => ({
         journal_id: journalId,
         account_code: line.account_code || line.accountCode || "",
         account_name: line.account_name || line.accountNameAr || line.accountName || "",
@@ -69,17 +131,53 @@ export async function createJournalEntry(
         description: line.description || line.memo || entryData.description || "",
       }));
 
-      const { data: linesData, error: linesError } = await supabase
+      const linesWithBranch = linesBase.map((l, idx) => ({
+        ...l,
+        branch_id:
+          safeLines[idx]?.branch_id || safeLines[idx]?.branchId || resolvedBranchId,
+      }));
+
+      let { data: linesData, error: linesError } = await supabase
         .from("journal_lines")
-        .insert(linesToInsert)
+        .insert(linesWithBranch)
         .select();
+
+      if (linesError && isMissingColumnError(linesError)) {
+        console.warn("[journalService] branch_id column not found on journal_lines, retrying without branch_id:", linesError.message);
+        const retryLines = await supabase
+          .from("journal_lines")
+          .insert(linesBase)
+          .select();
+        linesData = retryLines.data;
+        linesError = retryLines.error;
+      }
+
+      if (linesError && /42P01|PGRST205|does not exist/i.test(String(linesError.code || linesError.message || ""))) {
+        const entryLinesPayload = linesWithBranch.map((l) => ({
+          id: generateUuidSafe(),
+          tenant_slug: tenantSlug,
+          journal_entry_id: journalId,
+          account_code: l.account_code,
+          account_name: l.account_name,
+          debit: l.debit,
+          credit: l.credit,
+          description: l.description,
+          branch_id: l.branch_id,
+        }));
+        const fallbackLines = await supabase
+          .from("journal_entry_lines")
+          .insert(entryLinesPayload)
+          .select();
+        linesData = fallbackLines.data;
+        linesError = fallbackLines.error;
+      }
 
       if (linesError) {
         console.error("Error inserting journal lines in Supabase:", linesError);
         return { data: { entry: entryResult, lines: [] }, error: linesError };
       }
 
-      insertedLines = linesData || [];
+      insertedLines = Array.isArray(linesData) ? linesData : [];
     }
 
     return {
@@ -93,24 +191,41 @@ export async function createJournalEntry(
 }
 
 export async function fetchJournalEntries(
-  tenantSlug: string
+  tenantSlug: string,
+  branchId?: string | null
 ): Promise<{ data: any[] | null; error: any }> {
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from("journal_entries")
       .select("*")
-      .eq("tenant_slug", tenantSlug)
-      .order("created_at", { ascending: false });
+      .eq("tenant_slug", tenantSlug);
+
+    if (branchId) {
+      query = query.eq("branch_id", branchId);
+    }
+
+    let { data, error } = await query.order("created_at", { ascending: false });
+
+    if (error && branchId && isMissingColumnError(error)) {
+      console.warn("[journalService] branch_id column not found on journal_entries, disabling branch filter:", error.message);
+      const retry = await supabase
+        .from("journal_entries")
+        .select("*")
+        .eq("tenant_slug", tenantSlug)
+        .order("created_at", { ascending: false });
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.error(`Error fetching journal entries for [${tenantSlug}]:`, error);
-      return { data: null, error };
+      return { data: [], error };
     }
 
-    return { data: data || [], error: null };
+    return { data: Array.isArray(data) ? data : [], error: null };
   } catch (err: any) {
     console.error("Unexpected error in fetchJournalEntries:", err);
-    return { data: null, error: err };
+    return { data: [], error: err };
   }
 }
 

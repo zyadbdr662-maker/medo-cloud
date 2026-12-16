@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from "react";
+import React, { useState, useRef, useMemo, useEffect } from "react";
 import { BackButton } from "./common/BackButton";
 import {
   Users, Search, Plus, FileText, Phone, Mail, MapPin,
@@ -25,6 +25,7 @@ import { upsertCustomerStrict, bulkUpsertCustomersStrict } from "../services/sup
 import { WindowModal } from "./ui/WindowModal";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
+import { useActiveBranch } from "../hooks/useActiveBranch";
 
 type CustomerWithCredit = Customer & {
   creditHold?: boolean;
@@ -125,8 +126,104 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
   onOpenMohasibMigration
 }) => {
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
-  // 🟢 حماية البيانات
-  const safeCustomers = Array.isArray(customers) ? customers.filter(Boolean) : [];
+  const { activeBranchId } = useActiveBranch();
+  // ملاحظة: إذا كان العملاء مشتركين مركزياً بين كل الفروع، اجعل ENABLE_CUSTOMER_BRANCH_FILTER = false لتعطيل فلترة العملاء حسب الفرع
+  const ENABLE_CUSTOMER_BRANCH_FILTER = true;
+  const [isCustomersBranchColumnMissing, setIsCustomersBranchColumnMissing] = useState(false);
+  const [cloudBranchCustomers, setCloudBranchCustomers] = useState<Customer[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadBranchCustomers = async () => {
+      if (!ENABLE_CUSTOMER_BRANCH_FILTER || isCustomersBranchColumnMissing || !activeBranchId) {
+        if (mounted) setCloudBranchCustomers([]);
+        return;
+      }
+      const activeSlug = (
+        (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+        TenantIsolationService.resolveActiveTenant() ||
+        "medo-tech"
+      )
+        .trim()
+        .toLowerCase();
+
+      try {
+        const { data, error } = await supabase
+          .from("customers")
+          .select("*")
+          .eq("tenant_slug", activeSlug)
+          .eq("branch_id", activeBranchId)
+          .order("created_at", { ascending: true });
+
+        if (!mounted) return;
+        if (error) {
+          const errText = `${error.code || ""} ${error.message || ""}`;
+          if (/42703|PGRST204|column|schema cache/i.test(errText)) {
+            console.warn(
+              "[CustomersAndARView] عمود branch_id غير موجود في جدول customers، تم تعطيل فلترة الفرع تلقائياً:",
+              error.message
+            );
+            setIsCustomersBranchColumnMissing(true);
+            setCloudBranchCustomers([]);
+            return;
+          }
+          console.warn("[CustomersAndARView] تعذر جلب عملاء الفرع:", error.message);
+          setCloudBranchCustomers([]);
+          return;
+        }
+
+        const safeRows = Array.isArray(data) ? data : [];
+        const mapped: Customer[] = safeRows.map((row: any) => ({
+          id: row.id,
+          code: row.code || "",
+          nameAr: row.name_ar || row.name || "",
+          nameEn: row.name_en || "",
+          phone: row.phone || "",
+          city: row.city || "",
+          address: row.address || "",
+          creditLimit: Number(row.credit_limit) || 0,
+          openingBalance: Number(row.opening_balance) || 0,
+          currentBalance: Number(row.current_balance) || 0,
+          glAccountId: row.gl_account_id || "",
+          status: row.status || "ACTIVE",
+          currency: row.currency || "YER_SANAA",
+          branchId: row.branch_id || undefined,
+        } as Customer));
+        setCloudBranchCustomers(mapped);
+      } catch (err) {
+        console.warn("[CustomersAndARView] خطأ غير متوقع في جلب عملاء الفرع:", err);
+        if (mounted) setCloudBranchCustomers([]);
+      }
+    };
+
+    void loadBranchCustomers();
+    return () => {
+      mounted = false;
+    };
+  }, [activeBranchId, isCustomersBranchColumnMissing]);
+
+  // 🟢 حماية البيانات ودمج عملاء الفرع بأمان
+  const rawSafeCustomers = Array.isArray(customers) ? customers.filter(Boolean) : [];
+  const safeCustomers = useMemo(() => {
+    if (!ENABLE_CUSTOMER_BRANCH_FILTER || isCustomersBranchColumnMissing || !activeBranchId) {
+      return rawSafeCustomers;
+    }
+    const mergedMap = new Map<string, Customer>();
+    rawSafeCustomers.forEach((c) => {
+      const custBranch = (c as any)?.branchId || (c as any)?.branch_id;
+      if (!custBranch || custBranch === activeBranchId) {
+        mergedMap.set(c.id, c);
+      }
+    });
+    (Array.isArray(cloudBranchCustomers) ? cloudBranchCustomers : []).forEach((c) => {
+      if (c && c.id) {
+        const existing = mergedMap.get(c.id);
+        mergedMap.set(c.id, existing ? { ...existing, ...c } : c);
+      }
+    });
+    return Array.from(mergedMap.values());
+  }, [rawSafeCustomers, cloudBranchCustomers, activeBranchId, isCustomersBranchColumnMissing]);
+
   const safeInvoices = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
   const safeVouchers = Array.isArray(vouchers) ? vouchers.filter(Boolean) : [];
 
@@ -624,7 +721,8 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
         openingBalance: Number(newCustomerData.openingBalance) || 0,
         currentBalance: Number(newCustomerData.openingBalance) || 0,
         status: "ACTIVE",
-        currency: displayCurrency
+        currency: displayCurrency,
+        ...(activeBranchId ? { branchId: activeBranchId } : {}),
       } as CustomerWithCredit;
 
       const cloudRes = await upsertCustomerStrict(createdCustomer, activeSlug);
@@ -634,6 +732,20 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
         setCustomerModalError(msg);
         notifyToast("ERROR", msg);
         return;
+      }
+
+      if (activeBranchId && !isCustomersBranchColumnMissing) {
+        try {
+          const { error: branchUpdErr } = await supabase
+            .from("customers")
+            .update({ branch_id: activeBranchId })
+            .eq("id", createdCustomer.id)
+            .eq("tenant_slug", activeSlug);
+          if (branchUpdErr && /42703|PGRST204|column|schema cache/i.test(String(branchUpdErr.code || branchUpdErr.message || ""))) {
+            setIsCustomersBranchColumnMissing(true);
+            console.warn("[CustomersAndARView] branch_id column not found on customers insert:", branchUpdErr.message);
+          }
+        } catch {}
       }
 
       onAddCustomer(createdCustomer);
@@ -681,6 +793,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
       nameAr: editingCustomer.nameAr.trim(),
       creditLimit: Number(editingCustomer.creditLimit) || 0,
       creditHold: Boolean(editingCustomer.creditHold ?? editingCustomer.credit_hold),
+      ...(activeBranchId ? { branchId: activeBranchId } : {}),
     };
 
     setIsSavingCustomer(true);
@@ -692,6 +805,20 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
         setCustomerModalError(msg);
         notifyToast("ERROR", msg);
         return;
+      }
+
+      if (activeBranchId && !isCustomersBranchColumnMissing) {
+        try {
+          const { error: branchUpdErr } = await supabase
+            .from("customers")
+            .update({ branch_id: activeBranchId })
+            .eq("id", normalizedCustomer.id)
+            .eq("tenant_slug", activeSlug);
+          if (branchUpdErr && /42703|PGRST204|column|schema cache/i.test(String(branchUpdErr.code || branchUpdErr.message || ""))) {
+            setIsCustomersBranchColumnMissing(true);
+            console.warn("[CustomersAndARView] branch_id column not found on customers edit:", branchUpdErr.message);
+          }
+        } catch {}
       }
 
       if (onUpdateErpState) {
