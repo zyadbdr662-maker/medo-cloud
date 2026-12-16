@@ -115,7 +115,7 @@ export async function getTenantBalance(tenantSlug: string): Promise<number> {
 export async function addPoints(
   tenantSlug: string,
   amount: number,
-  type: string = "credit",
+  _type: string = "credit",
   reference?: string,
   notes?: string,
   createdBy: string = "مالك المنصة"
@@ -131,75 +131,25 @@ export async function addPoints(
   }
 
   try {
-    const { data: existingRow, error: readErr } = await supabase
-      .from("tenant_points_balance")
-      .select("tenant_slug, balance")
-      .eq("tenant_slug", activeSlug)
-      .maybeSingle();
+    const { error } = await supabase.rpc("recharge_tenant_points", {
+      p_tenant_slug: activeSlug,
+      p_amount: cleanAmount,
+      p_reference: reference?.trim() || null,
+      p_notes: notes?.trim() || null,
+      p_created_by: createdBy || null,
+    });
 
-    if (readErr) {
-      return { success: false, balance: 0, error: `تعذر قراءة الرصيد الحالي: ${readErr.message}` };
+    if (error) {
+      throw new Error(error.message);
     }
 
-    const currentBalance = Math.max(0, Number(existingRow?.balance ?? 0) || 0);
-    const nextBalance = Math.round((currentBalance + cleanAmount) * 100) / 100;
-
-    if (existingRow) {
-      const { error: updErr } = await supabase
-        .from("tenant_points_balance")
-        .update({ balance: nextBalance })
-        .eq("tenant_slug", activeSlug);
-
-      if (updErr) {
-        return {
-          success: false,
-          balance: currentBalance,
-          error: `فشل تحديث رصيد النقاط: ${updErr.message}`,
-        };
-      }
-    } else {
-      const { error: insErr } = await supabase.from("tenant_points_balance").insert([
-        {
-          tenant_slug: activeSlug,
-          balance: nextBalance,
-        },
-      ]);
-
-      if (insErr) {
-        return {
-          success: false,
-          balance: currentBalance,
-          error: `فشل إنشاء سجل رصيد النقاط: ${insErr.message}`,
-        };
-      }
-    }
-
-    const { error: txErr } = await supabase.from("tenant_points_transactions").insert([
-      {
-        tenant_slug: activeSlug,
-        amount: cleanAmount,
-        transaction_type: String(type || "credit").trim(),
-        plan_id: null,
-        reference: reference?.trim() || null,
-        notes: notes?.trim() || null,
-        created_by: createdBy || "مالك المنصة",
-      },
-    ]);
-
-    if (txErr) {
-      return {
-        success: false,
-        balance: nextBalance,
-        error: `تم تحديث الرصيد ولكن فشل تسجيل الحركة في tenant_points_transactions: ${txErr.message}`,
-      };
-    }
-
-    return { success: true, balance: nextBalance };
+    const updatedBalance = await getTenantBalance(activeSlug);
+    return { success: true, balance: updatedBalance };
   } catch (err: any) {
     return {
       success: false,
       balance: 0,
-      error: `خطأ غير متوقع أثناء إضافة النقاط: ${err?.message || "غير معروف"}`,
+      error: `فشل شحن النقاط: ${err?.message || "خطأ غير متوقع"}`,
     };
   }
 }
