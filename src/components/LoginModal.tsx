@@ -34,12 +34,45 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState<boolean>(() => {
+    try {
+      const lastVisit = localStorage.getItem("medo_last_visit");
+      const now = Date.now();
+      const oneDay = 24 * 60 * 60 * 1000;
+      return !lastVisit || Number.isNaN(Number(lastVisit)) || now - Number(lastVisit) > oneDay;
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
-    // إخفاء الشاشة الترحيبية بعد 17 ثانية
-    const timer = setTimeout(() => setShowSplash(false), 17000);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const lastVisit = localStorage.getItem("medo_last_visit");
+      const now = Date.now();
+      const oneDay = 24 * 60 * 60 * 1000;
+
+      if (!lastVisit || Number.isNaN(Number(lastVisit)) || now - Number(lastVisit) > oneDay) {
+        setShowSplash(true);
+        // إخفاء الشاشة الترحيبية بعد 9 ثوانٍ وحفظ وقت آخر زيارة
+        timer = setTimeout(() => {
+          try {
+            localStorage.setItem("medo_last_visit", String(Date.now()));
+          } catch {
+            // تجاهل أخطاء التخزين المحلي في الوضع الخاص
+          }
+          setShowSplash(false);
+        }, 9000);
+      } else {
+        setShowSplash(false);
+      }
+    } catch {
+      setShowSplash(false);
+    }
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   // ✅ قراءة رسالة الخطأ المحفوظة (إن وجدت) عند تحميل الشاشة
