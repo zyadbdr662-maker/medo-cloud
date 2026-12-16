@@ -6,11 +6,19 @@ import { SalesAndReturnsView } from "../components/SalesAndReturnsView";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { ERPFullState, loadERPState, saveERPState } from "../services/erpStorage";
 import { loadCachedPosCatalog } from "../services/offlinePosStorage";
+import {
+  getProducts,
+  isServiceWorkerSupported,
+  saveProducts,
+} from "../utils/offlineStorage";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import { supabase } from "../lib/supabaseClient";
 import { Customer, InventoryItem, Invoice } from "../types/erp";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "../components/Unauthorized";
 
 export const PosPage: React.FC = () => {
+  const isOnline = useOnlineStatus();
   const activeSlug = useMemo(() => {
     if (typeof window !== "undefined") {
       try {
@@ -40,23 +48,88 @@ export const PosPage: React.FC = () => {
   const [offlineCustomers, setOfflineCustomers] = useState<Customer[]>([]);
 
   useEffect(() => {
+    // تحقق آمن من دعم Service Worker دون تعطيل شاشة الكاشير
+    isServiceWorkerSupported();
+  }, []);
+
+  useEffect(() => {
     let mounted = true;
-    loadCachedPosCatalog(activeSlug)
-      .then(({ products, customers }) => {
+    const syncProductsCatalog = async () => {
+      try {
+        const [{ products: cachedCatalogProducts, customers }, storedProducts] =
+          await Promise.all([
+            loadCachedPosCatalog(activeSlug),
+            getProducts(activeSlug),
+          ]);
         if (!mounted) return;
-        setOfflineProducts(products);
         setOfflineCustomers(customers);
-      })
-      .catch(() => {});
+        const initialProducts =
+          storedProducts.length > 0 ? storedProducts : cachedCatalogProducts;
+        if (initialProducts.length > 0) {
+          setOfflineProducts(initialProducts);
+        }
+
+        if (isOnline) {
+          const { data, error } = await supabase
+            .from("inventory")
+            .select("*")
+            .eq("tenant_slug", activeSlug);
+
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const mapped: InventoryItem[] = data.map((row: any) => ({
+              id: String(row.id),
+              code: String(row.sku || row.code || row.id),
+              sku: String(row.sku || row.code || ""),
+              nameAr: String(row.name_ar || row.name || "صنف"),
+              nameEn: String(row.name_en || row.name || ""),
+              name: String(row.name || row.name_ar || "صنف"),
+              category: String(row.category_name || row.category || "عام"),
+              unit: String(row.unit || "حبة"),
+              purchasePrice: Number(row.cost_price ?? row.purchase_price ?? 0) || 0,
+              sellingPrice: Number(row.selling_price ?? row.sale_price ?? 0) || 0,
+              quantityOnHand: Number(row.quantity ?? row.quantity_on_hand ?? 0) || 0,
+              reorderLevel: Number(row.reorder_level ?? 5) || 5,
+              currency: (row.currency || "YER_SANAA") as any,
+              isActive: row.is_active ?? true,
+              isPublished: row.is_published ?? true,
+            }));
+            await saveProducts(mapped, activeSlug);
+            if (mounted) {
+              setOfflineProducts(mapped);
+            }
+          } else if (
+            erpState.inventoryItems &&
+            erpState.inventoryItems.length > 0
+          ) {
+            await saveProducts(erpState.inventoryItems, activeSlug);
+          }
+        }
+      } catch {
+        // الحماية من الانهيار: الاعتماد على البيانات المحلية عند أي فشل
+        try {
+          const fallbackProducts = await getProducts(activeSlug);
+          if (mounted && fallbackProducts.length > 0) {
+            setOfflineProducts(fallbackProducts);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    void syncProductsCatalog();
     return () => {
       mounted = false;
     };
-  }, [activeSlug]);
+  }, [activeSlug, isOnline, erpState.inventoryItems]);
 
-  const effectiveProducts =
-    erpState.inventoryItems && erpState.inventoryItems.length > 0
+  const effectiveProducts = isOnline
+    ? erpState.inventoryItems && erpState.inventoryItems.length > 0
       ? erpState.inventoryItems
-      : offlineProducts;
+      : offlineProducts
+    : offlineProducts.length > 0
+    ? offlineProducts
+    : erpState.inventoryItems || [];
   const effectiveCustomers =
     erpState.customers && erpState.customers.length > 0
       ? erpState.customers

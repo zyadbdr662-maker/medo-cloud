@@ -67,7 +67,7 @@ export const OnlineStatusBadge: React.FC<OnlineStatusBadgeProps> = ({
       ) : (
         <WifiOff className="w-3.5 h-3.5 text-rose-400 shrink-0" />
       )}
-      <span>{isOnline ? "متصل" : "غير متصل"}</span>
+      <span>{isOnline ? "متصل" : "غير متصل (أوفلاين)"}</span>
       {!compact && pendingCount > 0 && (
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#C9A227] text-[#0A192F] text-[10px] font-black tabular-nums">
           <RefreshCw className="w-2.5 h-2.5" />

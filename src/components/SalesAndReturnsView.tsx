@@ -6,11 +6,16 @@ import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import {
   OFFLINE_SALES_UPDATED_EVENT,
   cachePosCatalog,
-  enqueueOfflineSale,
-  getPendingOfflineSales,
   loadCachedPosCatalog,
-  syncPendingOfflineSales,
 } from "../services/offlinePosStorage";
+import {
+  getPendingSales,
+  getProducts,
+  isServiceWorkerSupported,
+  savePendingSale,
+  saveProducts,
+  syncPendingSalesWithSupabase,
+} from "../utils/offlineStorage";
 import { createInvoice, fetchInvoices } from "../services/invoiceService";
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { supabase } from "../lib/supabaseClient";
@@ -298,11 +303,63 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
   // تخزين المنتجات والعملاء في localforage عند الاتصال، والقراءة منها عند انقطاع الإنترنت
   useEffect(() => {
+    isServiceWorkerSupported();
     const tenantSlug = getActiveTenantSlug();
     if (!tenantSlug) return;
-    if (isOnline && (propInventoryItems.length > 0 || propCustomers.length > 0)) {
-      void cachePosCatalog(tenantSlug, propInventoryItems, propCustomers);
-    }
+
+    let mounted = true;
+    const syncCatalog = async () => {
+      try {
+        if (isOnline) {
+          if (propInventoryItems.length > 0 || propCustomers.length > 0) {
+            await Promise.all([
+              saveProducts(propInventoryItems, tenantSlug),
+              cachePosCatalog(tenantSlug, propInventoryItems, propCustomers),
+            ]);
+          }
+          const { data, error } = await supabase
+            .from("inventory")
+            .select("*")
+            .eq("tenant_slug", tenantSlug);
+
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const mappedProducts: InventoryItem[] = data.map((row: any) => ({
+              id: String(row.id),
+              code: String(row.sku || row.code || row.id),
+              sku: String(row.sku || row.code || ""),
+              nameAr: String(row.name_ar || row.name || "صنف"),
+              nameEn: String(row.name_en || row.name || ""),
+              name: String(row.name || row.name_ar || "صنف"),
+              category: String(row.category_name || row.category || "عام"),
+              unit: String(row.unit || "حبة"),
+              purchasePrice: Number(row.cost_price ?? row.purchase_price ?? 0) || 0,
+              sellingPrice: Number(row.selling_price ?? row.sale_price ?? 0) || 0,
+              quantityOnHand: Number(row.quantity ?? row.quantity_on_hand ?? 0) || 0,
+              reorderLevel: Number(row.reorder_level ?? 5) || 5,
+              currency: (row.currency || "YER_SANAA") as any,
+              isActive: row.is_active ?? true,
+              isPublished: row.is_published ?? true,
+            }));
+            await saveProducts(mappedProducts, tenantSlug);
+            if (mounted && propInventoryItems.length === 0) {
+              setCachedProducts(mappedProducts);
+            }
+          }
+        } else {
+          const offlineList = await getProducts(tenantSlug);
+          if (mounted && offlineList.length > 0) {
+            setCachedProducts(offlineList);
+          }
+        }
+      } catch {
+        // الحماية من الانهيار عند فشل التخزين أو الشبكة
+      }
+    };
+
+    void syncCatalog();
+    return () => {
+      mounted = false;
+    };
   }, [isOnline, propInventoryItems, propCustomers, getActiveTenantSlug]);
 
   useEffect(() => {
@@ -312,12 +369,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
     const refreshOfflineData = async () => {
       try {
-        const [{ products, customers: storedCustomers }, queued] = await Promise.all([
-          loadCachedPosCatalog(tenantSlug),
-          getPendingOfflineSales(tenantSlug),
-        ]);
+        const [{ products, customers: storedCustomers }, storedProducts, queued] =
+          await Promise.all([
+            loadCachedPosCatalog(tenantSlug),
+            getProducts(tenantSlug),
+            getPendingSales(tenantSlug),
+          ]);
         if (!mounted) return;
-        setCachedProducts(products);
+        setCachedProducts(storedProducts.length > 0 ? storedProducts : products);
         setCachedCustomers(storedCustomers);
         setPendingOfflineInvoices(queued.map((q) => q.invoice));
       } catch {
@@ -389,13 +448,13 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     const tenantSlug = getActiveTenantSlug();
     if (!tenantSlug) return;
 
-    const queued = await getPendingOfflineSales(tenantSlug);
-    if (queued.length === 0) return;
-
-    setIsSyncingOffline(true);
     try {
-      const result = await syncPendingOfflineSales(tenantSlug);
-      const remaining = await getPendingOfflineSales(tenantSlug);
+      const queued = await getPendingSales(tenantSlug);
+      if (queued.length === 0) return;
+
+      setIsSyncingOffline(true);
+      const result = await syncPendingSalesWithSupabase(tenantSlug);
+      const remaining = await getPendingSales(tenantSlug);
       setPendingOfflineInvoices(remaining.map((r) => r.invoice));
 
       if (result.syncedCount > 0) {
@@ -418,6 +477,8 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           text: `تعذر مزامنة بعض الفواتير (${result.errors[0]}). ستتم إعادة المحاولة تلقائياً.`,
         });
       }
+    } catch {
+      // لا توقف التطبيق عند فشل المزامنة
     } finally {
       setIsSyncingOffline(false);
     }
@@ -425,8 +486,16 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
   // مزامنة تلقائية عند عودة الاتصال بالإنترنت
   useEffect(() => {
-    if (!isOnline) return;
-    void handleSyncOfflineQueue();
+    if (isOnline) {
+      void handleSyncOfflineQueue();
+    }
+    const onBackOnline = () => {
+      void handleSyncOfflineQueue();
+    };
+    window.addEventListener("online", onBackOnline);
+    return () => {
+      window.removeEventListener("online", onBackOnline);
+    };
   }, [isOnline, handleSyncOfflineQueue]);
 
   // جلب الفواتير من Supabase عند تحميل الشاشة (في حالة الاتصال فقط)
@@ -1345,7 +1414,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     // في وضع عدم الاتصال: الحفظ في localforage تحت مفتاح pending_offline_sales
     if (!isOnline) {
       onSaveInvoice(newInvoice);
-      const nextQueue = await enqueueOfflineSale({
+      const nextQueue = await savePendingSale({
         tenant_slug: tenantSlug,
         invoice: newInvoice,
         invoiceData,
@@ -1358,9 +1427,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       );
       setOfflineSyncNotice({
         type: "warning",
-        text: `تم حفظ الفاتورة (${nextNum}) في الذاكرة المحلية (وضع الأوفلاين) وستُرفع تلقائياً إلى السحابة فور عودة الإنترنت.`,
+        text: `تم الحفظ محلياً، ستُزامن تلقائياً (${nextNum}).`,
       });
-      finalizeUiAfterSave(`تم حفظ العملية (${nextNum}) محلياً (أوفلاين).`, "warning");
+      finalizeUiAfterSave(`تم الحفظ محلياً، ستُزامن تلقائياً (${nextNum}).`, "warning");
       return;
     }
 
@@ -1378,7 +1447,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
         if (isPureNetworkOutage) {
           onSaveInvoice(newInvoice);
-          const nextQueue = await enqueueOfflineSale({
+          const nextQueue = await savePendingSale({
             tenant_slug: tenantSlug,
             invoice: newInvoice,
             invoiceData,
@@ -1391,9 +1460,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           );
           setOfflineSyncNotice({
             type: "warning",
-            text: `تم حفظ الفاتورة (${nextNum}) محلياً للمزامنة التلقائية بعد تعذر الاتصال بالسحابة.`,
+            text: `تم الحفظ محلياً، ستُزامن تلقائياً (${nextNum}).`,
           });
-          finalizeUiAfterSave(`تم حفظ العملية (${nextNum}) محلياً للمزامنة لاحقاً.`, "warning");
+          finalizeUiAfterSave(`تم الحفظ محلياً، ستُزامن تلقائياً (${nextNum}).`, "warning");
           return;
         }
 

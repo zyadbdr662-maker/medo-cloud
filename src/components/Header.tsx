@@ -201,7 +201,12 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* 3. الجزء الأيسر: مؤشر الاتصال، الأدوات، النقاط، الإشعارات، والمستخدم */}
       <div className="flex flex-wrap items-center gap-2 lg:gap-3">
-        <OnlineStatusBadge />
+        <OnlineStatusBadge
+          tenantSlug={
+            TenantIsolationService.resolveActiveTenant() ||
+            (typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_slug") || undefined : undefined)
+          }
+        />
 
         {/* مؤشر رصيد نقاط العمليات (FUE) */}
         <div className="flex items-center gap-1.5">

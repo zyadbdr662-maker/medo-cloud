@@ -54,8 +54,8 @@ export default defineConfig({
       },
       manifest: {
         id: '/',
-        name: "MeDo ERP - منظومة إدارة المنشآت",
-        short_name: "MeDo ERP",
+        name: "MeDo Cloud Badr",
+        short_name: "MeDo Cloud",
         description: "منظومة إدارة الموارد المؤسسية والمحاسبة ونقاط البيع مع دعم العمل دون اتصال.",
         start_url: "/erp?source=pwa",
         scope: "/",
