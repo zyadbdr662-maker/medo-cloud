@@ -832,6 +832,7 @@ export async function subscribeToPlan(params: {
     points_used: pointsPrice,
     start_date: startIso,
     end_date: endIso,
+    expires_at: endIso,
     trial_ends_at: endIso,
     status: "active",
     created_by: actor,
@@ -847,6 +848,7 @@ export async function subscribeToPlan(params: {
       points_used: pointsPrice,
       start_date: startIso,
       end_date: endIso,
+      expires_at: endIso,
       status: "active",
       created_by: actor,
     };
@@ -959,7 +961,11 @@ export async function checkSubscriptionStatus(
     }
 
     const rawStatus = String(data.status || "").trim().toLowerCase();
-    const rawEndDate = data.end_date || data.expires_at || data.trial_ends_at || null;
+    const rawEndDate =
+      (typeof data.end_date === "string" ? data.end_date.trim() : data.end_date) ||
+      (typeof data.expires_at === "string" ? data.expires_at.trim() : data.expires_at) ||
+      (typeof data.trial_ends_at === "string" ? data.trial_ends_at.trim() : data.trial_ends_at) ||
+      null;
     const endMs = rawEndDate ? new Date(rawEndDate).getTime() : 0;
     const hasValidDate = Boolean(rawEndDate) && Number.isFinite(endMs);
     const isNotExpired = !hasValidDate || endMs > Date.now();
