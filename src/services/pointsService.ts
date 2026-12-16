@@ -1071,8 +1071,8 @@ export async function requestPointsRecharge(params: {
   }
 
   try {
-    const { error } = await supabase.from("tenant_points_transactions").insert([
-      {
+    const { error } = await supabase.rpc("insert_points_transaction", {
+      p_payload: {
         tenant_slug: activeSlug,
         amount: 0,
         transaction_type: "purchase_request",
@@ -1081,14 +1081,17 @@ export async function requestPointsRecharge(params: {
         notes: params.notes?.trim() || "طلب شحن نقاط من بوابة المنشأة",
         created_by: params.userId || "مدير المنشأة",
       },
-    ]);
+    });
 
     if (error) {
-      return { success: false, error: `تعذر تسجيل طلب الشحن: ${error.message}` };
+      throw new Error(error.message);
     }
     return { success: true };
   } catch (err: any) {
-    return { success: false, error: err?.message || "خطأ غير متوقع أثناء إرسال طلب الشحن" };
+    return {
+      success: false,
+      error: `تعذر تسجيل طلب الشحن: ${err?.message || "خطأ غير متوقع أثناء إرسال طلب الشحن"}`,
+    };
   }
 }
 
