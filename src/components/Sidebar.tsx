@@ -76,7 +76,7 @@ export type NavTab =
   | "LEGAL_DOCUMENTS" | "AI_ASSISTANT" | "DATA_MIGRATION"
   | "EXECUTIVE_MASTER_SUITE" | "SUPER_ADMIN_SUBSCRIPTIONS" | "SUBSCRIPTION_PLANS"
   | "SAAS_PLATFORM" | "TEAM_MANAGEMENT" | "SUBSCRIPTION_BILLING"
-  | "HUAWEI_CLOUD" | "ALIBABA_CLOUD" | "QQ_CLOUD" | "ECOMMERCE" | "BRANCHES";
+  | "HUAWEI_CLOUD" | "ALIBABA_CLOUD" | "QQ_CLOUD" | "ECOMMERCE" | "BRANCHES" | "BRANCH_REPORTS";
 
 const EcommerceEmojiIcon: React.FC<{ className?: string }> = ({ className = "" }) => (
   <span
@@ -93,6 +93,15 @@ const BranchesEmojiIcon: React.FC<{ className?: string }> = ({ className = "" })
     aria-hidden="true"
   >
     🏢
+  </span>
+);
+
+const BranchReportsEmojiIcon: React.FC<{ className?: string }> = ({ className = "" }) => (
+  <span
+    className={`inline-flex items-center justify-center text-sm leading-none ${className}`}
+    aria-hidden="true"
+  >
+    📊
   </span>
 );
 
@@ -120,6 +129,7 @@ const SIDEBAR_GROUPS: SidebarGroupConfig[] = [
     items: [
       { id: "DASHBOARD", label: "لوحة التحكم التنفيذية", labelEn: "Executive Dashboard", icon: LayoutDashboard },
       { id: "BRANCHES", label: "الفروع", labelEn: "Branches & Audit Trail", icon: BranchesEmojiIcon },
+      { id: "BRANCH_REPORTS", label: "تقارير الفروع", labelEn: "Branch Reports", icon: BranchReportsEmojiIcon },
       { id: "USER_MANUAL", label: "دليل الاستخدام المحاسبي", labelEn: "Accounting User Manual", icon: BookMarked },
       { id: "MEDO_BROCHURE", label: "كتيب ودليل النظام", labelEn: "System Product Guide", icon: BookOpen },
       { id: "INTEGRATED_ERP", label: "المنظومة المتكاملة", labelEn: "Integrated ERP Suite", icon: Boxes },
@@ -596,7 +606,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           return false;
         }
       }
-      if (item.id === "ECOMMERCE" || item.id === "BRANCHES") return true;
+      if (item.id === "ECOMMERCE" || item.id === "BRANCHES" || item.id === "BRANCH_REPORTS") return true;
       if (enabledModules && enabledModules[item.id] === false) return false;
       if (item.id === "DASHBOARD") return true;
       return resolvedAllowedModules.includes(item.id);
@@ -622,6 +632,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
     if (id === "BRANCHES") {
       navigate("/branches");
+      handleCloseDrawer();
+      return;
+    }
+
+    if (id === "BRANCH_REPORTS") {
+      navigate("/branch-reports");
       handleCloseDrawer();
       return;
     }
@@ -843,11 +859,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ? location.pathname === "/ecommerce"
                           : item.id === "BRANCHES"
                           ? location.pathname === "/branches"
+                          : item.id === "BRANCH_REPORTS"
+                          ? location.pathname === "/branch-reports"
                           : activeTab === item.id;
                       const isUnlocked =
                         item.id === "DASHBOARD" ||
                         item.id === "ECOMMERCE" ||
                         item.id === "BRANCHES" ||
+                        item.id === "BRANCH_REPORTS" ||
                         resolvedAllowedModules.includes(item.id) ||
                         isTabUnlocked(item.id);
                       const badgeCount =

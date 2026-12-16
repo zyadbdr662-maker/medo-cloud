@@ -25,6 +25,7 @@ import { StoreOwnerBackoffice } from "./components/store/StoreOwnerBackoffice";
 import { EcommerceStorePage } from "./pages/EcommerceStorePage";
 import { ECommerceView } from "./components/ECommerceView";
 import { BranchesView } from "./components/BranchesView";
+import { BranchReportsView } from "./components/BranchReportsView";
 import { ModuleErrorBoundary } from "./components/common/ModuleErrorBoundary";
 import { PosPage } from "./pages/PosPage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
@@ -188,6 +189,14 @@ root.render(
               element={
                 <ModuleErrorBoundary moduleName="إدارة الفروع">
                   <BranchesView />
+                </ModuleErrorBoundary>
+              }
+            />
+            <Route
+              path="/branch-reports"
+              element={
+                <ModuleErrorBoundary moduleName="تقارير الفروع">
+                  <BranchReportsView />
                 </ModuleErrorBoundary>
               }
             />
