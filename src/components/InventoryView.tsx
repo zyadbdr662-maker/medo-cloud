@@ -96,6 +96,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [cloudInventoryItems, setCloudInventoryItems] = useState<InventoryItem[]>([]);
   const [deletedItemIds, setDeletedItemIds] = useState<string[]>([]);
   const [isSavingItem, setIsSavingItem] = useState(false);
+  const [itemModalError, setItemModalError] = useState<string | null>(null);
 
   const resolveActiveSlug = useCallback((): string => {
     const raw =
@@ -406,25 +407,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     const currentState = Boolean((item as any).isPublished ?? publishedStatusMap[item.id] ?? false);
     const nextState = !currentState;
     const updatedItem = { ...item, isPublished: nextState } as InventoryItem;
+    const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
 
-    setPublishedStatusMap((prev) => ({ ...prev, [item.id]: nextState }));
-    setCloudInventoryItems((prev) => {
-      const exists = prev.some((i) => i.id === item.id);
-      return exists ? prev.map((i) => (i.id === item.id ? updatedItem : i)) : [updatedItem, ...prev];
-    });
-    onUpdateInventoryItem(updatedItem);
-    syncLocalBackup(
-      inventoryItems.map((i) => (i.id === item.id ? updatedItem : i)),
-      activeSlug
-    );
+    if (isOnline) {
+      const res = await createItem({
+        ...updatedItem,
+        tenant_slug: activeSlug,
+        is_published: nextState,
+      });
 
-    const res = await createItem({
-      ...updatedItem,
-      tenant_slug: activeSlug,
-      is_published: nextState,
-    });
-
-    if (res.error) {
+      if (res.error) {
+        console.error("خطأ الحفظ (handleTogglePublish):", res.error);
+        notifyUser("ERROR", `فشل الحفظ: ${res.error.message || "تعذر تحديث حالة النشر في قاعدة البيانات"}`);
+        return;
+      }
+    } else {
       void offlineFirstSync.enqueueAndSyncRecord(
         "inventory",
         "UPDATE",
@@ -443,6 +440,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       );
     }
 
+    setPublishedStatusMap((prev) => ({ ...prev, [item.id]: nextState }));
+    setCloudInventoryItems((prev) => {
+      const exists = prev.some((i) => i.id === item.id);
+      return exists ? prev.map((i) => (i.id === item.id ? updatedItem : i)) : [updatedItem, ...prev];
+    });
+    onUpdateInventoryItem(updatedItem);
+    syncLocalBackup(
+      inventoryItems.map((i) => (i.id === item.id ? updatedItem : i)),
+      activeSlug
+    );
+
     notifyUser(
       "SUCCESS",
       nextState
@@ -453,34 +461,39 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!itemFormData.nameAr || !itemFormData.code) { notifyUser("ERROR", "يرجى إدخال كود واسم الصنف"); return; }
+    setItemModalError(null);
+    if (!itemFormData.nameAr?.trim() || !itemFormData.code?.trim()) {
+      const msg = "يرجى إدخال كود واسم الصنف";
+      setItemModalError(msg);
+      notifyUser("ERROR", msg);
+      return;
+    }
     const activeSlug = resolveActiveSlug();
     const isPublishedFlag = Boolean(itemFormData.isPublished);
     const stockCategoryValue = normalizeStockCategory(itemFormData.stockCategory ?? itemFormData.stock_category);
+    const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
     setIsSavingItem(true);
 
     try {
       if (editingItem) {
         const updated = { ...editingItem, ...(itemFormData as InventoryItem), isPublished: isPublishedFlag, stockCategory: stockCategoryValue } as InventoryItemWithCategory;
-        setPublishedStatusMap((prev) => ({ ...prev, [updated.id]: isPublishedFlag }));
-        setCloudInventoryItems((prev) => {
-          const exists = prev.some((i) => i.id === updated.id);
-          return exists ? prev.map((i) => (i.id === updated.id ? updated : i)) : [updated, ...prev];
-        });
-        onUpdateInventoryItem(updated);
-        syncLocalBackup(
-          inventoryItems.map((i) => (i.id === updated.id ? updated : i)),
-          activeSlug
-        );
 
-        const res = await createItem({
-          ...updated,
-          tenant_slug: activeSlug,
-          is_published: isPublishedFlag,
-          stock_category: stockCategoryValue,
-        });
+        if (isOnline) {
+          const res = await createItem({
+            ...updated,
+            tenant_slug: activeSlug,
+            is_published: isPublishedFlag,
+            stock_category: stockCategoryValue,
+          });
 
-        if (res.error) {
+          if (res.error) {
+            console.error("خطأ الحفظ (handleSaveItem edit):", res.error);
+            const msg = `فشل الحفظ: ${res.error.message || "تعذر تحديث بيانات الصنف في قاعدة البيانات"}`;
+            setItemModalError(msg);
+            notifyUser("ERROR", msg);
+            return;
+          }
+        } else {
           void offlineFirstSync.enqueueAndSyncRecord(
             "inventory",
             "UPDATE",
@@ -498,16 +511,33 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             activeSlug
           );
         }
-        notifyUser("SUCCESS", `✅ تم حفظ وتحديث بيانات الصنف في السحابة: ${updated.nameAr}`);
+
+        setPublishedStatusMap((prev) => ({ ...prev, [updated.id]: isPublishedFlag }));
+        setCloudInventoryItems((prev) => {
+          const exists = prev.some((i) => i.id === updated.id);
+          return exists ? prev.map((i) => (i.id === updated.id ? updated : i)) : [updated, ...prev];
+        });
+        onUpdateInventoryItem(updated);
+        syncLocalBackup(
+          inventoryItems.map((i) => (i.id === updated.id ? updated : i)),
+          activeSlug
+        );
+        notifyUser(
+          "SUCCESS",
+          isOnline
+            ? `✅ تم حفظ وتحديث بيانات الصنف في السحابة: ${updated.nameAr}`
+            : `✅ تم حفظ تعديلات الصنف (${updated.nameAr}) محلياً للمزامنة عند عودة الاتصال`
+        );
       } else {
         const canDeduct = await deductPoints(activeSlug, FUE_POINTS_COST.ADD_ITEM, "إضافة صنف");
         if (!canDeduct) {
+          setItemModalError(INSUFFICIENT_POINTS_MESSAGE);
           notifyUser("ERROR", INSUFFICIENT_POINTS_MESSAGE);
           return;
         }
 
         const newItem = {
-          id: `item-${Date.now()}`, code: itemFormData.code!, nameAr: itemFormData.nameAr!, nameEn: itemFormData.nameEn || "",
+          id: `item-${Date.now()}`, code: itemFormData.code.trim(), nameAr: itemFormData.nameAr.trim(), nameEn: itemFormData.nameEn || "",
           category: itemFormData.category || "عام", unit: itemFormData.unit || "حبة", quantityOnHand: Number(itemFormData.quantityOnHand || 0),
           minStockThreshold: Number(itemFormData.minStockThreshold || 0), costPrice: Number(itemFormData.costPrice || 0),
           sellingPrice: Number(itemFormData.sellingPrice || 0), currency: itemFormData.currency || displayCurrency,
@@ -517,14 +547,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           stockCategory: stockCategoryValue,
         } as InventoryItemWithCategory;
 
-        setPublishedStatusMap((prev) => ({ ...prev, [newItem.id]: isPublishedFlag }));
-        setCloudInventoryItems((prev) => [newItem, ...prev]);
-        onAddInventoryItem(newItem);
-        syncLocalBackup([newItem, ...inventoryItems], activeSlug);
-
-        const res = await createItem({ ...newItem, tenant_slug: activeSlug, is_published: isPublishedFlag, stock_category: stockCategoryValue });
-        if (res.error) {
-          console.warn("Inventory item save to Supabase fallback -> queueing offline:", res.error);
+        if (isOnline) {
+          const res = await createItem({ ...newItem, tenant_slug: activeSlug, is_published: isPublishedFlag, stock_category: stockCategoryValue });
+          if (res.error) {
+            console.error("خطأ الحفظ (handleSaveItem create):", res.error);
+            const msg = `فشل الحفظ: ${res.error.message || "تعذر حفظ الصنف في قاعدة البيانات"}`;
+            setItemModalError(msg);
+            notifyUser("ERROR", msg);
+            return;
+          }
+        } else {
           void offlineFirstSync.enqueueAndSyncRecord(
             "inventory",
             "INSERT",
@@ -541,12 +573,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             },
             activeSlug
           );
-          notifyUser("SUCCESS", `✅ تم حفظ الصنف (${newItem.nameAr}) محلياً وجدولة مزامنته السحابية`);
-        } else {
-          notifyUser("SUCCESS", `✅ تم حفظ الصنف (${newItem.nameAr}) في قاعدة البيانات السحابية بنجاح`);
         }
+
+        setPublishedStatusMap((prev) => ({ ...prev, [newItem.id]: isPublishedFlag }));
+        setCloudInventoryItems((prev) => [newItem, ...prev]);
+        onAddInventoryItem(newItem);
+        syncLocalBackup([newItem, ...inventoryItems], activeSlug);
+
+        notifyUser(
+          "SUCCESS",
+          isOnline
+            ? `✅ تم حفظ الصنف (${newItem.nameAr}) في قاعدة البيانات السحابية بنجاح`
+            : `✅ تم حفظ الصنف (${newItem.nameAr}) محلياً وجدولة مزامنته السحابية`
+        );
       }
       setIsItemModalOpen(false);
+      setItemModalError(null);
+    } catch (err: any) {
+      console.error("خطأ الحفظ غير المتوقع (handleSaveItem):", err);
+      const msg = `فشل الحفظ: ${err?.message || "خطأ في الاتصال بقاعدة البيانات"}`;
+      setItemModalError(msg);
+      notifyUser("ERROR", msg);
     } finally {
       setIsSavingItem(false);
     }
@@ -580,18 +627,28 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     if (importPreviewData.length === 0) return;
     const activeSlug = resolveActiveSlug();
     const toImport = [...importPreviewData];
+
+    const results = await Promise.all(
+      toImport.map((item) =>
+        createItem({ ...item, tenant_slug: activeSlug, is_published: Boolean((item as any).isPublished) })
+      )
+    );
+    const failedResults = results.filter((r) => r.error);
+    if (failedResults.length > 0) {
+      console.error("خطأ الحفظ (استيراد الأصناف):", failedResults[0].error);
+      notifyUser(
+        "ERROR",
+        `فشل الحفظ لـ ${failedResults.length} صنف: ${failedResults[0].error?.message || "تعذر الحفظ في قاعدة البيانات"}`
+      );
+      return;
+    }
+
     onImportInventoryItems(toImport);
     setCloudInventoryItems((prev) => [...toImport, ...prev]);
     syncLocalBackup([...toImport, ...inventoryItems], activeSlug);
     setIsImportModalOpen(false);
     const count = toImport.length;
     setImportPreviewData([]);
-
-    await Promise.all(
-      toImport.map((item) =>
-        createItem({ ...item, tenant_slug: activeSlug, is_published: Boolean((item as any).isPublished) })
-      )
-    );
     notifyUser("SUCCESS", `✅ تم استيراد وحفظ ${count} صنف في قاعدة البيانات السحابية!`);
   };
 
@@ -1201,12 +1258,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Add / Edit Inventory Item Modal */}
       <WindowModal
         isOpen={isItemModalOpen}
-        onClose={() => setIsItemModalOpen(false)}
+        onClose={() => { setIsItemModalOpen(false); setItemModalError(null); }}
         title={editingItem ? "تعديل بيانات الصنف المخزني" : "إضافة صنف مخزني جديد"}
         icon={<Package className="w-4 h-4" />}
         maxWidthClass="max-w-xl"
       >
             <form onSubmit={handleSaveItem} className="space-y-4 text-xs">
+              {itemModalError && (
+                <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+                  {itemModalError}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-slate-300 font-semibold mb-1">كود الصنف (SKU): *</label><input type="text" value={itemFormData.code} onChange={(e) => setItemFormData({ ...itemFormData, code: e.target.value })} className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 text-white rounded-xl p-2.5 font-mono focus:border-blue-500" required /></div>
                 <div><label className="block text-slate-300 font-semibold mb-1">اسم الصنف بالعربية: *</label><input type="text" value={itemFormData.nameAr} onChange={(e) => setItemFormData({ ...itemFormData, nameAr: e.target.value })} className="w-full bg-[#0A192F] border border-[#1E3A8A]/50 text-white rounded-xl p-2.5 focus:border-blue-500" required /></div>

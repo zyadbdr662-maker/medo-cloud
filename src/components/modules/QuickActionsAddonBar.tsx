@@ -164,12 +164,6 @@ export const QuickActionsAddonBar: React.FC<QuickActionsAddonBarProps> = ({
         createdByName: "الإجراء السريع",
       };
 
-      const currentState = loadERPState(activeTenantSlug);
-      saveERPState(
-        { vouchers: [newVoucher, ...(currentState.vouchers || [])] },
-        activeTenantSlug
-      );
-
       const syncRes = await offlineFirstSync.enqueueAndSyncRecord(
         "vouchers",
         "INSERT",
@@ -183,6 +177,18 @@ export const QuickActionsAddonBar: React.FC<QuickActionsAddonBarProps> = ({
           currency: newVoucher.currency,
           notes: newVoucher.notes,
         },
+        activeTenantSlug
+      );
+
+      if (syncRes.error && (typeof navigator === "undefined" || navigator.onLine)) {
+        console.error("خطأ الحفظ (QuickActionsAddonBar voucher):", syncRes.error);
+        showStatus("ERROR", `فشل الحفظ: ${syncRes.error}`);
+        return;
+      }
+
+      const currentState = loadERPState(activeTenantSlug);
+      saveERPState(
+        { vouchers: [newVoucher, ...(currentState.vouchers || [])] },
         activeTenantSlug
       );
 
@@ -263,12 +269,6 @@ export const QuickActionsAddonBar: React.FC<QuickActionsAddonBarProps> = ({
           : {}),
       };
 
-      const currentState = loadERPState(activeTenantSlug);
-      saveERPState(
-        { inventoryItems: [newItem, ...(currentState.inventoryItems || [])] },
-        activeTenantSlug
-      );
-
       const syncRes = await offlineFirstSync.enqueueAndSyncRecord(
         "inventory",
         "INSERT",
@@ -281,6 +281,18 @@ export const QuickActionsAddonBar: React.FC<QuickActionsAddonBarProps> = ({
           cost_price: newItem.costPrice,
           quantity: newItem.quantityOnHand,
         },
+        activeTenantSlug
+      );
+
+      if (syncRes.error && (typeof navigator === "undefined" || navigator.onLine)) {
+        console.error("خطأ الحفظ (QuickActionsAddonBar item):", syncRes.error);
+        showStatus("ERROR", `فشل الحفظ: ${syncRes.error}`);
+        return;
+      }
+
+      const currentState = loadERPState(activeTenantSlug);
+      saveERPState(
+        { inventoryItems: [newItem, ...(currentState.inventoryItems || [])] },
         activeTenantSlug
       );
 

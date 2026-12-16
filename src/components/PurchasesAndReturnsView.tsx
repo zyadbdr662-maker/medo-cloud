@@ -130,6 +130,8 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
   const [showQuickAddVendor, setShowQuickAddVendor] = useState(false);
   const [showQuickAddItem, setShowQuickAddItem] = useState(false);
   const [activeRowForItemAdd, setActiveRowForItemAdd] = useState<string | null>(null);
+  const [isSavingPurchase, setIsSavingPurchase] = useState(false);
+  const [purchaseSaveError, setPurchaseSaveError] = useState<string | null>(null);
 
   // Prepare Options for Searchable Selects
   const vendorOptions: ComboboxOption[] = useMemo(() => {
@@ -870,6 +872,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPurchaseSaveError(null);
     const ven = vendors.find((v) => v.id === purVendorId) || vendors[0];
     const prefix = purType === "PURCHASE" ? "BILL-PUR" : "RET-PUR";
     const nextNum = `${prefix}-${new Date().getFullYear()}-${(purchasesAndReturns.length + 1).toString().padStart(4, "0")}`;
@@ -963,83 +966,152 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       attachments: purAttachments.length > 0 ? purAttachments : undefined,
     };
 
-    onSaveInvoice(newInvoice);
+    const tenantSlug =
+      (localStorage.getItem("medo_active_tenant_slug") || "medo-tech").toLowerCase().trim() || "medo-tech";
+    const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
 
-    // تحديث جدول المخزون في Supabase بالوحدة الأساسية وتكلفة الحبة/الوحدة الأساسية بالريال اليمني
+    setIsSavingPurchase(true);
     try {
-      const tenantSlug = (localStorage.getItem("medo_active_tenant_slug") || "medo-tech").toLowerCase().trim();
-      for (const normItem of normalizedItems) {
-        if (!normItem.inventoryItemId) continue;
-        const matchedInv = inventoryItems?.find((inv) => inv.id === normItem.inventoryItemId);
-        if (!matchedInv) continue;
-        const baseQty = Number(normItem.baseUnitQuantity) || Number(normItem.quantity) || 0;
-        const currentStock = Number(matchedInv.quantityOnHand) || 0;
-        const nextStock =
-          purType === "PURCHASE" ? currentStock + baseQty : Math.max(0, currentStock - baseQty);
-        const baseUnitCostYER = Number(normItem.unitPrice) || 0;
-        const nowIso = new Date().toISOString();
-
-        const updatePayload: Record<string, any> = {
-          quantity: nextStock,
-          updated_at: nowIso,
+      if (isOnline) {
+        const purchaseDbPayload: Record<string, any> = {
+          tenant_slug: tenantSlug,
+          branch_id: newInvoice.branchId || getUserDefaultBranchId(tenantSlug),
+          invoice_number: newInvoice.invoiceNumber,
+          vendor_id: ven?.id || null,
+          customer_name: ven?.nameAr || "مورد تجاري",
+          type: purType,
+          invoice_type: purType,
+          date: purDate,
+          due_date: purDueDate || null,
+          total_amount: purGrandTotalYER,
+          paid_amount: paidValYER,
+          remaining_amount: remainingValYER,
+          status: calculatedStatus.toLowerCase(),
+          currency: baseYerCode,
+          payment_method: purPaymentMethod,
+          notes: combinedNotes || null,
         };
-        if (purType === "PURCHASE" && baseUnitCostYER > 0) {
-          updatePayload.cost_price = baseUnitCostYER;
-          updatePayload.last_purchase_price = baseUnitCostYER;
+
+        let { error: invInsertErr } = await supabase
+          .from("invoices")
+          .insert([purchaseDbPayload])
+          .select()
+          .single();
+
+        if (
+          invInsertErr &&
+          (String(invInsertErr.code || "") === "42703" ||
+            String(invInsertErr.code || "") === "PGRST204" ||
+            /column|schema cache/i.test(invInsertErr.message || ""))
+        ) {
+          const compatPayload: Record<string, any> = {
+            tenant_slug: tenantSlug,
+            branch_id: newInvoice.branchId || getUserDefaultBranchId(tenantSlug),
+            invoice_number: newInvoice.invoiceNumber,
+            date: purDate,
+            due_date: purDueDate || null,
+            total_amount: purGrandTotalYER,
+            status: calculatedStatus.toLowerCase(),
+            payment_method: purPaymentMethod,
+            notes: `[${purType}] [${ven?.nameAr || "مورد تجاري"}] ${combinedNotes}`.trim(),
+          };
+          const retry = await supabase.from("invoices").insert([compatPayload]).select().single();
+          invInsertErr = retry.error;
         }
 
-        const { error: invErr } = await supabase
-          .from("inventory")
-          .update(updatePayload)
-          .eq("id", matchedInv.id)
-          .eq("tenant_slug", tenantSlug);
+        if (invInsertErr) {
+          console.error("خطأ الحفظ (PurchasesAndReturnsView invoice):", invInsertErr);
+          setPurchaseSaveError(`فشل الحفظ: ${invInsertErr.message || "تعذر حفظ فاتورة المشتريات في قاعدة البيانات"}`);
+          return;
+        }
 
-        if (invErr && (invErr.code === "42703" || String(invErr.message || "").includes("last_purchase_price"))) {
-          const fallbackPayload: Record<string, any> = {
+        // تحديث جدول المخزون في Supabase بالوحدة الأساسية وتكلفة الحبة/الوحدة الأساسية بالريال اليمني
+        for (const normItem of normalizedItems) {
+          if (!normItem.inventoryItemId) continue;
+          const matchedInv = inventoryItems?.find((inv) => inv.id === normItem.inventoryItemId);
+          if (!matchedInv) continue;
+          const baseQty = Number(normItem.baseUnitQuantity) || Number(normItem.quantity) || 0;
+          const currentStock = Number(matchedInv.quantityOnHand) || 0;
+          const nextStock =
+            purType === "PURCHASE" ? currentStock + baseQty : Math.max(0, currentStock - baseQty);
+          const baseUnitCostYER = Number(normItem.unitPrice) || 0;
+          const nowIso = new Date().toISOString();
+
+          const updatePayload: Record<string, any> = {
             quantity: nextStock,
             updated_at: nowIso,
           };
           if (purType === "PURCHASE" && baseUnitCostYER > 0) {
-            fallbackPayload.cost_price = baseUnitCostYER;
+            updatePayload.cost_price = baseUnitCostYER;
+            updatePayload.last_purchase_price = baseUnitCostYER;
           }
-          await supabase
+
+          let { error: invErr } = await supabase
             .from("inventory")
-            .update(fallbackPayload)
+            .update(updatePayload)
             .eq("id", matchedInv.id)
             .eq("tenant_slug", tenantSlug);
+
+          if (invErr && (invErr.code === "42703" || String(invErr.message || "").includes("last_purchase_price"))) {
+            const fallbackPayload: Record<string, any> = {
+              quantity: nextStock,
+              updated_at: nowIso,
+            };
+            if (purType === "PURCHASE" && baseUnitCostYER > 0) {
+              fallbackPayload.cost_price = baseUnitCostYER;
+            }
+            const fallbackRes = await supabase
+              .from("inventory")
+              .update(fallbackPayload)
+              .eq("id", matchedInv.id)
+              .eq("tenant_slug", tenantSlug);
+            invErr = fallbackRes.error;
+          }
+
+          if (invErr) {
+            console.error("خطأ الحفظ (PurchasesAndReturnsView inventory):", invErr);
+            setPurchaseSaveError(`فشل الحفظ أثناء تحديث المخزون: ${invErr.message}`);
+            return;
+          }
         }
       }
-    } catch (syncErr) {
-      console.warn("Supabase inventory sync skipped/failed:", syncErr);
+
+      onSaveInvoice(newInvoice);
+
+      // ✅ إرسال إشعار واتساب تلقائي لفاتورة المشتريات
+      const vendorObj = vendors.find((v) => v.id === purVendorId);
+      if (vendorObj && vendorObj.phone) {
+        const previousBalance = vendorObj.currentBalance !== undefined ? vendorObj.currentBalance : ((vendorObj as any).balance || 0);
+        const currentPaid = paidValYER;
+        const currentRemaining = purGrandTotalYER - currentPaid;
+        const remainingBalance = previousBalance + currentRemaining;
+
+        supabase.functions
+          .invoke("send-whatsapp", {
+            body: {
+              phone: vendorObj.phone,
+              docType: "PURCHASE_INVOICE",
+              docNumber: newInvoice?.invoiceNumber || "جديدة",
+              amount: newInvoice?.totalAmount || 0,
+              partyName: vendorObj.nameAr || vendorObj.name,
+              paymentMethod: newInvoice?.paymentMethod === "CASH" ? "نقدي" : "آجل",
+              date: newInvoice?.date,
+              previousBalance: previousBalance,
+              paidAmount: currentPaid,
+              remainingBalance: remainingBalance,
+            },
+          })
+          .catch((err) => console.warn("WhatsApp Notification Failed:", err));
+      }
+
+      setPurchaseSaveError(null);
+      handleCloseModal();
+    } catch (syncErr: any) {
+      console.error("خطأ الحفظ غير المتوقع (PurchasesAndReturnsView):", syncErr);
+      setPurchaseSaveError(`فشل الحفظ: ${syncErr?.message || "تعذر حفظ فاتورة المشتريات"}`);
+    } finally {
+      setIsSavingPurchase(false);
     }
-
-    // ✅ إرسال إشعار واتساب تلقائي لفاتورة المشتريات
-    const vendorObj = vendors.find((v) => v.id === purVendorId);
-    if (vendorObj && vendorObj.phone) {
-      const previousBalance = vendorObj.currentBalance !== undefined ? vendorObj.currentBalance : ((vendorObj as any).balance || 0);
-      const currentPaid = paidValYER;
-      const currentRemaining = purGrandTotalYER - currentPaid;
-      const remainingBalance = previousBalance + currentRemaining;
-
-      supabase.functions
-        .invoke("send-whatsapp", {
-          body: {
-            phone: vendorObj.phone,
-            docType: "PURCHASE_INVOICE",
-            docNumber: newInvoice?.invoiceNumber || "جديدة",
-            amount: newInvoice?.totalAmount || 0,
-            partyName: vendorObj.nameAr || vendorObj.name,
-            paymentMethod: newInvoice?.paymentMethod === "CASH" ? "نقدي" : "آجل",
-            date: newInvoice?.date,
-            previousBalance: previousBalance,
-            paidAmount: currentPaid,
-            remainingBalance: remainingBalance,
-          },
-        })
-        .catch((err) => console.warn("WhatsApp Notification Failed:", err));
-    }
-
-    handleCloseModal();
   };
 
   const getPaymentMethodLabel = (method?: InvoicePaymentMethod, walletName?: string) => {
@@ -1771,7 +1843,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       {showAddPurchaseModal && (
         <WindowModal
           isOpen={showAddPurchaseModal}
-          onClose={handleCloseModal}
+          onClose={() => { setPurchaseSaveError(null); handleCloseModal(); }}
           title={
             purType === "PURCHASE"
               ? "تسجيل فاتورة مشتريات وتوريد جديدة"
@@ -1850,7 +1922,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={handleCloseModal}
+                  onClick={() => { setPurchaseSaveError(null); handleCloseModal(); }}
                   className="min-h-[40px] px-4 py-2 rounded-xl bg-[#112240] border border-[#1E3A8A]/70 text-slate-300 hover:text-white hover:bg-[#1E3A8A]/40 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
                 >
                   إلغاء
@@ -1858,10 +1930,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 <button
                   type="submit"
                   form="purchase-invoice-form"
-                  className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs font-black shadow-lg shadow-[#C9A227]/25 flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                  disabled={isSavingPurchase}
+                  className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] disabled:opacity-60 text-[#0A192F] text-xs font-black shadow-lg shadow-[#C9A227]/25 flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>حفظ وترحيل فاتورة المشتريات</span>
+                  <span>{isSavingPurchase ? "جاري الحفظ..." : "حفظ وترحيل فاتورة المشتريات"}</span>
                 </button>
               </div>
             </div>
@@ -2016,6 +2089,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             )}
 
             <form id="purchase-invoice-form" onSubmit={handleSaveForm} className="space-y-5">
+              {purchaseSaveError && (
+                <div className="p-3.5 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+                  {purchaseSaveError}
+                </div>
+              )}
               {/* Top Multi-Currency & Exchange Rate Bar (SAP Fiori) */}
               <div className="p-4 rounded-2xl bg-[#112240] border border-[#C9A227]/40 space-y-3 shadow-md">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1E3A8A]/60 pb-2">

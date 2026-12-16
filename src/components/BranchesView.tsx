@@ -87,13 +87,14 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
       if (bData && bData.length > 0) {
         const mappedBranches: Branch[] = bData.map((b: any) => ({
           id: b.id || b.branch_id || `br-${Math.random()}`,
-          code: b.code || `BR-${b.id || "1"}`,
-          nameAr: b.name_ar || b.nameAr || b.branch_name || "فرع رئيسي",
-          nameEn: b.name_en || b.nameEn || "",
+          code: b.branch_code || b.code || `BR-${b.id || "1"}`,
+          nameAr: b.branch_name || b.name_ar || b.nameAr || "فرع رئيسي",
+          nameEn: b.name_en || b.nameEn || b.branch_name || "",
           city: b.city || "",
           address: b.address || "",
           phone: b.phone || "",
           managerName: b.manager_name || b.managerName || "",
+          currency: (b.currency as Branch["currency"]) || "YER_SANAA",
           status: b.status || (b.is_active === false ? "INACTIVE" : "ACTIVE"),
         }));
         setBranches(mappedBranches);
@@ -113,6 +114,10 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
           type: inv.type || "SALES",
           date: inv.date || inv.created_at?.slice(0, 10) || new Date().toISOString().slice(0, 10),
           customerName: inv.customer_name || inv.vendor_name || "عميل عام",
+          currency: (inv.currency as Invoice["currency"]) || "YER_SANAA",
+          exchangeRate: Number(inv.exchange_rate || inv.exchangeRate || 1),
+          items: Array.isArray(inv.items) ? inv.items : [],
+          subtotal: Number(inv.subtotal || inv.total_amount || inv.totalAmount || 0),
           totalAmount: Number(inv.total_amount || inv.totalAmount || 0),
           paidAmount: Number(inv.paid_amount || inv.paidAmount || 0),
           remainingAmount: Number(inv.remaining_amount || inv.remainingAmount || 0),
@@ -177,31 +182,72 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         id: `br-${Date.now()}`,
         code: `BR-${branches.length + 1}`,
         nameAr: newBranchName.trim(),
+        nameEn: newBranchName.trim(),
         city: newBranchCity.trim(),
         address: newBranchAddress.trim(),
         phone: newBranchPhone.trim(),
         managerName: newBranchManager.trim(),
+        currency: "YER_SANAA",
         status: "ACTIVE",
       };
 
-      // Save to Supabase
-      await supabase.from("branches").insert([
-        {
-          id: newBranch.id,
-          tenant_slug: activeSlug,
-          code: newBranch.code,
-          name_ar: newBranch.nameAr,
-          city: newBranch.city,
-          address: newBranch.address,
-          phone: newBranch.phone,
-          manager_name: newBranch.managerName,
-          status: "ACTIVE",
-          is_active: true,
-        },
-      ]);
+      // Save to Supabase with strict error verification
+      const standardBranchPayload = {
+        id: newBranch.id,
+        tenant_slug: activeSlug,
+        branch_name: newBranch.nameAr,
+        branch_code: newBranch.code,
+        address: [newBranch.city, newBranch.address].filter(Boolean).join(" - ") || null,
+        phone: newBranch.phone || null,
+        is_active: true,
+      };
 
-      setBranches((prev) => [newBranch, ...prev]);
-      if (onSaveBranch) onSaveBranch(newBranch);
+      let { data, error } = await supabase
+        .from("branches")
+        .insert([standardBranchPayload])
+        .select()
+        .single();
+
+      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /column|schema cache/i.test(error.message || ""))) {
+        const legacyRetry = await supabase
+          .from("branches")
+          .insert([
+            {
+              id: newBranch.id,
+              tenant_slug: activeSlug,
+              code: newBranch.code,
+              name_ar: newBranch.nameAr,
+              city: newBranch.city,
+              address: newBranch.address,
+              phone: newBranch.phone,
+              manager_name: newBranch.managerName,
+              status: "ACTIVE",
+              is_active: true,
+            },
+          ])
+          .select()
+          .single();
+        data = legacyRetry.data;
+        error = legacyRetry.error;
+      }
+
+      if (error) {
+        console.error("خطأ الحفظ (Branches):", error);
+        setFormError(`فشل الحفظ: ${error.message || "تعذر حفظ الفرع في قاعدة البيانات"}`);
+        return;
+      }
+
+      const savedBranch: Branch = data
+        ? {
+            ...newBranch,
+            id: data.id || newBranch.id,
+            code: data.branch_code || data.code || newBranch.code,
+            nameAr: data.branch_name || data.name_ar || newBranch.nameAr,
+          }
+        : newBranch;
+
+      setBranches((prev) => [savedBranch, ...prev]);
+      if (onSaveBranch) onSaveBranch(savedBranch);
 
       // Reset form
       setNewBranchName("");
@@ -211,7 +257,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
       setNewBranchManager("");
       setIsAddModalOpen(false);
     } catch (err: any) {
-      setFormError(err.message || "فشل حفظ الفرع الجديد في قاعدة البيانات");
+      console.error("خطأ الحفظ غير المتوقع (Branches):", err);
+      setFormError(`فشل الحفظ: ${err?.message || "فشل حفظ الفرع الجديد في قاعدة البيانات"}`);
     } finally {
       setIsSaving(false);
     }

@@ -4,9 +4,10 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 export async function createVendor(vendor: any): Promise<{ data: any; error: any }> {
   try {
+    const activeSlug = String(vendor.tenant_slug || vendor.tenantSlug || "medo-tech").trim().toLowerCase() || "medo-tech";
     const payload = {
-      tenant_slug: vendor.tenant_slug || vendor.tenantSlug || "medo-tech",
-      name: vendor.nameAr || vendor.name || "مورد جديد",
+      tenant_slug: activeSlug,
+      name: String(vendor.nameAr || vendor.name || "").trim() || "مورد جديد",
       phone: vendor.phone || null,
       address: vendor.address || vendor.city || null,
       balance: Number(vendor.currentBalance ?? vendor.balance ?? 0),
@@ -22,13 +23,13 @@ export async function createVendor(vendor: any): Promise<{ data: any; error: any
       .single();
 
     if (error) {
-      console.error("❌ Vendor Supabase Error:", error);
-      // نُعيد الخطأ بصيغة مقروءة لكي نعرضه في التنبيه
+      console.error("خطأ الحفظ (createVendor):", error);
       return { data: null, error: new Error(error.message || error.details || "خطأ غير معروف") };
     }
 
     return { data, error: null };
   } catch (err: any) {
+    console.error("خطأ الحفظ (createVendor):", err);
     return { data: null, error: err };
   }
 }
@@ -47,18 +48,24 @@ export async function fetchVendors(tenantSlug: string): Promise<{ data: any[] | 
   }
 }
 
-export async function deleteVendor(idOrCode: string): Promise<{ data: any; error: any }> {
+export async function deleteVendor(idOrCode: string, tenantSlug?: string): Promise<{ data: any; error: any }> {
   try {
     // إذا كان النص UUID نحذف بالـ id، وإذا كان (VEND-0001) نحذف بالـ code
     const isUUID = UUID_REGEX.test(idOrCode);
     const column = isUUID ? "id" : "code";
+    const cleanSlug = String(tenantSlug || "").trim().toLowerCase();
 
     console.log(`🗑️ Deleting vendor [${idOrCode}] by ${column}`);
 
-    const { data, error } = await supabase
+    let query = supabase
       .from("vendors")
       .delete()
       .eq(column, idOrCode);
+    if (cleanSlug) {
+      query = query.eq("tenant_slug", cleanSlug);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       console.error("❌ Vendor Delete Error:", error);

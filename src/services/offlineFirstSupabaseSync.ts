@@ -166,6 +166,7 @@ class OfflineFirstSupabaseSync {
     const payload = { ...rawPayload, tenant_slug: rawPayload.tenant_slug || slug };
 
     // Always try immediate sync when browser reports online
+    let onlineErrorMessage: string | undefined;
     if (typeof navigator === "undefined" || navigator.onLine) {
       try {
         await this.executeSupabaseMutation(tableName, operation, payload, slug);
@@ -174,7 +175,9 @@ class OfflineFirstSupabaseSync {
         this.notify();
         return { synced: true, queued: false };
       } catch (err: any) {
-        console.warn(`[OfflineFirstSync] Online write failed for ${tableName}, queuing offline:`, err?.message);
+        onlineErrorMessage = err?.message || err?.details || "فشل الحفظ في قاعدة البيانات السحابية";
+        this.lastError = onlineErrorMessage;
+        console.error(`[OfflineFirstSync] خطأ الحفظ في ${tableName}:`, err);
       }
     }
 
@@ -195,7 +198,7 @@ class OfflineFirstSupabaseSync {
     }
 
     await this.refreshPendingCount();
-    return { synced: false, queued: true };
+    return { synced: false, queued: true, ...(onlineErrorMessage ? { error: onlineErrorMessage } : {}) };
   }
 
   private async executeSupabaseMutation(

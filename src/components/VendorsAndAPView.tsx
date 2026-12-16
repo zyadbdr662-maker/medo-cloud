@@ -154,11 +154,16 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
   const [vendPhone, setVendPhone] = useState("");
   const [vendCity, setVendCity] = useState("صنعاء");
   const [vendCurrency, setVendCurrency] = useState<CurrencyCode>("YER_SANAA");
+  const [isSavingVendor, setIsSavingVendor] = useState(false);
+  const [vendorModalError, setVendorModalError] = useState<string | null>(null);
 
   const handleSaveNewVendor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vendNameAr) {
-      showToast("يرجى إدخال اسم المورد", "error");
+    setVendorModalError(null);
+    if (!vendNameAr.trim()) {
+      const msg = "يرجى إدخال اسم المورد";
+      setVendorModalError(msg);
+      showToast(msg, "error");
       return;
     }
 
@@ -167,39 +172,58 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
       TenantIsolationService.resolveActiveTenant() ||
       "medo-tech";
 
-    const canDeduct = await deductPoints(activeSlug, FUE_POINTS_COST.ADD_SUPPLIER, "إضافة مورد");
-    if (!canDeduct) {
-      showToast(INSUFFICIENT_POINTS_MESSAGE, "error");
-      return;
+    setIsSavingVendor(true);
+    try {
+      const canDeduct = await deductPoints(activeSlug, FUE_POINTS_COST.ADD_SUPPLIER, "إضافة مورد");
+      if (!canDeduct) {
+        setVendorModalError(INSUFFICIENT_POINTS_MESSAGE);
+        showToast(INSUFFICIENT_POINTS_MESSAGE, "error");
+        return;
+      }
+
+      const nextCode = `VEND-${(vendors.length + 1).toString().padStart(4, "0")}`;
+      const newVendor: Vendor = {
+        id: generateSafeUuid(),
+        code: nextCode,
+        nameAr: vendNameAr.trim(),
+        nameEn: vendNameEn.trim(),
+        phone: vendPhone.trim(),
+        city: vendCity,
+        currency: vendCurrency,
+        currentBalance: 0,
+        glAccountId: "210101",
+        createdAt: new Date().toISOString().slice(0, 10),
+      };
+
+      const res = await createVendor({ ...newVendor, tenant_slug: activeSlug });
+      if (res.error) {
+        console.error("خطأ الحفظ (VendorsAndAPView):", res.error);
+        const errMsg = `فشل الحفظ: ${res.error.message || "تعذر حفظ المورد في قاعدة البيانات"}`;
+        setVendorModalError(errMsg);
+        showToast(errMsg, "error");
+        return;
+      }
+
+      const savedVendor: Vendor = res.data?.id
+        ? { ...newVendor, id: res.data.id, code: res.data.code || newVendor.code }
+        : newVendor;
+
+      onAddVendor(savedVendor);
+      showToast("✅ تم حفظ المورد في السحابة بنجاح", "success");
+
+      setShowAddVendorModal(false);
+      setVendorModalError(null);
+      setVendNameAr("");
+      setVendNameEn("");
+      setVendPhone("");
+    } catch (err: any) {
+      console.error("خطأ الحفظ غير المتوقع (VendorsAndAPView):", err);
+      const errMsg = `فشل الحفظ: ${err?.message || "خطأ في الاتصال بقاعدة البيانات"}`;
+      setVendorModalError(errMsg);
+      showToast(errMsg, "error");
+    } finally {
+      setIsSavingVendor(false);
     }
-
-    const nextCode = `VEND-${(vendors.length + 1).toString().padStart(4, "0")}`;
-    const newVendor: Vendor = {
-      id: generateSafeUuid(),
-      code: nextCode,
-      nameAr: vendNameAr,
-      nameEn: vendNameEn,
-      phone: vendPhone,
-      city: vendCity,
-      currency: vendCurrency,
-      currentBalance: 0,
-      glAccountId: "210101",
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-
-    onAddVendor(newVendor);
-
-    createVendor({ ...newVendor, tenant_slug: activeSlug })
-      .then((res) => {
-        if (res.error) showToast("تم الحفظ محلياً، لكن فشل الحفظ السحابي", "error");
-        else showToast("✅ تم حفظ المورد في السحابة بنجاح", "success");
-      })
-      .catch(() => showToast("تم الحفظ محلياً (خطأ في الاتصال)", "error"));
-
-    setShowAddVendorModal(false);
-    setVendNameAr("");
-    setVendNameEn("");
-    setVendPhone("");
   };
 
   const filteredVendors = useMemo(() => {
@@ -770,12 +794,20 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
       {/* Modal: Add Vendor */}
       <WindowModal
         isOpen={showAddVendorModal}
-        onClose={() => setShowAddVendorModal(false)}
+        onClose={() => {
+          setShowAddVendorModal(false);
+          setVendorModalError(null);
+        }}
         title="إضافة مورد جديد"
         icon={<Building2 className="w-4 h-4" />}
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleSaveNewVendor} className="space-y-3">
+          {vendorModalError && (
+            <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+              {vendorModalError}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-bold text-slate-300 mb-1">اسم المورد *</label>
             <input
@@ -812,9 +844,9 @@ export const VendorsAndAPView: React.FC<VendorsAndAPViewProps> = ({
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-[#1E3A8A]/50">
-            <button type="button" onClick={() => setShowAddVendorModal(false)} className="min-h-[40px] px-3 py-2 rounded-lg bg-[#0A192F] text-slate-200 border border-[#1E3A8A]/50 hover:bg-[#1E3A8A]/40 whitespace-nowrap transition-colors">إلغاء</button>
-            <button type="submit" className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors">
-              <CheckCircle2 className="w-4 h-4" /> حفظ المورد
+            <button type="button" onClick={() => { setShowAddVendorModal(false); setVendorModalError(null); }} className="min-h-[40px] px-3 py-2 rounded-lg bg-[#0A192F] text-slate-200 border border-[#1E3A8A]/50 hover:bg-[#1E3A8A]/40 whitespace-nowrap transition-colors">إلغاء</button>
+            <button type="submit" disabled={isSavingVendor} className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] disabled:opacity-60 text-[#0A192F] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors">
+              <CheckCircle2 className="w-4 h-4" /> {isSavingVendor ? "جاري الحفظ..." : "حفظ المورد"}
             </button>
           </div>
         </form>

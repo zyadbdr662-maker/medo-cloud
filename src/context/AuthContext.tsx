@@ -49,6 +49,7 @@ export const TAB_TO_MODULE_KEYS: Record<string, string[]> = {
   // Inventory, Assets & CO
   INVENTORY: ["inventory", "stock", "warehouse", "INVENTORY"],
   BRANCH_MANAGEMENT: ["inventory", "branches", "settings", "BRANCH_MANAGEMENT"],
+  BRANCHES: ["inventory", "branches", "settings", "dashboard", "BRANCHES"],
   FIXED_ASSETS: ["accounting", "assets", "FIXED_ASSETS"],
   COST_CENTERS: ["accounting", "cost_centers", "COST_CENTERS"],
   COST_ACCOUNTING: ["accounting", "cost_accounting", "COST_ACCOUNTING"],

@@ -71,7 +71,11 @@ export async function createInvoice(
       invoicePayload.due_date = null;
     }
 
-    // تأكد من تحويل total_amount إلى Number وإرفاق branch_id الافتراضي للمستخدم
+    // تأكد من وجود tenant_slug وتحويل total_amount إلى Number وإرفاق branch_id الافتراضي للمستخدم
+    invoicePayload.tenant_slug =
+      String(invoicePayload.tenant_slug || invoicePayload.tenantSlug || "").trim().toLowerCase() ||
+      (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")?.trim().toLowerCase()) ||
+      "medo-tech";
     invoicePayload.total_amount = Number(invoicePayload.total_amount || 0);
     invoicePayload.branch_id =
       invoicePayload.branch_id ||
@@ -88,8 +92,7 @@ export async function createInvoice(
       .single();
 
     if (invoiceError) {
-      alert("خطأ من Supabase: " + JSON.stringify(invoiceError));
-      console.error("Invoice Insert Error:", invoiceError);
+      console.error("خطأ الحفظ (Invoice Insert Error):", invoiceError);
       return { data: null, error: invoiceError };
     }
 

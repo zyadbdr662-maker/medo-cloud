@@ -107,7 +107,7 @@ export async function createItem(item: any): Promise<{ data: any; error: any }> 
     }
 
     if (error) {
-      console.warn("Error creating/updating inventory item in Supabase:", error);
+      console.error("خطأ الحفظ (inventoryService.createItem):", error);
       return { data: null, error };
     }
 
@@ -284,7 +284,7 @@ export async function updateItem(
     }
 
     if (error) {
-      console.warn(`Error updating inventory item [${id}]:`, error);
+      console.error(`خطأ الحفظ (inventoryService.updateItem ${id}):`, error);
       return { data: null, error };
     }
 

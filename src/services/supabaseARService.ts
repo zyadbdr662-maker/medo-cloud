@@ -78,153 +78,219 @@ function isValidUuid(val: unknown): val is string {
   return typeof val === "string" && UUID_REGEX.test(val.trim());
 }
 
-export async function upsertCustomer(customer: Customer, tenantSlug: string): Promise<boolean> {
-  const isCreditHold = Boolean((customer as any).creditHold ?? (customer as any).credit_hold);
-  setLocalCreditHold(tenantSlug, customer.id, isCreditHold);
+function isMissingColumnError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || "");
+  const msg = String(error.message || "").toLowerCase();
+  return code === "42703" || code === "PGRST204" || msg.includes("column") || msg.includes("schema cache");
+}
 
+function buildCustomerPayloads(customer: Customer, tenantSlug: string, includeId: boolean) {
+  const isCreditHold = Boolean((customer as any).creditHold ?? (customer as any).credit_hold);
   const hasValidUuid = isValidUuid(customer.id);
   const logicalCode = (customer as any).code || (!hasValidUuid ? customer.id : "");
+  const resolvedName = String(customer.nameAr || (customer as any).name || "").trim() || "عميل جديد";
+  const loyaltyPoints = Number((customer as any).loyalty_points ?? (customer as any).loyaltyPoints ?? 0) || 0;
 
-  const basePayloadWithoutId = {
+  const corePayload: Record<string, any> = {
+    ...(includeId ? { id: customer.id } : {}),
     tenant_slug: tenantSlug,
-    name_ar: customer.nameAr,
-    name_en: customer.nameEn,
+    name_ar: resolvedName,
+    name_en: customer.nameEn || "",
     code: logicalCode,
-    phone: customer.phone,
+    phone: customer.phone || "",
     city: (customer as any).city || "",
-    address: customer.address,
+    address: customer.address || "",
     credit_limit: Number(customer.creditLimit) || 0,
     opening_balance: Number(customer.openingBalance) || 0,
     current_balance: Number(customer.currentBalance) || 0,
     gl_account_id: (customer as any).glAccountId || "",
     status: customer.status || "ACTIVE",
-    currency: customer.currency,
+    currency: customer.currency || "YER_SANAA",
     updated_at: new Date().toISOString(),
   };
 
+  const extendedPayload: Record<string, any> = {
+    ...corePayload,
+    name: resolvedName,
+    loyalty_points: loyaltyPoints,
+    credit_hold: isCreditHold,
+  };
+
+  const compatPayloadWithoutHold: Record<string, any> = {
+    ...corePayload,
+    name: resolvedName,
+    loyalty_points: loyaltyPoints,
+  };
+
+  return { isCreditHold, logicalCode, corePayload, extendedPayload, compatPayloadWithoutHold };
+}
+
+export async function upsertCustomerStrict(
+  customer: Customer,
+  tenantSlug: string
+): Promise<{ ok: boolean; error: string | null }> {
+  const cleanSlug = String(tenantSlug || "medo-tech").trim().toLowerCase() || "medo-tech";
+  const hasValidUuid = isValidUuid(customer.id);
+  const { isCreditHold, logicalCode, corePayload, extendedPayload, compatPayloadWithoutHold } =
+    buildCustomerPayloads(customer, cleanSlug, hasValidUuid);
+
+  setLocalCreditHold(cleanSlug, customer.id, isCreditHold);
+
   try {
     if (hasValidUuid) {
-      const basePayload = { id: customer.id, ...basePayloadWithoutId };
       let { error } = await supabase
         .from("customers")
-        .upsert({ ...basePayload, credit_hold: isCreditHold }, { onConflict: "id" });
+        .upsert(extendedPayload, { onConflict: "id" });
 
-      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
-        const retry = await supabase.from("customers").upsert(basePayload, { onConflict: "id" });
-        error = retry.error;
+      if (error && isMissingColumnError(error)) {
+        const retry1 = await supabase.from("customers").upsert(compatPayloadWithoutHold, { onConflict: "id" });
+        error = retry1.error;
+        if (error && isMissingColumnError(error)) {
+          const retry2 = await supabase.from("customers").upsert(corePayload, { onConflict: "id" });
+          error = retry2.error;
+        }
       }
 
-      if (error) { console.error("[SupabaseAR] upsertCustomer error:", error); return false; }
-      return true;
+      if (error) {
+        console.error("خطأ الحفظ ([SupabaseAR] upsertCustomerStrict):", error);
+        return { ok: false, error: error.message || "فشل حفظ العميل في قاعدة البيانات" };
+      }
+      return { ok: true, error: null };
     }
 
     // Legacy non-UUID ID (e.g. cust-... or cust-imp-...): match by code within tenant or insert letting DB generate UUID
-    const { data: existing } = logicalCode
+    const { data: existing, error: lookupErr } = logicalCode
       ? await supabase
           .from("customers")
           .select("id")
-          .eq("tenant_slug", tenantSlug)
+          .eq("tenant_slug", cleanSlug)
           .eq("code", logicalCode)
           .maybeSingle()
-      : { data: null };
+      : { data: null, error: null };
+
+    if (lookupErr) {
+      console.error("خطأ التحقق من العميل ([SupabaseAR]):", lookupErr);
+      return { ok: false, error: lookupErr.message || "تعذر التحقق من سجل العميل" };
+    }
 
     let error: any = null;
     if (existing?.id) {
       const res = await supabase
         .from("customers")
-        .update({ ...basePayloadWithoutId, credit_hold: isCreditHold })
+        .update(extendedPayload)
         .eq("id", existing.id)
-        .eq("tenant_slug", tenantSlug);
+        .eq("tenant_slug", cleanSlug);
       error = res.error;
-      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
-        const retry = await supabase
+      if (error && isMissingColumnError(error)) {
+        const retry1 = await supabase
           .from("customers")
-          .update(basePayloadWithoutId)
+          .update(compatPayloadWithoutHold)
           .eq("id", existing.id)
-          .eq("tenant_slug", tenantSlug);
-        error = retry.error;
+          .eq("tenant_slug", cleanSlug);
+        error = retry1.error;
+        if (error && isMissingColumnError(error)) {
+          const retry2 = await supabase
+            .from("customers")
+            .update(corePayload)
+            .eq("id", existing.id)
+            .eq("tenant_slug", cleanSlug);
+          error = retry2.error;
+        }
       }
     } else {
-      const res = await supabase
-        .from("customers")
-        .insert([{ ...basePayloadWithoutId, credit_hold: isCreditHold }]);
+      const res = await supabase.from("customers").insert([extendedPayload]);
       error = res.error;
-      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
-        const retry = await supabase.from("customers").insert([basePayloadWithoutId]);
-        error = retry.error;
+      if (error && isMissingColumnError(error)) {
+        const retry1 = await supabase.from("customers").insert([compatPayloadWithoutHold]);
+        error = retry1.error;
+        if (error && isMissingColumnError(error)) {
+          const retry2 = await supabase.from("customers").insert([corePayload]);
+          error = retry2.error;
+        }
       }
     }
 
-    if (error) { console.error("[SupabaseAR] upsertCustomer error:", error); return false; }
-    return true;
-  } catch (err) {
-    console.error("[SupabaseAR] upsertCustomer failed:", err);
-    return false;
+    if (error) {
+      console.error("خطأ الحفظ ([SupabaseAR] upsertCustomerStrict):", error);
+      return { ok: false, error: error.message || "فشل حفظ العميل في قاعدة البيانات" };
+    }
+    return { ok: true, error: null };
+  } catch (err: any) {
+    console.error("خطأ الحفظ ([SupabaseAR] upsertCustomerStrict failed):", err);
+    return { ok: false, error: err?.message || "خطأ غير متوقع أثناء حفظ العميل" };
   }
 }
 
-export async function bulkUpsertCustomers(customers: Customer[], tenantSlug: string): Promise<boolean> {
+export async function upsertCustomer(customer: Customer, tenantSlug: string): Promise<boolean> {
+  const res = await upsertCustomerStrict(customer, tenantSlug);
+  return res.ok;
+}
+
+export async function bulkUpsertCustomersStrict(
+  customers: Customer[],
+  tenantSlug: string
+): Promise<{ ok: boolean; error: string | null }> {
+  const cleanSlug = String(tenantSlug || "medo-tech").trim().toLowerCase() || "medo-tech";
   try {
     customers.forEach((c) => {
-      setLocalCreditHold(tenantSlug, c.id, Boolean((c as any).creditHold ?? (c as any).credit_hold));
+      setLocalCreditHold(cleanSlug, c.id, Boolean((c as any).creditHold ?? (c as any).credit_hold));
     });
 
     const uuidCustomers = customers.filter((c) => isValidUuid(c.id));
     const nonUuidCustomers = customers.filter((c) => !isValidUuid(c.id));
 
-    const mapRow = (c: Customer, includeId: boolean) => ({
-      ...(includeId ? { id: c.id } : {}),
-      tenant_slug: tenantSlug,
-      name_ar: c.nameAr,
-      name_en: c.nameEn,
-      code: (c as any).code || (!includeId ? c.id : ""),
-      phone: c.phone,
-      city: (c as any).city || "",
-      address: c.address,
-      credit_limit: Number(c.creditLimit) || 0,
-      opening_balance: Number(c.openingBalance) || 0,
-      current_balance: Number(c.currentBalance) || 0,
-      gl_account_id: (c as any).glAccountId || "",
-      status: c.status || "ACTIVE",
-      currency: c.currency,
-      updated_at: new Date().toISOString(),
-    });
-
     if (uuidCustomers.length > 0) {
-      const baseRows = uuidCustomers.map((c) => mapRow(c, true));
-      const rowsWithHold = uuidCustomers.map((c, idx) => ({
-        ...baseRows[idx],
-        credit_hold: Boolean((c as any).creditHold ?? (c as any).credit_hold),
-      }));
+      const built = uuidCustomers.map((c) => buildCustomerPayloads(c, cleanSlug, true));
+      let { error } = await supabase
+        .from("customers")
+        .upsert(built.map((b) => b.extendedPayload), { onConflict: "id" });
 
-      let { error } = await supabase.from("customers").upsert(rowsWithHold, { onConflict: "id" });
-      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
-        const retry = await supabase.from("customers").upsert(baseRows, { onConflict: "id" });
-        error = retry.error;
+      if (error && isMissingColumnError(error)) {
+        const retry1 = await supabase
+          .from("customers")
+          .upsert(built.map((b) => b.compatPayloadWithoutHold), { onConflict: "id" });
+        error = retry1.error;
+        if (error && isMissingColumnError(error)) {
+          const retry2 = await supabase
+            .from("customers")
+            .upsert(built.map((b) => b.corePayload), { onConflict: "id" });
+          error = retry2.error;
+        }
       }
-      if (error) { console.error("[SupabaseAR] bulkUpsertCustomers error:", error); return false; }
+      if (error) {
+        console.error("خطأ الحفظ ([SupabaseAR] bulkUpsertCustomersStrict):", error);
+        return { ok: false, error: error.message || "فشل حفظ دفعة العملاء" };
+      }
     }
 
     if (nonUuidCustomers.length > 0) {
-      const baseRows = nonUuidCustomers.map((c) => mapRow(c, false));
-      const rowsWithHold = nonUuidCustomers.map((c, idx) => ({
-        ...baseRows[idx],
-        credit_hold: Boolean((c as any).creditHold ?? (c as any).credit_hold),
-      }));
-
-      let { error } = await supabase.from("customers").insert(rowsWithHold);
-      if (error && (String(error.code || "") === "42703" || String(error.code || "") === "PGRST204" || /credit_hold/i.test(error.message || ""))) {
-        const retry = await supabase.from("customers").insert(baseRows);
-        error = retry.error;
+      const built = nonUuidCustomers.map((c) => buildCustomerPayloads(c, cleanSlug, false));
+      let { error } = await supabase.from("customers").insert(built.map((b) => b.extendedPayload));
+      if (error && isMissingColumnError(error)) {
+        const retry1 = await supabase.from("customers").insert(built.map((b) => b.compatPayloadWithoutHold));
+        error = retry1.error;
+        if (error && isMissingColumnError(error)) {
+          const retry2 = await supabase.from("customers").insert(built.map((b) => b.corePayload));
+          error = retry2.error;
+        }
       }
-      if (error) { console.error("[SupabaseAR] bulkUpsertCustomers legacy insert error:", error); return false; }
+      if (error) {
+        console.error("خطأ الحفظ ([SupabaseAR] bulkUpsertCustomersStrict legacy insert):", error);
+        return { ok: false, error: error.message || "فشل استيراد العملاء" };
+      }
     }
 
-    return true;
-  } catch (err) {
-    console.error("[SupabaseAR] bulkUpsertCustomers failed:", err);
-    return false;
+    return { ok: true, error: null };
+  } catch (err: any) {
+    console.error("خطأ الحفظ ([SupabaseAR] bulkUpsertCustomersStrict failed):", err);
+    return { ok: false, error: err?.message || "خطأ غير متوقع أثناء حفظ العملاء" };
   }
+}
+
+export async function bulkUpsertCustomers(customers: Customer[], tenantSlug: string): Promise<boolean> {
+  const res = await bulkUpsertCustomersStrict(customers, tenantSlug);
+  return res.ok;
 }
 
 export async function deleteCustomer(id: string, tenantSlug: string): Promise<boolean> {

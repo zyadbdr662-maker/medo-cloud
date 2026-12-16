@@ -26,6 +26,10 @@ import {
   AccountNature,
 } from "../types/erp";
 import { WindowModal } from "./ui/WindowModal";
+import { TenantIsolationService } from "../services/tenantIsolationService";
+import { upsertCustomerStrict } from "../services/supabaseARService";
+import { createVendor } from "../services/vendorService";
+import { createItem } from "../services/inventoryService";
 
 function generateSafeUuid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -63,13 +67,17 @@ export const QuickAddCustomerModal: React.FC<QuickAddCustomerModalProps> = ({
   const [currency, setCurrency] = useState<CurrencyCode>("YER_SANAA");
   const [creditLimit, setCreditLimit] = useState<number>(1000000);
   const [taxNumber, setTaxNumber] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameAr.trim()) return;
+    if (!nameAr.trim() || isSaving) return;
+    setSaveError(null);
 
+    const activeSlug = TenantIsolationService.getActiveTenant() || "medo-tech";
     const nextNumber = existingCustomers.length + 1;
     const code = `CUST-${nextNumber.toString().padStart(4, "0")}`;
     const newCustomer: Customer = {
@@ -88,6 +96,24 @@ export const QuickAddCustomerModal: React.FC<QuickAddCustomerModalProps> = ({
       status: "ACTIVE",
       createdAt: new Date().toISOString().slice(0, 10),
     };
+
+    if (typeof navigator === "undefined" || navigator.onLine !== false) {
+      setIsSaving(true);
+      try {
+        const res = await upsertCustomerStrict(newCustomer, activeSlug);
+        if (!res.ok) {
+          console.error("خطأ الحفظ (QuickAddCustomerModal):", res.error);
+          setSaveError(`فشل الحفظ: ${res.error || "تعذر حفظ العميل في قاعدة البيانات"}`);
+          return;
+        }
+      } catch (err: any) {
+        console.error("خطأ الحفظ (QuickAddCustomerModal):", err);
+        setSaveError(`فشل الحفظ: ${err?.message || "حدث خطأ غير متوقع أثناء الحفظ"}`);
+        return;
+      } finally {
+        setIsSaving(false);
+      }
+    }
 
     onCustomerCreated(newCustomer);
     onClose();
@@ -109,6 +135,12 @@ export const QuickAddCustomerModal: React.FC<QuickAddCustomerModalProps> = ({
     >
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {saveError && (
+            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{saveError}</span>
+            </div>
+          )}
           <div>
             <label className="block text-slate-300 font-semibold mb-1">
               اسم العميل / المؤسسة <span className="text-rose-400">*</span>
@@ -218,10 +250,11 @@ export const QuickAddCustomerModal: React.FC<QuickAddCustomerModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-md shadow-emerald-900/30 flex items-center gap-1.5"
+              disabled={isSaving}
+              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-md shadow-emerald-900/30 flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" />
-              <span>إضافة واختيار العميل</span>
+              <span>{isSaving ? "جاري الحفظ..." : "إضافة واختيار العميل"}</span>
             </button>
           </div>
         </form>
@@ -254,13 +287,17 @@ export const QuickAddVendorModal: React.FC<QuickAddVendorModalProps> = ({
   const [category, setCategory] = useState("مواد بناء وأسمنت");
   const [currency, setCurrency] = useState<CurrencyCode>("YER_SANAA");
   const [address, setAddress] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameAr.trim()) return;
+    if (!nameAr.trim() || isSaving) return;
+    setSaveError(null);
 
+    const activeSlug = TenantIsolationService.getActiveTenant() || "medo-tech";
     const nextNumber = existingVendors.length + 1;
     const code = `VEND-${nextNumber.toString().padStart(4, "0")}`;
     const newVendor: Vendor = {
@@ -279,7 +316,29 @@ export const QuickAddVendorModal: React.FC<QuickAddVendorModalProps> = ({
       createdAt: new Date().toISOString().slice(0, 10),
     };
 
-    onVendorCreated(newVendor);
+    let savedVendor: Vendor = newVendor;
+    if (typeof navigator === "undefined" || navigator.onLine !== false) {
+      setIsSaving(true);
+      try {
+        const res = await createVendor({ ...newVendor, tenant_slug: activeSlug });
+        if (res.error) {
+          console.error("خطأ الحفظ (QuickAddVendorModal):", res.error);
+          setSaveError(`فشل الحفظ: ${res.error.message || "تعذر حفظ المورد في قاعدة البيانات"}`);
+          return;
+        }
+        if (res.data?.id) {
+          savedVendor = { ...newVendor, id: res.data.id };
+        }
+      } catch (err: any) {
+        console.error("خطأ الحفظ (QuickAddVendorModal):", err);
+        setSaveError(`فشل الحفظ: ${err?.message || "حدث خطأ غير متوقع أثناء الحفظ"}`);
+        return;
+      } finally {
+        setIsSaving(false);
+      }
+    }
+
+    onVendorCreated(savedVendor);
     onClose();
     setNameAr("");
     setCompanyName("");
@@ -299,6 +358,12 @@ export const QuickAddVendorModal: React.FC<QuickAddVendorModalProps> = ({
     >
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {saveError && (
+            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{saveError}</span>
+            </div>
+          )}
           <div>
             <label className="block text-slate-300 font-semibold mb-1">
               اسم المورد / الداين <span className="text-rose-400">*</span>
@@ -413,10 +478,11 @@ export const QuickAddVendorModal: React.FC<QuickAddVendorModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-md shadow-blue-900/30 flex items-center gap-1.5"
+              disabled={isSaving}
+              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-md shadow-blue-900/30 flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" />
-              <span>إضافة واختيار المورد / الداين</span>
+              <span>{isSaving ? "جاري الحفظ..." : "إضافة واختيار المورد / الداين"}</span>
             </button>
           </div>
         </form>
@@ -455,21 +521,26 @@ export const QuickAddItemModal: React.FC<QuickAddItemModalProps> = ({
   const [minStockThreshold, setMinStockThreshold] = useState<number>(10);
   const [warehouseLocation, setWarehouseLocation] = useState("المستودع الرئيسي - صنعاء");
   const [currency, setCurrency] = useState<CurrencyCode>("YER_SANAA");
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       // Auto suggest SKU
       const randomPart = Math.floor(1000 + Math.random() * 9000);
       setCode(`SKU-${randomPart}`);
+      setSaveError(null);
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameAr.trim()) return;
+    if (!nameAr.trim() || isSaving) return;
+    setSaveError(null);
 
+    const activeSlug = TenantIsolationService.getActiveTenant() || "medo-tech";
     const newItem: InventoryItem = {
       id: `item-${Date.now()}`,
       code: code.trim() || `SKU-${Date.now().toString().slice(-4)}`,
@@ -490,7 +561,29 @@ export const QuickAddItemModal: React.FC<QuickAddItemModalProps> = ({
       createdAt: new Date().toISOString().slice(0, 10),
     };
 
-    onItemCreated(newItem);
+    let savedItem: InventoryItem = newItem;
+    if (typeof navigator === "undefined" || navigator.onLine !== false) {
+      setIsSaving(true);
+      try {
+        const res = await createItem({ ...newItem, tenant_slug: activeSlug });
+        if (res.error) {
+          console.error("خطأ الحفظ (QuickAddItemModal):", res.error);
+          setSaveError(`فشل الحفظ: ${res.error.message || "تعذر حفظ الصنف في قاعدة البيانات"}`);
+          return;
+        }
+        if (res.data?.id) {
+          savedItem = { ...newItem, id: res.data.id };
+        }
+      } catch (err: any) {
+        console.error("خطأ الحفظ (QuickAddItemModal):", err);
+        setSaveError(`فشل الحفظ: ${err?.message || "حدث خطأ غير متوقع أثناء الحفظ"}`);
+        return;
+      } finally {
+        setIsSaving(false);
+      }
+    }
+
+    onItemCreated(savedItem);
     onClose();
     setNameAr("");
     setPurchasePrice(0);
@@ -511,6 +604,12 @@ export const QuickAddItemModal: React.FC<QuickAddItemModalProps> = ({
     >
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {saveError && (
+            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{saveError}</span>
+            </div>
+          )}
           <div>
             <label className="block text-slate-300 font-semibold mb-1">
               اسم الصنف والمواصفات <span className="text-rose-400">*</span>
@@ -677,10 +776,11 @@ export const QuickAddItemModal: React.FC<QuickAddItemModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-md shadow-emerald-900/30 flex items-center gap-1.5"
+              disabled={isSaving}
+              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-md shadow-emerald-900/30 flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" />
-              <span>حفظ الصنف وإدراجه</span>
+              <span>{isSaving ? "جاري الحفظ..." : "حفظ الصنف وإدراجه"}</span>
             </button>
           </div>
         </form>

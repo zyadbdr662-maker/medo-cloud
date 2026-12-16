@@ -173,6 +173,8 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   const [selectedPaymentFilter, setSelectedPaymentFilter] = useState("ALL");
   const [showAddInvoiceModal, setShowAddInvoiceModal] = useState(false);
   const [invoicePointsError, setInvoicePointsError] = useState<string | null>(null);
+  const [isSavingInvoice, setIsSavingInvoice] = useState(false);
+  const [invoiceSaveError, setInvoiceSaveError] = useState<string | null>(null);
   const [creditControlError, setCreditControlError] = useState<string | null>(null);
   const [selectedInvoiceDetails, setSelectedInvoiceDetails] = useState<Invoice | null>(null);
   const [showQuickAddCustomer, setShowQuickAddCustomer] = useState(false);
@@ -1172,6 +1174,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   const executeSave = async (opts?: { quickWalkIn?: boolean; fromProfitOverride?: boolean }) => {
     setInvoicePointsError(null);
     setCreditControlError(null);
+    setInvoiceSaveError(null);
 
     const isQuick = Boolean(opts?.quickWalkIn);
     const fallbackWalkIn: Customer = {
@@ -1303,10 +1306,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       ),
     };
 
-    // أولاً: حفظ الفاتورة في state_data كما هو معتاد لضمان العمل دون اتصال
-    onSaveInvoice(newInvoice);
-
-    // ثانياً: استدعاء دالة createInvoice لحفظ الفاتورة وبنودها في Supabase (بالعملة الأساسية أو الأصلية مع المعادل)
+    // تجهيز بيانات الفاتورة وبنودها لـ Supabase
     const invoiceData = {
       tenant_slug: tenantSlug,
       branch_id: defaultBranchId,
@@ -1334,6 +1334,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       }
       setShowAddInvoiceModal(false);
       setShowProfitGuardModal(false);
+      setInvoiceSaveError(null);
       setManagerPasscode("");
       setPasscodeError("");
       if (viewMode === "POS") {
@@ -1343,6 +1344,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
     // في وضع عدم الاتصال: الحفظ في localforage تحت مفتاح pending_offline_sales
     if (!isOnline) {
+      onSaveInvoice(newInvoice);
       const nextQueue = await enqueueOfflineSale({
         tenant_slug: tenantSlug,
         invoice: newInvoice,
@@ -1362,10 +1364,20 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       return;
     }
 
-    // عند الاتصال: الحفظ في Supabase مع احتياطي محلي عند فشل الشبكة
-    createInvoice(invoiceData as any, itemsData)
-      .then(async (res) => {
-        if (res.error) {
+    // عند الاتصال: الحفظ الصارم في Supabase وانتظار التأكيد قبل الإغلاق أو الترحيل المحلي
+    if (isSavingInvoice) return;
+    setIsSavingInvoice(true);
+    try {
+      const res = await createInvoice(invoiceData as any, itemsData);
+
+      if (res.error) {
+        const errMsgText = String(res.error?.message || res.error || "");
+        const isPureNetworkOutage =
+          (typeof navigator !== "undefined" && !navigator.onLine) ||
+          /failed to fetch|networkerror|err_internet_disconnected/i.test(errMsgText);
+
+        if (isPureNetworkOutage) {
+          onSaveInvoice(newInvoice);
           const nextQueue = await enqueueOfflineSale({
             tenant_slug: tenantSlug,
             invoice: newInvoice,
@@ -1379,72 +1391,75 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           );
           setOfflineSyncNotice({
             type: "warning",
-            text: `تم حفظ الفاتورة (${nextNum}) محلياً للمزامنة التلقائية بعد تعذر الوصول المؤقت للسحابة.`,
+            text: `تم حفظ الفاتورة (${nextNum}) محلياً للمزامنة التلقائية بعد تعذر الاتصال بالسحابة.`,
           });
-          console.warn("⚠️ تم حفظ الفاتورة محلياً في pending_offline_sales للمزامنة لاحقاً:", res.error);
-        } else {
-          console.log("✅ تم حفظ الفاتورة وبنودها بنجاح في Supabase:", res.data);
-          setCloudInvoices((prev) => [newInvoice, ...prev]);
-          setOfflineSyncNotice({
-            type: "success",
-            text: `تم إصدار ومزامنة الفاتورة (${nextNum}) في السحابة بنجاح.`,
-          });
-
-          // إرسال إشعار واتساب تلقائي إن توفر رقم العميل
-          const customer = customers.find((c) => c.id === cust.id);
-          if (customer && customer.phone && customer.phone.trim() !== "") {
-            const previousBalance =
-              customer.currentBalance !== undefined
-                ? customer.currentBalance
-                : (customer as any).balance || 0;
-            const currentPaid = paidVal;
-            const currentRemaining = Number(invGrandTotal) - currentPaid;
-            const remainingBalance = previousBalance + currentRemaining;
-
-            supabase.functions
-              .invoke("send-whatsapp", {
-                body: {
-                  phone: customer.phone,
-                  docType: "SALES_INVOICE",
-                  docNumber: newInvoice?.invoiceNumber || "جديدة",
-                  amount: newInvoice?.totalAmount || 0,
-                  partyName: customer.nameAr || customer.name,
-                  paymentMethod: newInvoice?.paymentMethod === "CASH" ? "نقدي" : "آجل",
-                  date: newInvoice?.date,
-                  previousBalance: previousBalance,
-                  paidAmount: currentPaid,
-                  remainingBalance: remainingBalance,
-                },
-              })
-              .catch((err) => {
-                console.error("WhatsApp Error:", err);
-              });
-          }
+          finalizeUiAfterSave(`تم حفظ العملية (${nextNum}) محلياً للمزامنة لاحقاً.`, "warning");
+          return;
         }
-      })
-      .catch(async (err) => {
-        const nextQueue = await enqueueOfflineSale({
-          tenant_slug: tenantSlug,
-          invoice: newInvoice,
-          invoiceData,
-          itemsData,
-        });
-        setPendingOfflineInvoices(
-          nextQueue
-            .filter((item) => item.tenant_slug === tenantSlug.toLowerCase().trim())
-            .map((item) => item.invoice)
-        );
-        setOfflineSyncNotice({
-          type: "warning",
-          text: `تم حفظ الفاتورة (${nextNum}) محلياً للمزامنة التلقائية عند استقرار الاتصال.`,
-        });
-        console.warn("⚠️ تعذر الاتصال بالسحابة؛ تم حفظ الفاتورة في pending_offline_sales:", err);
+
+        console.error("خطأ الحفظ (SalesAndReturnsView):", res.error);
+        const strictErrMsg = `فشل الحفظ: ${errMsgText || "تعذر حفظ الفاتورة في قاعدة البيانات"}`;
+        setInvoiceSaveError(strictErrMsg);
+        setPosToastNotice({ type: "error", text: strictErrMsg });
+        setOfflineSyncNotice({ type: "error", text: strictErrMsg });
+        return;
+      }
+
+      const savedInvoice: Invoice = res.data?.invoice?.id
+        ? { ...newInvoice, id: res.data.invoice.id }
+        : newInvoice;
+
+      onSaveInvoice(savedInvoice);
+      setCloudInvoices((prev) => [savedInvoice, ...prev]);
+      setOfflineSyncNotice({
+        type: "success",
+        text: `تم إصدار ومزامنة الفاتورة (${nextNum}) في السحابة بنجاح.`,
       });
 
-    finalizeUiAfterSave(
-      isQuick ? `تم تنفيذ البيع السريع (${nextNum}) بنجاح.` : `تم حفظ وترحيل الفاتورة (${nextNum}) بنجاح.`,
-      "success"
-    );
+      // إرسال إشعار واتساب تلقائي إن توفر رقم العميل
+      const customer = customers.find((c) => c.id === cust.id);
+      if (customer && customer.phone && customer.phone.trim() !== "") {
+        const previousBalance =
+          customer.currentBalance !== undefined
+            ? customer.currentBalance
+            : (customer as any).balance || 0;
+        const currentPaid = paidVal;
+        const currentRemaining = Number(invGrandTotal) - currentPaid;
+        const remainingBalance = previousBalance + currentRemaining;
+
+        supabase.functions
+          .invoke("send-whatsapp", {
+            body: {
+              phone: customer.phone,
+              docType: "SALES_INVOICE",
+              docNumber: savedInvoice?.invoiceNumber || "جديدة",
+              amount: savedInvoice?.totalAmount || 0,
+              partyName: customer.nameAr || customer.name,
+              paymentMethod: savedInvoice?.paymentMethod === "CASH" ? "نقدي" : "آجل",
+              date: savedInvoice?.date,
+              previousBalance: previousBalance,
+              paidAmount: currentPaid,
+              remainingBalance: remainingBalance,
+            },
+          })
+          .catch((err) => {
+            console.error("WhatsApp Error:", err);
+          });
+      }
+
+      finalizeUiAfterSave(
+        isQuick ? `تم تنفيذ البيع السريع (${nextNum}) بنجاح.` : `تم حفظ وترحيل الفاتورة (${nextNum}) بنجاح.`,
+        "success"
+      );
+    } catch (err: any) {
+      console.error("خطأ الحفظ غير المتوقع (SalesAndReturnsView):", err);
+      const strictErrMsg = `فشل الحفظ: ${err?.message || "خطأ غير متوقع أثناء حفظ الفاتورة"}`;
+      setInvoiceSaveError(strictErrMsg);
+      setPosToastNotice({ type: "error", text: strictErrMsg });
+      setOfflineSyncNotice({ type: "error", text: strictErrMsg });
+    } finally {
+      setIsSavingInvoice(false);
+    }
   };
 
   const getPaymentMethodLabel = (method?: InvoicePaymentMethod, walletName?: string) => {
@@ -3007,6 +3022,11 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
             <div className="p-6 overflow-y-auto flex-1 custom-scrollbar">
               <form id="sales-invoice-form" onSubmit={handleSaveForm} className="space-y-5">
+              {invoiceSaveError && (
+                <div className="p-3.5 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+                  {invoiceSaveError}
+                </div>
+              )}
               {/* Customer & Main Meta */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>

@@ -76,6 +76,8 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createType, setCreateType] = useState<"RECEIPT" | "PAYMENT">("RECEIPT");
+  const [isSavingVoucher, setIsSavingVoucher] = useState(false);
+  const [voucherModalError, setVoucherModalError] = useState<string | null>(null);
 
   // Form State
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
@@ -189,6 +191,7 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
 
   const openCreateModal = (typeToCreate: "RECEIPT" | "PAYMENT") => {
     setCreateType(typeToCreate);
+    setVoucherModalError(null);
     setDate(new Date().toISOString().split("T")[0]);
     setAmount("");
     setBeneficiaryOrPayer("");
@@ -218,17 +221,22 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
     if (resolvedId) setSourceAccountId(resolvedId);
   };
 
-  const handleSaveVoucher = (e: React.FormEvent) => {
+  const handleSaveVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
+    setVoucherModalError(null);
     if (!amount || amount <= 0 || !beneficiaryOrPayer.trim()) {
-      showToast("يرجى إدخال المبلغ واسم المستفيد / المستلم", "error");
+      const msg = "يرجى إدخال المبلغ واسم المستفيد / المستلم";
+      setVoucherModalError(msg);
+      showToast(msg, "error");
       return;
     }
 
     const prefix = createType === "RECEIPT" ? "RV" : "PV";
     const nextNum = `${prefix}-2026-${(vouchers.length + 1).toString().padStart(4, "0")}`;
 
-    const activeSlug = (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) || "al-slam-company";
+    const activeSlug =
+      (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+      "medo-tech";
     const defaultBranchId = getUserDefaultBranchId(activeSlug);
 
     const partyList = createType === "RECEIPT" ? (customers || []) : (vendors || []);
@@ -284,55 +292,66 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
       invoiceId: invoiceId || undefined,
     };
 
-    // 1. الحفظ المحلي
-    if (onSaveVoucher) onSaveVoucher(newVoucher);
-
-    // 2. الحفظ السحابي
-    createVoucher({ 
-      ...newVoucher, 
-      paymentMethod,
-      tenant_slug: activeSlug,
-      branch_id: defaultBranchId,
-      documentType: newVoucher.type 
-    })
-      .then((res) => {
-        if (res.error) {
-          showToast("تم الحفظ محلياً، لكن فشل الحفظ السحابي", "error");
-        } else {
-          showToast("✅ تم حفظ السند في السحابة بنجاح", "success");
-        }
-      })
-      .catch(() => {
-        showToast("تم الحفظ محلياً (خطأ في الاتصال)", "error");
+    setIsSavingVoucher(true);
+    try {
+      // 1. الحفظ الصارم في السحابة أولاً والتحقق من عدم وجود خطأ
+      const res = await createVoucher({
+        ...newVoucher,
+        paymentMethod,
+        tenant_slug: activeSlug,
+        branch_id: defaultBranchId,
+        documentType: newVoucher.type,
       });
 
-    // 3. إرسال إشعار الواتساب التلقائي
-    const beneficiary = matchedParty;
-    
-    if (beneficiary && beneficiary.phone) {
-      const previousBalance = beneficiary.currentBalance !== undefined ? beneficiary.currentBalance : ((beneficiary as any).balance || 0);
-      const currentPaid = Number(amount) || 0;
-      const remainingBalance = createType === "RECEIPT" ? previousBalance - currentPaid : previousBalance + currentPaid;
+      if (res.error) {
+        console.error("خطأ الحفظ (VouchersView):", res.error);
+        const errMsg = `فشل الحفظ: ${res.error.message || "تعذر حفظ السند في قاعدة البيانات"}`;
+        setVoucherModalError(errMsg);
+        showToast(errMsg, "error");
+        return;
+      }
 
-      supabase.functions
-        .invoke("send-whatsapp", {
-          body: {
-            phone: beneficiary.phone,
-            docType: createType,
-            docNumber: nextNum,
-            amount: currentPaid,
-            partyName: beneficiary.nameAr || beneficiary.name,
-            description: createType === "RECEIPT" ? "سند قبض - استلام دفعة" : "سند صرف - تسديد دفعة",
-            date: date,
-            previousBalance: previousBalance,
-            paidAmount: currentPaid,
-            remainingBalance: remainingBalance,
-          },
-        })
-        .catch((err) => console.error("WhatsApp Error:", err));
+      const savedVoucher = res.data?.id ? { ...newVoucher, id: res.data.id } : newVoucher;
+
+      // 2. التحديث المحلي بعد تأكيد الحفظ في السحابة
+      if (onSaveVoucher) onSaveVoucher(savedVoucher);
+      showToast("✅ تم حفظ السند في السحابة بنجاح", "success");
+
+      // 3. إرسال إشعار الواتساب التلقائي
+      const beneficiary = matchedParty;
+      if (beneficiary && beneficiary.phone) {
+        const previousBalance = beneficiary.currentBalance !== undefined ? beneficiary.currentBalance : ((beneficiary as any).balance || 0);
+        const currentPaid = Number(amount) || 0;
+        const remainingBalance = createType === "RECEIPT" ? previousBalance - currentPaid : previousBalance + currentPaid;
+
+        supabase.functions
+          .invoke("send-whatsapp", {
+            body: {
+              phone: beneficiary.phone,
+              docType: createType,
+              docNumber: nextNum,
+              amount: currentPaid,
+              partyName: beneficiary.nameAr || beneficiary.name,
+              description: createType === "RECEIPT" ? "سند قبض - استلام دفعة" : "سند صرف - تسديد دفعة",
+              date: date,
+              previousBalance: previousBalance,
+              paidAmount: currentPaid,
+              remainingBalance: remainingBalance,
+            },
+          })
+          .catch((err) => console.error("WhatsApp Error:", err));
+      }
+
+      setShowCreateModal(false);
+      setVoucherModalError(null);
+    } catch (err: any) {
+      console.error("خطأ الحفظ غير المتوقع (VouchersView):", err);
+      const errMsg = `فشل الحفظ: ${err?.message || "خطأ في الاتصال بقاعدة البيانات"}`;
+      setVoucherModalError(errMsg);
+      showToast(errMsg, "error");
+    } finally {
+      setIsSavingVoucher(false);
     }
-
-    setShowCreateModal(false);
   };
 
   const filteredVouchers = vouchers.filter((v) => {
@@ -496,13 +515,18 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
       {/* Modal - SAP Fiori Dark Mode */}
       <WindowModal
         isOpen={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
+        onClose={() => { setShowCreateModal(false); setVoucherModalError(null); }}
         title={createType === "RECEIPT" ? "إنشاء سند قبض جديد" : "إنشاء سند صرف جديد"}
         icon={<ReceiptText className="w-4 h-4" />}
         maxWidthClass="max-w-2xl"
         bodyClassName="text-right"
       >
              <form onSubmit={handleSaveVoucher} className="space-y-4">
+                {voucherModalError && (
+                  <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+                    {voucherModalError}
+                  </div>
+                )}
                 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -656,8 +680,10 @@ export const VouchersView: React.FC<VouchersViewProps> = ({
                 </div>
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-[#1E3A8A]/50">
-                  <button type="button" onClick={() => setShowCreateModal(false)} className="px-4 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-300 hover:bg-[#1E3A8A]/30 transition-colors">إلغاء</button>
-                  <button type="submit" className="px-5 py-2 rounded-xl bg-[#C9A227] text-[#0A192F] font-bold shadow-md hover:bg-[#b89528] transition-colors">حفظ واعتماد السند</button>
+                  <button type="button" onClick={() => { setShowCreateModal(false); setVoucherModalError(null); }} className="px-4 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-300 hover:bg-[#1E3A8A]/30 transition-colors">إلغاء</button>
+                  <button type="submit" disabled={isSavingVoucher} className="px-5 py-2 rounded-xl bg-[#C9A227] text-[#0A192F] font-bold shadow-md hover:bg-[#b89528] disabled:opacity-60 transition-colors">
+                    {isSavingVoucher ? "جاري الحفظ..." : "حفظ واعتماد السند"}
+                  </button>
                 </div>
              </form>
       </WindowModal>

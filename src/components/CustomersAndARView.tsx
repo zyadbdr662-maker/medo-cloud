@@ -21,7 +21,7 @@ import { sendViaTelegram, sendViaWhatsApp } from "../services/shareService";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { BalanceAttestationModal } from "./common/BalanceAttestationModal";
 import { ClientCorrespondenceModal } from "./common/ClientCorrespondenceModal";
-import { upsertCustomer } from "../services/supabaseARService";
+import { upsertCustomerStrict, bulkUpsertCustomersStrict } from "../services/supabaseARService";
 import { WindowModal } from "./ui/WindowModal";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
@@ -170,9 +170,11 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
     nameAr: "", nameEn: "", phone: "", address: "", creditLimit: 0, creditHold: false, openingBalance: 0
   });
 
-  // 🟢 حالة تعديل العميل
+  // 🟢 حالة تعديل العميل وحالة الحفظ الصارم
   const [isEditCustomerModalOpen, setIsEditCustomerModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Partial<CustomerWithCredit> | null>(null);
+  const [isSavingCustomer, setIsSavingCustomer] = useState(false);
+  const [customerModalError, setCustomerModalError] = useState<string | null>(null);
 
   // Import State
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -527,6 +529,12 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
     setIsProcessing(true);
     setImportStage("EXECUTING");
     setImportProgress(0);
+    setImportError(null);
+
+    const activeSlug =
+      (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+      TenantIsolationService.resolveActiveTenant() ||
+      "medo-tech";
 
     try {
       const total = importedData.length;
@@ -534,19 +542,30 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
 
       for (let i = 0; i < totalBatches; i++) {
         const batch = importedData.slice(i * IMPORT_CHUNK_SIZE, (i + 1) * IMPORT_CHUNK_SIZE);
+        const cloudRes = await bulkUpsertCustomersStrict(batch, activeSlug);
+        if (!cloudRes.ok) {
+          console.error("خطأ الحفظ (استيراد العملاء):", cloudRes.error);
+          const msg = `فشل الحفظ في الدفعة ${i + 1}: ${cloudRes.error || "تعذر حفظ العملاء"}`;
+          setImportError(msg);
+          notifyToast("ERROR", msg);
+          return;
+        }
         onAddCustomer(batch);
         const progress = Math.round(((i + 1) / totalBatches) * 100);
         setImportProgress(progress);
-        await new Promise(r => setTimeout(r, 150));
+        await new Promise(r => setTimeout(r, 100));
       }
 
-      notifyToast("SUCCESS", `✅ تم استيراد ${total.toLocaleString()} عميل بنجاح في ${totalBatches} دفعة!`);
+      notifyToast("SUCCESS", `✅ تم استيراد وحفظ ${total.toLocaleString()} عميل في السحابة بنجاح (${totalBatches} دفعة)!`);
       setIsImportModalOpen(false);
       setImportedData([]);
       setImportStage("IDLE");
       setCurrentPage(1);
-    } catch (err) {
-      notifyToast("ERROR", "حدث خطأ أثناء الاستيراد. يرجى المحاولة مرة أخرى.");
+    } catch (err: any) {
+      console.error("خطأ الحفظ (استيراد العملاء):", err);
+      const msg = `فشل الحفظ: ${err?.message || "حدث خطأ أثناء الاستيراد"}`;
+      setImportError(msg);
+      notifyToast("ERROR", msg);
     } finally {
       setIsProcessing(false);
       setImportProgress(0);
@@ -562,52 +581,80 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
   };
 
   const handleSaveNewCustomer = async () => {
-    if (!newCustomerData.nameAr) { notifyToast("ERROR", "يرجى إدخال اسم العميل"); return; }
+    setCustomerModalError(null);
+    if (!newCustomerData.nameAr?.trim()) {
+      const msg = "يرجى إدخال اسم العميل";
+      setCustomerModalError(msg);
+      notifyToast("ERROR", msg);
+      return;
+    }
 
     const activeSlug =
       (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
       TenantIsolationService.resolveActiveTenant() ||
       "medo-tech";
-    const canDeduct = await deductPoints(activeSlug, FUE_POINTS_COST.ADD_CUSTOMER, "إضافة عميل");
-    if (!canDeduct) {
-      notifyToast("ERROR", INSUFFICIENT_POINTS_MESSAGE);
-      return;
+
+    setIsSavingCustomer(true);
+    try {
+      const canDeduct = await deductPoints(activeSlug, FUE_POINTS_COST.ADD_CUSTOMER, "إضافة عميل");
+      if (!canDeduct) {
+        setCustomerModalError(INSUFFICIENT_POINTS_MESSAGE);
+        notifyToast("ERROR", INSUFFICIENT_POINTS_MESSAGE);
+        return;
+      }
+
+      const newUuid =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+              const r = (Math.random() * 16) | 0;
+              const v = c === "x" ? r : (r & 0x3) | 0x8;
+              return v.toString(16);
+            });
+
+      const createdCustomer: CustomerWithCredit = {
+        id: newUuid,
+        code: `CUST-${Date.now().toString().slice(-6)}`,
+        nameAr: newCustomerData.nameAr.trim(),
+        nameEn: (newCustomerData.nameEn || "").trim(),
+        phone: (newCustomerData.phone || "").trim(),
+        address: (newCustomerData.address || "").trim(),
+        creditLimit: Number(newCustomerData.creditLimit) || 0,
+        creditHold: Boolean(newCustomerData.creditHold),
+        openingBalance: Number(newCustomerData.openingBalance) || 0,
+        currentBalance: Number(newCustomerData.openingBalance) || 0,
+        status: "ACTIVE",
+        currency: displayCurrency
+      } as CustomerWithCredit;
+
+      const cloudRes = await upsertCustomerStrict(createdCustomer, activeSlug);
+      if (!cloudRes.ok) {
+        console.error("خطأ الحفظ (handleSaveNewCustomer):", cloudRes.error);
+        const msg = `فشل الحفظ: ${cloudRes.error || "تعذر حفظ العميل في قاعدة البيانات"}`;
+        setCustomerModalError(msg);
+        notifyToast("ERROR", msg);
+        return;
+      }
+
+      onAddCustomer(createdCustomer);
+      notifyToast("SUCCESS", `✅ تم حفظ العميل "${createdCustomer.nameAr}" في السحابة بنجاح.`);
+      setIsAddCustomerModalOpen(false);
+      setCustomerModalError(null);
+      setNewCustomerData({ nameAr: "", nameEn: "", phone: "", address: "", creditLimit: 0, creditHold: false, openingBalance: 0 });
+    } catch (err: any) {
+      console.error("خطأ الحفظ غير المتوقع (handleSaveNewCustomer):", err);
+      const msg = `فشل الحفظ: ${err?.message || "خطأ غير متوقع"}`;
+      setCustomerModalError(msg);
+      notifyToast("ERROR", msg);
+    } finally {
+      setIsSavingCustomer(false);
     }
-
-    const newUuid =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-            const r = (Math.random() * 16) | 0;
-            const v = c === "x" ? r : (r & 0x3) | 0x8;
-            return v.toString(16);
-          });
-
-    const createdCustomer: CustomerWithCredit = {
-      id: newUuid,
-      code: `CUST-${Date.now().toString().slice(-6)}`,
-      nameAr: newCustomerData.nameAr,
-      nameEn: newCustomerData.nameEn || "",
-      phone: newCustomerData.phone || "",
-      address: newCustomerData.address || "",
-      creditLimit: Number(newCustomerData.creditLimit) || 0,
-      creditHold: Boolean(newCustomerData.creditHold),
-      openingBalance: Number(newCustomerData.openingBalance) || 0,
-      currentBalance: Number(newCustomerData.openingBalance) || 0,
-      status: "ACTIVE",
-      currency: displayCurrency
-    } as CustomerWithCredit;
-
-    onAddCustomer(createdCustomer);
-    void upsertCustomer(createdCustomer, activeSlug);
-
-    setIsAddCustomerModalOpen(false);
-    setNewCustomerData({ nameAr: "", nameEn: "", phone: "", address: "", creditLimit: 0, creditHold: false, openingBalance: 0 });
   };
 
   // 🟢 فتح نافذة تعديل العميل
   const handleOpenEditCustomer = (customer: Customer) => {
     const withCredit = customer as CustomerWithCredit;
+    setCustomerModalError(null);
     setEditingCustomer({
       ...withCredit,
       creditHold: Boolean(withCredit.creditHold ?? withCredit.credit_hold),
@@ -616,9 +663,12 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
   };
 
   // 🟢 حفظ تعديلات العميل
-  const handleSaveEditCustomer = () => {
-    if (!editingCustomer || !editingCustomer.nameAr) {
-      notifyToast("ERROR", "يرجى إدخال اسم العميل");
+  const handleSaveEditCustomer = async () => {
+    setCustomerModalError(null);
+    if (!editingCustomer || !editingCustomer.nameAr?.trim()) {
+      const msg = "يرجى إدخال اسم العميل";
+      setCustomerModalError(msg);
+      notifyToast("ERROR", msg);
       return;
     }
     const activeSlug =
@@ -628,23 +678,44 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
 
     const normalizedCustomer: CustomerWithCredit = {
       ...(editingCustomer as CustomerWithCredit),
+      nameAr: editingCustomer.nameAr.trim(),
       creditLimit: Number(editingCustomer.creditLimit) || 0,
       creditHold: Boolean(editingCustomer.creditHold ?? editingCustomer.credit_hold),
     };
 
-    if (onUpdateErpState) {
-      onUpdateErpState((prev: any) => {
-        const updatedCustomers = (prev.customers || []).map((c: Customer) =>
-          c.id === normalizedCustomer.id ? { ...c, ...normalizedCustomer } : c
-        );
-        return { customers: updatedCustomers };
-      });
-    } else if (onAddCustomer) {
-      onAddCustomer(normalizedCustomer);
+    setIsSavingCustomer(true);
+    try {
+      const cloudRes = await upsertCustomerStrict(normalizedCustomer, activeSlug);
+      if (!cloudRes.ok) {
+        console.error("خطأ الحفظ (handleSaveEditCustomer):", cloudRes.error);
+        const msg = `فشل الحفظ: ${cloudRes.error || "تعذر تحديث بيانات العميل في السحابة"}`;
+        setCustomerModalError(msg);
+        notifyToast("ERROR", msg);
+        return;
+      }
+
+      if (onUpdateErpState) {
+        onUpdateErpState((prev: any) => {
+          const updatedCustomers = (prev.customers || []).map((c: Customer) =>
+            c.id === normalizedCustomer.id ? { ...c, ...normalizedCustomer } : c
+          );
+          return { customers: updatedCustomers };
+        });
+      } else if (onAddCustomer) {
+        onAddCustomer(normalizedCustomer);
+      }
+      notifyToast("SUCCESS", `✅ تم تحديث وحفظ بيانات "${normalizedCustomer.nameAr}" في السحابة بنجاح.`);
+      setIsEditCustomerModalOpen(false);
+      setEditingCustomer(null);
+      setCustomerModalError(null);
+    } catch (err: any) {
+      console.error("خطأ الحفظ غير المتوقع (handleSaveEditCustomer):", err);
+      const msg = `فشل الحفظ: ${err?.message || "خطأ غير متوقع"}`;
+      setCustomerModalError(msg);
+      notifyToast("ERROR", msg);
+    } finally {
+      setIsSavingCustomer(false);
     }
-    void upsertCustomer(normalizedCustomer, activeSlug);
-    setIsEditCustomerModalOpen(false);
-    setEditingCustomer(null);
   };
 
   // 🟢 الحذف الآمن (فردي / متعدد / تنظيف المكررين)
@@ -1716,19 +1787,26 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
       {/* Modal: Add Customer */}
       <WindowModal
         isOpen={isAddCustomerModalOpen}
-        onClose={() => setIsAddCustomerModalOpen(false)}
+        onClose={() => { setIsAddCustomerModalOpen(false); setCustomerModalError(null); }}
         title="إضافة عميل جديد"
         icon={<Users className="w-4 h-4" />}
         maxWidthClass="max-w-md"
         zIndexClass="z-[999999]"
         footer={
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <button onClick={() => setIsAddCustomerModalOpen(false)} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-200 border border-[#1E3A8A]/50 rounded-lg text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap">إلغاء</button>
-            <button onClick={handleSaveNewCustomer} className="min-h-[40px] px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"><CheckCircle2 className="w-4 h-4"/> حفظ العميل</button>
+            <button onClick={() => { setIsAddCustomerModalOpen(false); setCustomerModalError(null); }} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-200 border border-[#1E3A8A]/50 rounded-lg text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap">إلغاء</button>
+            <button onClick={handleSaveNewCustomer} disabled={isSavingCustomer} className="min-h-[40px] px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] disabled:opacity-60 text-[#0A192F] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer">
+              <CheckCircle2 className="w-4 h-4"/> {isSavingCustomer ? "جاري الحفظ..." : "حفظ العميل"}
+            </button>
           </div>
         }
       >
             <div className="space-y-3">
+              {customerModalError && (
+                <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+                  {customerModalError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">الاسم بالعربي *</label>
                 <input type="text" value={newCustomerData.nameAr || ""} onChange={(e) => setNewCustomerData({...newCustomerData, nameAr: e.target.value})} className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#C9A227]" placeholder="مثال: شركة الفا التجارية" />
@@ -1783,22 +1861,27 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
       {/* 🟢 Modal: Edit Customer */}
       <WindowModal
         isOpen={Boolean(isEditCustomerModalOpen && editingCustomer)}
-        onClose={() => setIsEditCustomerModalOpen(false)}
+        onClose={() => { setIsEditCustomerModalOpen(false); setCustomerModalError(null); }}
         title="تعديل بيانات العميل"
         icon={<Pencil className="w-4 h-4" />}
         maxWidthClass="max-w-md"
         zIndexClass="z-[999999]"
         footer={
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <button onClick={() => setIsEditCustomerModalOpen(false)} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-200 border border-[#1E3A8A]/50 rounded-lg text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap">إلغاء</button>
-            <button onClick={handleSaveEditCustomer} className="min-h-[40px] px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer">
-              <CheckCircle2 className="w-4 h-4" /> حفظ التعديلات
+            <button onClick={() => { setIsEditCustomerModalOpen(false); setCustomerModalError(null); }} className="min-h-[40px] px-3 py-2 bg-[#112240] text-slate-200 border border-[#1E3A8A]/50 rounded-lg text-xs font-bold hover:bg-[#1E3A8A]/40 whitespace-nowrap">إلغاء</button>
+            <button onClick={handleSaveEditCustomer} disabled={isSavingCustomer} className="min-h-[40px] px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] disabled:opacity-60 text-[#0A192F] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer">
+              <CheckCircle2 className="w-4 h-4" /> {isSavingCustomer ? "جاري الحفظ..." : "حفظ التعديلات"}
             </button>
           </div>
         }
       >
         {editingCustomer && (
             <div className="space-y-3">
+              {customerModalError && (
+                <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+                  {customerModalError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">الاسم بالعربي *</label>
                 <input type="text" value={editingCustomer.nameAr || ""} onChange={(e) => setEditingCustomer({...editingCustomer, nameAr: e.target.value})} className="w-full min-h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#C9A227]" />

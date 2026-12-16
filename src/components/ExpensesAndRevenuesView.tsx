@@ -44,6 +44,7 @@ import {
   QuickAddVendorModal,
 } from "./QuickAddModals";
 import { offlineFirstSync } from "../services/offlineFirstSupabaseSync";
+import { createVoucher } from "../services/voucherService";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { getPaymentInstrumentAccounts } from "../services/erpStorage";
@@ -133,6 +134,8 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
   const [showAddRevenueModal, setShowAddRevenueModal] = useState(false);
   const [showBudgetEditModal, setShowBudgetEditModal] = useState(false);
+  const [isSavingVoucher, setIsSavingVoucher] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [selectedVoucherForSlip, setSelectedVoucherForSlip] = useState<Voucher | null>(null);
   const [showQuickAddAccount, setShowQuickAddAccount] = useState<"EXPENSE" | "REVENUE" | null>(null);
   const [showQuickAddVendor, setShowQuickAddVendor] = useState(false);
@@ -258,10 +261,13 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
   }));
 
   // Submit New Expense
-  const handleCreateExpense = (e: React.FormEvent) => {
+  const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     if (!expenseForm.amount || expenseForm.amount <= 0) {
-      setInlineNotice({ type: "ERROR", text: "يرجى إدخال مبلغ المصروف بشكل صحيح أكبر من صفر." });
+      const msg = "يرجى إدخال مبلغ المصروف بشكل صحيح أكبر من صفر.";
+      setModalError(msg);
+      setInlineNotice({ type: "ERROR", text: msg });
       return;
     }
 
@@ -269,7 +275,10 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
     const currInfo = currencies.find((c) => c.code === expenseForm.currency) || currencies[0];
     const amountInLocal = convertCurrency(expenseForm.amount, expenseForm.currency, "YER_SANAA", currencies);
 
-    const activeSlug = (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) || TenantIsolationService.resolveActiveTenant() || "medo-tech";
+    const activeSlug =
+      (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+      TenantIsolationService.resolveActiveTenant() ||
+      "medo-tech";
     const defaultBranchId = getUserDefaultBranchId(activeSlug);
 
     const selectedSourceOpt = vaultAndBankOptions.find((o) => o.id === expenseForm.sourceId);
@@ -303,42 +312,84 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
       createdByName: "أ. محمد عبد الرقيب",
     };
 
-    onSaveVoucher(newVoucher);
-    void offlineFirstSync.enqueueAndSyncRecord("vouchers", "INSERT", {
-      id: newVoucher.id,
-      branch_id: defaultBranchId,
-      voucher_number: newVoucher.voucherNumber,
-      type: newVoucher.type,
-      date: newVoucher.date,
-      beneficiary: newVoucher.beneficiaryOrPayer,
-      amount: newVoucher.amount,
-      currency: newVoucher.currency,
-      notes: newVoucher.notes,
-    }, activeSlug);
-    setInlineNotice({ type: "SUCCESS", text: `✅ تم حفظ وترحيل سند المصروف (${newVoucher.voucherNumber}) بنجاح.` });
-    setTimeout(() => setInlineNotice(null), 4000);
-    setShowAddExpenseModal(false);
-    setExpenseForm({
-      expenseAccountId: "5202",
-      sourceType: "VAULT",
-      sourceId: cashVaults[0]?.glAccountId || "110101",
-      beneficiary: "",
-      amount: 0,
-      currency: "YER_SANAA",
-      costCenterId: costCenters[0]?.id || "",
-      paymentMethod: "CASH",
-      referenceNumber: "",
-      taxPercent: 0,
-      notes: "",
-      date: new Date().toISOString().slice(0, 10),
-    });
+    const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+    setIsSavingVoucher(true);
+    try {
+      if (isOnline) {
+        const res = await createVoucher({
+          ...newVoucher,
+          tenant_slug: activeSlug,
+          branch_id: defaultBranchId,
+          documentType: newVoucher.type,
+        });
+        if (res.error) {
+          console.error("خطأ الحفظ (handleCreateExpense):", res.error);
+          const msg = `فشل الحفظ: ${res.error.message || "تعذر حفظ سند المصروف في قاعدة البيانات"}`;
+          setModalError(msg);
+          setInlineNotice({ type: "ERROR", text: msg });
+          return;
+        }
+      } else {
+        await offlineFirstSync.enqueueAndSyncRecord(
+          "vouchers",
+          "INSERT",
+          {
+            id: newVoucher.id,
+            branch_id: defaultBranchId,
+            voucher_number: newVoucher.voucherNumber,
+            type: newVoucher.type,
+            date: newVoucher.date,
+            beneficiary: newVoucher.beneficiaryOrPayer,
+            amount: newVoucher.amount,
+            currency: newVoucher.currency,
+            notes: newVoucher.notes,
+          },
+          activeSlug
+        );
+      }
+
+      onSaveVoucher(newVoucher);
+      setInlineNotice({
+        type: "SUCCESS",
+        text: isOnline
+          ? `✅ تم حفظ وترحيل سند المصروف (${newVoucher.voucherNumber}) في السحابة بنجاح.`
+          : `✅ تم حفظ سند المصروف (${newVoucher.voucherNumber}) محلياً للمزامنة عند عودة الاتصال.`,
+      });
+      setTimeout(() => setInlineNotice(null), 4000);
+      setShowAddExpenseModal(false);
+      setModalError(null);
+      setExpenseForm({
+        expenseAccountId: "5202",
+        sourceType: "VAULT",
+        sourceId: cashVaults[0]?.glAccountId || "110101",
+        beneficiary: "",
+        amount: 0,
+        currency: "YER_SANAA",
+        costCenterId: costCenters[0]?.id || "",
+        paymentMethod: "CASH",
+        referenceNumber: "",
+        taxPercent: 0,
+        notes: "",
+        date: new Date().toISOString().slice(0, 10),
+      });
+    } catch (err: any) {
+      console.error("خطأ الحفظ غير المتوقع (handleCreateExpense):", err);
+      const msg = `فشل الحفظ: ${err?.message || "خطأ في الاتصال بقاعدة البيانات"}`;
+      setModalError(msg);
+      setInlineNotice({ type: "ERROR", text: msg });
+    } finally {
+      setIsSavingVoucher(false);
+    }
   };
 
   // Submit New Revenue
-  const handleCreateRevenue = (e: React.FormEvent) => {
+  const handleCreateRevenue = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     if (!revenueForm.amount || revenueForm.amount <= 0) {
-      setInlineNotice({ type: "ERROR", text: "يرجى إدخال مبلغ الإيراد بشكل صحيح أكبر من صفر." });
+      const msg = "يرجى إدخال مبلغ الإيراد بشكل صحيح أكبر من صفر.";
+      setModalError(msg);
+      setInlineNotice({ type: "ERROR", text: msg });
       return;
     }
 
@@ -346,7 +397,10 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
     const currInfo = currencies.find((c) => c.code === revenueForm.currency) || currencies[0];
     const amountInLocal = convertCurrency(revenueForm.amount, revenueForm.currency, "YER_SANAA", currencies);
 
-    const activeSlug = (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) || TenantIsolationService.resolveActiveTenant() || "medo-tech";
+    const activeSlug =
+      (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+      TenantIsolationService.resolveActiveTenant() ||
+      "medo-tech";
     const defaultBranchId = getUserDefaultBranchId(activeSlug);
 
     const selectedDestOpt = vaultAndBankOptions.find((o) => o.id === revenueForm.destId);
@@ -380,34 +434,73 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
       createdByName: "أ. محمد عبد الرقيب",
     };
 
-    onSaveVoucher(newVoucher);
-    void offlineFirstSync.enqueueAndSyncRecord("vouchers", "INSERT", {
-      id: newVoucher.id,
-      branch_id: defaultBranchId,
-      voucher_number: newVoucher.voucherNumber,
-      type: newVoucher.type,
-      date: newVoucher.date,
-      beneficiary: newVoucher.beneficiaryOrPayer,
-      amount: newVoucher.amount,
-      currency: newVoucher.currency,
-      notes: newVoucher.notes,
-    }, activeSlug);
-    setInlineNotice({ type: "SUCCESS", text: `✅ تم حفظ وترحيل سند الإيراد (${newVoucher.voucherNumber}) بنجاح.` });
-    setTimeout(() => setInlineNotice(null), 4000);
-    setShowAddRevenueModal(false);
-    setRevenueForm({
-      revenueAccountId: "4102",
-      destType: "BANK",
-      destId: bankAccounts[0]?.glAccountId || "110201",
-      payer: "",
-      amount: 0,
-      currency: "YER_SANAA",
-      costCenterId: costCenters[0]?.id || "",
-      paymentMethod: "BANK_TRANSFER",
-      referenceNumber: "",
-      notes: "",
-      date: new Date().toISOString().slice(0, 10),
-    });
+    const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+    setIsSavingVoucher(true);
+    try {
+      if (isOnline) {
+        const res = await createVoucher({
+          ...newVoucher,
+          tenant_slug: activeSlug,
+          branch_id: defaultBranchId,
+          documentType: newVoucher.type,
+        });
+        if (res.error) {
+          console.error("خطأ الحفظ (handleCreateRevenue):", res.error);
+          const msg = `فشل الحفظ: ${res.error.message || "تعذر حفظ سند الإيراد في قاعدة البيانات"}`;
+          setModalError(msg);
+          setInlineNotice({ type: "ERROR", text: msg });
+          return;
+        }
+      } else {
+        await offlineFirstSync.enqueueAndSyncRecord(
+          "vouchers",
+          "INSERT",
+          {
+            id: newVoucher.id,
+            branch_id: defaultBranchId,
+            voucher_number: newVoucher.voucherNumber,
+            type: newVoucher.type,
+            date: newVoucher.date,
+            beneficiary: newVoucher.beneficiaryOrPayer,
+            amount: newVoucher.amount,
+            currency: newVoucher.currency,
+            notes: newVoucher.notes,
+          },
+          activeSlug
+        );
+      }
+
+      onSaveVoucher(newVoucher);
+      setInlineNotice({
+        type: "SUCCESS",
+        text: isOnline
+          ? `✅ تم حفظ وترحيل سند الإيراد (${newVoucher.voucherNumber}) في السحابة بنجاح.`
+          : `✅ تم حفظ سند الإيراد (${newVoucher.voucherNumber}) محلياً للمزامنة عند عودة الاتصال.`,
+      });
+      setTimeout(() => setInlineNotice(null), 4000);
+      setShowAddRevenueModal(false);
+      setModalError(null);
+      setRevenueForm({
+        revenueAccountId: "4102",
+        destType: "BANK",
+        destId: bankAccounts[0]?.glAccountId || "110201",
+        payer: "",
+        amount: 0,
+        currency: "YER_SANAA",
+        costCenterId: costCenters[0]?.id || "",
+        paymentMethod: "BANK_TRANSFER",
+        referenceNumber: "",
+        notes: "",
+        date: new Date().toISOString().slice(0, 10),
+      });
+    } catch (err: any) {
+      console.error("خطأ الحفظ غير المتوقع (handleCreateRevenue):", err);
+      const msg = `فشل الحفظ: ${err?.message || "خطأ في الاتصال بقاعدة البيانات"}`;
+      setModalError(msg);
+      setInlineNotice({ type: "ERROR", text: msg });
+    } finally {
+      setIsSavingVoucher(false);
+    }
   };
 
   // Update Category Budget
@@ -1083,12 +1176,17 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
                 <Receipt className="w-5 h-5 text-rose-400" />
                 <span>تسجيل قيد وسند مصروف جديد</span>
               </div>
-              <button onClick={() => setShowAddExpenseModal(false)} className="text-slate-400 hover:text-white">
+              <button onClick={() => { setShowAddExpenseModal(false); setModalError(null); }} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleCreateExpense} className="p-5 space-y-4 text-xs">
+              {modalError && (
+                <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+                  {modalError}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Expense Account */}
                 <div>
@@ -1263,16 +1361,17 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
               <div className="pt-3 border-t border-[#1E3A8A]/50 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddExpenseModal(false)}
+                  onClick={() => { setShowAddExpenseModal(false); setModalError(null); }}
                   className="px-4 py-2 bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-300 rounded-xl font-bold"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#C9A227] hover:bg-[#b89528] text-[#0A192F] rounded-xl font-bold shadow-lg"
+                  disabled={isSavingVoucher}
+                  className="px-5 py-2 bg-[#C9A227] hover:bg-[#b89528] disabled:opacity-60 text-[#0A192F] rounded-xl font-bold shadow-lg"
                 >
-                  حفظ وترحيل المصروف
+                  {isSavingVoucher ? "جاري الحفظ..." : "حفظ وترحيل المصروف"}
                 </button>
               </div>
             </form>
@@ -1289,12 +1388,17 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
                 <TrendingUp className="w-5 h-5 text-emerald-400" />
                 <span>تسجيل قيد وسند إيراد/تحصيل جديد</span>
               </div>
-              <button onClick={() => setShowAddRevenueModal(false)} className="text-slate-400 hover:text-white">
+              <button onClick={() => { setShowAddRevenueModal(false); setModalError(null); }} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleCreateRevenue} className="p-5 space-y-4 text-xs">
+              {modalError && (
+                <div className="p-3 bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold">
+                  {modalError}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Revenue Account */}
                 <div>
@@ -1469,16 +1573,17 @@ export const ExpensesAndRevenuesView: React.FC<ExpensesAndRevenuesViewProps> = (
               <div className="pt-3 border-t border-[#1E3A8A]/50 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddRevenueModal(false)}
+                  onClick={() => { setShowAddRevenueModal(false); setModalError(null); }}
                   className="px-4 py-2 bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-300 rounded-xl font-bold"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#C9A227] hover:bg-[#b89528] text-[#0A192F] rounded-xl font-bold shadow-lg"
+                  disabled={isSavingVoucher}
+                  className="px-5 py-2 bg-[#C9A227] hover:bg-[#b89528] disabled:opacity-60 text-[#0A192F] rounded-xl font-bold shadow-lg"
                 >
-                  حفظ وترحيل الإيراد
+                  {isSavingVoucher ? "جاري الحفظ..." : "حفظ وترحيل الإيراد"}
                 </button>
               </div>
             </form>
