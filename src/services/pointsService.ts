@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabaseClient";
+import { PLANS_CONFIG, normalizePlanKey } from "../config/plans";
 
 export interface SystemModuleRecord {
   id: string;
@@ -40,6 +41,37 @@ export interface TenantModuleRecord {
   module_id: string;
   enabled: boolean;
   module?: SystemModuleRecord | null;
+}
+
+export interface ActivePlanWithModules {
+  id: string;
+  plan_type: string;
+  name_ar: string;
+  price_usd: number;
+  points_price: number;
+  discount_percent: number;
+  billing_cycle: string;
+  is_active: boolean;
+  terms?: string | null;
+  modules: SystemModuleRecord[];
+}
+
+export interface SubscriptionStatusResult {
+  active: boolean;
+  planId: string | null;
+  planType?: string | null;
+  planName?: string | null;
+  endDate?: string | null;
+  daysLeft?: number;
+}
+
+export interface TenantModuleWithStatus {
+  module_id: string;
+  code: string;
+  name_ar: string;
+  name_en?: string | null;
+  points_cost: number;
+  enabled: boolean;
 }
 
 function normalizeSlug(raw?: string | null): string {
@@ -430,10 +462,10 @@ export async function saveSystemModule(input: {
         })
         .eq("id", input.id)
         .select("*")
-        .single();
+        .maybeSingle();
 
-      if (error) {
-        return { success: false, error: `فشل تعديل الوحدة: ${error.message}` };
+      if (error || !data) {
+        return { success: false, error: `فشل تعديل الوحدة: ${error?.message || "لم يتم العثور على السجل"}` };
       }
       return { success: true, data: mapSystemModule(data) };
     }
@@ -450,10 +482,10 @@ export async function saveSystemModule(input: {
         },
       ])
       .select("*")
-      .single();
+      .maybeSingle();
 
-    if (error) {
-      return { success: false, error: `فشل إضافة الوحدة: ${error.message}` };
+    if (error || !data) {
+      return { success: false, error: `فشل إضافة الوحدة: ${error?.message || "تعذر الحفظ"}` };
     }
     return { success: true, data: mapSystemModule(data) };
   } catch (err: any) {
@@ -614,12 +646,457 @@ export async function listRecentPointTransactions(
   }
 }
 
+export async function getActivePlans(): Promise<ActivePlanWithModules[]> {
+  try {
+    const [plansRes, pmRes, sysRes] = await Promise.all([
+      supabase.from("plan_configurations").select("*"),
+      supabase.from("plan_modules").select("plan_id, module_id, included").eq("included", true),
+      supabase.from("system_modules").select("*"),
+    ]);
+
+    if (plansRes.error) {
+      console.warn("[pointsService] getActivePlans error:", plansRes.error.message);
+      return [];
+    }
+
+    const sysMap = new Map<string, SystemModuleRecord>();
+    (Array.isArray(sysRes.data) ? sysRes.data : []).forEach((row: any) => {
+      const mapped = mapSystemModule(row);
+      if (mapped.is_active) {
+        sysMap.set(mapped.id, mapped);
+      }
+    });
+
+    const pmRows = Array.isArray(pmRes.data) ? pmRes.data : [];
+
+    return (Array.isArray(plansRes.data) ? plansRes.data : [])
+      .filter((row: any) => row.is_active !== false)
+      .map((row: any) => {
+        const planIdStr = String(row.id ?? row.plan_type ?? "");
+        const planTypeStr = String(row.plan_type ?? row.id ?? "").toUpperCase();
+        const fallbackMeta = PLANS_CONFIG[normalizePlanKey(planTypeStr)];
+
+        const includedMods = pmRows
+          .filter(
+            (pm: any) =>
+              String(pm.plan_id) === planIdStr ||
+              String(pm.plan_id).toUpperCase() === planTypeStr
+          )
+          .map((pm: any) => sysMap.get(String(pm.module_id)))
+          .filter((m): m is SystemModuleRecord => Boolean(m));
+
+        const discountPct = Math.min(100, Math.max(0, Number(row.discount_percent ?? 0) || 0));
+        const rawPointsPrice = Number(row.points_price);
+        const computedFromMods = Math.max(
+          0,
+          Math.round(
+            includedMods.reduce((s, m) => s + (m.points_cost || 0), 0) * (1 - discountPct / 100)
+          )
+        );
+        const finalPointsPrice =
+          Number.isFinite(rawPointsPrice) && rawPointsPrice >= 0 ? rawPointsPrice : computedFromMods;
+
+        return {
+          id: planIdStr,
+          plan_type: planTypeStr,
+          name_ar: String(row.name_ar || row.name || fallbackMeta?.nameAr || planTypeStr),
+          price_usd: Number(row.price ?? fallbackMeta?.priceMonthlyUSD ?? 0) || 0,
+          points_price: finalPointsPrice,
+          discount_percent: discountPct,
+          billing_cycle: String(row.billing_cycle || "MONTHLY").toUpperCase(),
+          is_active: row.is_active !== false,
+          terms: typeof row.terms === "string" ? row.terms : fallbackMeta?.terms || null,
+          modules: includedMods,
+        };
+      });
+  } catch (err: any) {
+    console.warn("[pointsService] getActivePlans exception:", err?.message || err);
+    return [];
+  }
+}
+
+export async function subscribeToPlan(params: {
+  tenantSlug: string;
+  planId: string;
+  userId?: string;
+}): Promise<{
+  success: boolean;
+  planId: string;
+  planType: string;
+  endDate: string;
+  daysLeft: number;
+  newBalance: number;
+  pointsUsed: number;
+}> {
+  const activeSlug = normalizeSlug(params.tenantSlug);
+  const cleanPlanId = String(params.planId || "").trim();
+  const actor = String(params.userId || "النظام").trim();
+
+  if (!activeSlug) {
+    throw new Error("معرّف المنشأة (tenant_slug) مطلوب");
+  }
+  if (!cleanPlanId) {
+    throw new Error("معرّف الباقة مطلوب");
+  }
+
+  // 1. قراءة points_price للباقة من plan_configurations
+  let planRow: any = null;
+  const byIdRes = await supabase
+    .from("plan_configurations")
+    .select("*")
+    .eq("id", cleanPlanId)
+    .maybeSingle();
+
+  if (!byIdRes.error && byIdRes.data) {
+    planRow = byIdRes.data;
+  } else {
+    const byTypeRes = await supabase
+      .from("plan_configurations")
+      .select("*")
+      .eq("plan_type", cleanPlanId.toUpperCase())
+      .maybeSingle();
+    if (!byTypeRes.error && byTypeRes.data) {
+      planRow = byTypeRes.data;
+    }
+  }
+
+  if (!planRow) {
+    throw new Error("تعذر العثور على الباقة المطلوبة في plan_configurations");
+  }
+
+  const resolvedPlanId = String(planRow.id ?? cleanPlanId);
+  const resolvedPlanType = String(planRow.plan_type ?? resolvedPlanId).toUpperCase();
+  const billingCycle = String(planRow.billing_cycle || "MONTHLY").toUpperCase();
+  const pointsPrice = Math.max(0, Number(planRow.points_price ?? 0) || 0);
+
+  // 2 & 3. التحقق من كفاية الرصيد عبر getTenantBalance
+  const currentBalance = await getTenantBalance(activeSlug);
+  if (currentBalance < pointsPrice) {
+    throw new Error("رصيد النقاط غير كافٍ");
+  }
+
+  // 4 & 8. تنفيذ الخصم وتسجيل حركة الاشتراك في tenant_points_transactions
+  let nextBalance = currentBalance;
+  if (pointsPrice > 0) {
+    const deductRes = await deductPoints(
+      activeSlug,
+      pointsPrice,
+      "subscription",
+      resolvedPlanId,
+      "Subscription",
+      `اشتراك بالنقاط في باقة ${planRow.name_ar || resolvedPlanType}`,
+      actor
+    );
+    if (!deductRes.success) {
+      throw new Error(deductRes.error || "رصيد النقاط غير كافٍ");
+    }
+    nextBalance = deductRes.balance;
+  } else {
+    await supabase.from("tenant_points_transactions").insert([
+      {
+        tenant_slug: activeSlug,
+        amount: 0,
+        transaction_type: "subscription",
+        plan_id: resolvedPlanId,
+        reference: "Subscription",
+        notes: `تفعيل باقة مجانية بالنقاط: ${planRow.name_ar || resolvedPlanType}`,
+        created_by: actor,
+      },
+    ]);
+  }
+
+  // 6. تعطيل الاشتراكات السابقة النشطة لهذه المنشأة
+  const { error: expireErr } = await supabase
+    .from("subscriptions")
+    .update({ status: "expired" })
+    .eq("tenant_slug", activeSlug)
+    .in("status", ["active", "ACTIVE", "TRIAL"]);
+
+  if (expireErr) {
+    console.warn("[pointsService] expire previous subscriptions warning:", expireErr.message);
+  }
+
+  // 5. إنشاء سجل اشتراك جديد في subscriptions
+  const startDate = new Date();
+  const durationDays =
+    billingCycle === "YEARLY" ? 365 : billingCycle === "QUARTERLY" ? 90 : 30;
+  const endDate = new Date(startDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+  const startIso = startDate.toISOString();
+  const endIso = endDate.toISOString();
+
+  let subInsertErr: any = null;
+  const fullPayload = {
+    tenant_slug: activeSlug,
+    plan_id: resolvedPlanId,
+    plan_type: resolvedPlanType,
+    points_used: pointsPrice,
+    start_date: startIso,
+    end_date: endIso,
+    trial_ends_at: endIso,
+    status: "active",
+    created_by: actor,
+  };
+
+  const firstIns = await supabase.from("subscriptions").insert([fullPayload]);
+  subInsertErr = firstIns.error;
+
+  if (subInsertErr && subInsertErr.code === "42703") {
+    const corePayload = {
+      tenant_slug: activeSlug,
+      plan_id: resolvedPlanId,
+      points_used: pointsPrice,
+      start_date: startIso,
+      end_date: endIso,
+      status: "active",
+      created_by: actor,
+    };
+    const retryIns = await supabase.from("subscriptions").insert([corePayload]);
+    subInsertErr = retryIns.error;
+  }
+
+  if (subInsertErr) {
+    throw new Error(`فشل إنشاء سجل الاشتراك في subscriptions: ${subInsertErr.message}`);
+  }
+
+  // 7. تعطيل/حذف tenant_modules القديمة ثم تفعيل وحدات plan_modules المشمولة
+  const { error: delModsErr } = await supabase
+    .from("tenant_modules")
+    .delete()
+    .eq("tenant_slug", activeSlug);
+
+  if (delModsErr) {
+    await supabase
+      .from("tenant_modules")
+      .update({ enabled: false })
+      .eq("tenant_slug", activeSlug);
+  }
+
+  const { data: includedPm, error: pmErr } = await supabase
+    .from("plan_modules")
+    .select("module_id, included")
+    .eq("included", true)
+    .in("plan_id", Array.from(new Set([resolvedPlanId, resolvedPlanType])));
+
+  if (pmErr) {
+    throw new Error(`تم الاشتراك لكن تعذر قراءة وحدات الباقة: ${pmErr.message}`);
+  }
+
+  const uniqueModuleIds = Array.from(
+    new Set((Array.isArray(includedPm) ? includedPm : []).map((r: any) => String(r.module_id)).filter(Boolean))
+  );
+
+  if (uniqueModuleIds.length > 0) {
+    const upsertRows = uniqueModuleIds.map((modId) => ({
+      tenant_slug: activeSlug,
+      module_id: modId,
+      enabled: true,
+    }));
+
+    const { error: upsertErr } = await supabase
+      .from("tenant_modules")
+      .upsert(upsertRows, { onConflict: "tenant_slug,module_id" });
+
+    if (upsertErr) {
+      const { error: insertModsErr } = await supabase.from("tenant_modules").insert(upsertRows);
+      if (insertModsErr) {
+        throw new Error(`تم الاشتراك لكن تعذر تفعيل الوحدات في tenant_modules: ${insertModsErr.message}`);
+      }
+    }
+  }
+
+  // مزامنة الحالة محلياً لإخفاء تنبيه الانتهاء فوراً
+  if (typeof window !== "undefined") {
+    const statusPayload: SubscriptionStatusResult = {
+      active: true,
+      planId: resolvedPlanId,
+      planType: resolvedPlanType,
+      planName: String(planRow.name_ar || resolvedPlanType),
+      endDate: endIso,
+      daysLeft: durationDays,
+    };
+    try {
+      localStorage.setItem("medo_subscription_status", JSON.stringify(statusPayload));
+      localStorage.setItem("medo_plan_type", normalizePlanKey(resolvedPlanType));
+      localStorage.setItem("medo_trial_ends_at", endIso);
+      window.dispatchEvent(new CustomEvent("medo:subscription_updated", { detail: statusPayload }));
+      window.dispatchEvent(new CustomEvent("medo:points_updated", { detail: { tenantSlug: activeSlug, currentPoints: nextBalance } }));
+    } catch {}
+  }
+
+  return {
+    success: true,
+    planId: resolvedPlanId,
+    planType: resolvedPlanType,
+    endDate: endIso,
+    daysLeft: durationDays,
+    newBalance: nextBalance,
+    pointsUsed: pointsPrice,
+  };
+}
+
+export async function checkSubscriptionStatus(
+  tenantSlug: string
+): Promise<SubscriptionStatusResult> {
+  const activeSlug = normalizeSlug(tenantSlug);
+  if (!activeSlug) {
+    return { active: false, planId: null, endDate: null, daysLeft: 0 };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("subscriptions")
+      .select("*")
+      .eq("tenant_slug", activeSlug)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error || !data) {
+      if (error) {
+        console.warn("[pointsService] checkSubscriptionStatus query warning:", error.message);
+      }
+      return { active: false, planId: null, endDate: null, daysLeft: 0 };
+    }
+
+    const rawStatus = String(data.status || "").trim().toLowerCase();
+    const rawEndDate = data.end_date || data.expires_at || data.trial_ends_at || null;
+    const endMs = rawEndDate ? new Date(rawEndDate).getTime() : 0;
+    const hasValidDate = Boolean(rawEndDate) && Number.isFinite(endMs);
+    const isNotExpired = !hasValidDate || endMs > Date.now();
+    const isActive = rawStatus === "active" && isNotExpired;
+
+    if (!isActive) {
+      try {
+        await supabase
+          .from("tenant_modules")
+          .update({ enabled: false })
+          .eq("tenant_slug", activeSlug);
+
+        if (rawStatus === "active" && hasValidDate && endMs <= Date.now() && data.id) {
+          await supabase
+            .from("subscriptions")
+            .update({ status: "expired" })
+            .eq("id", data.id)
+            .eq("tenant_slug", activeSlug);
+        }
+      } catch {
+        // non-blocking cleanup
+      }
+
+      return {
+        active: false,
+        planId: null,
+        planType: data.plan_type || null,
+        endDate: rawEndDate,
+        daysLeft: 0,
+      };
+    }
+
+    const daysLeft = hasValidDate
+      ? Math.max(0, Math.ceil((endMs - Date.now()) / (1000 * 60 * 60 * 24)))
+      : 30;
+
+    return {
+      active: true,
+      planId: String(data.plan_id || data.plan_type || ""),
+      planType: data.plan_type ? String(data.plan_type) : null,
+      endDate: rawEndDate,
+      daysLeft,
+    };
+  } catch (err: any) {
+    console.warn("[pointsService] checkSubscriptionStatus exception:", err?.message || err);
+    return { active: false, planId: null, endDate: null, daysLeft: 0 };
+  }
+}
+
+export async function getTenantModulesWithStatus(
+  tenantSlug: string
+): Promise<TenantModuleWithStatus[]> {
+  const activeSlug = normalizeSlug(tenantSlug);
+  if (!activeSlug) return [];
+
+  try {
+    const [sysRes, tmRes] = await Promise.all([
+      supabase.from("system_modules").select("*").order("code", { ascending: true }),
+      supabase.from("tenant_modules").select("*").eq("tenant_slug", activeSlug),
+    ]);
+
+    if (sysRes.error) {
+      console.warn("[pointsService] getTenantModulesWithStatus sys error:", sysRes.error.message);
+      return [];
+    }
+
+    const enabledMap = new Map<string, boolean>();
+    (Array.isArray(tmRes.data) ? tmRes.data : []).forEach((r: any) => {
+      const modId = String(r.module_id || "");
+      if (modId) {
+        enabledMap.set(
+          modId,
+          r.enabled !== undefined ? Boolean(r.enabled) : Boolean(r.is_enabled)
+        );
+      }
+    });
+
+    return (Array.isArray(sysRes.data) ? sysRes.data : [])
+      .map(mapSystemModule)
+      .filter((m) => m.is_active)
+      .map((m) => ({
+        module_id: m.id,
+        code: m.code,
+        name_ar: m.name_ar,
+        name_en: m.name_en,
+        points_cost: m.points_cost,
+        enabled: Boolean(enabledMap.get(m.id)),
+      }));
+  } catch (err: any) {
+    console.warn("[pointsService] getTenantModulesWithStatus exception:", err?.message || err);
+    return [];
+  }
+}
+
+export async function requestPointsRecharge(params: {
+  tenantSlug: string;
+  notes?: string;
+  userId?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const activeSlug = normalizeSlug(params.tenantSlug);
+  if (!activeSlug) {
+    return { success: false, error: "معرّف المنشأة غير صالح" };
+  }
+
+  try {
+    const { error } = await supabase.from("tenant_points_transactions").insert([
+      {
+        tenant_slug: activeSlug,
+        amount: 0,
+        transaction_type: "purchase_request",
+        plan_id: null,
+        reference: "PointsRechargeRequest",
+        notes: params.notes?.trim() || "طلب شحن نقاط من بوابة المنشأة",
+        created_by: params.userId || "مدير المنشأة",
+      },
+    ]);
+
+    if (error) {
+      return { success: false, error: `تعذر تسجيل طلب الشحن: ${error.message}` };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "خطأ غير متوقع أثناء إرسال طلب الشحن" };
+  }
+}
+
 export const pointsService = {
   getTenantBalance,
   addPoints,
   deductPoints,
   calculatePlanPoints,
   getTenantModules,
+  getActivePlans,
+  subscribeToPlan,
+  checkSubscriptionStatus,
+  getTenantModulesWithStatus,
+  requestPointsRecharge,
   listSystemModules,
   saveSystemModule,
   toggleSystemModuleActive,
