@@ -62,6 +62,8 @@ import {
   fetchPendingStorePublishRequests,
   rejectStorePublishRequest,
 } from "../services/storefrontService";
+import { StorePublishRequestsView } from "../components/owner/StorePublishRequestsView";
+import { ModuleErrorBoundary } from "../components/common/ModuleErrorBoundary";
 import { WindowModal } from "../components/ui/WindowModal";
 
 const ProjectMapViewer = React.lazy(() => import("../components/ProjectMapViewer"));
@@ -4476,7 +4478,20 @@ export const SuperAdminSubscriptions: React.FC = () => {
     setLoadingPublishRequests(true);
     try {
       const pending = await fetchPendingStorePublishRequests();
-      setPublishRequests(pending);
+      if (Array.isArray(pending) && pending.length > 0) {
+        setPublishRequests(pending);
+        return;
+      }
+      const { data, error } = await supabase
+        .from("store_publish_requests")
+        .select("*")
+        .eq("status", "pending")
+        .order("created_at", { ascending: false });
+      if (!error && Array.isArray(data)) {
+        setPublishRequests(data as StorePublishRequestRecord[]);
+      } else {
+        setPublishRequests([]);
+      }
     } catch {
       setPublishRequests([]);
     } finally {
@@ -6589,6 +6604,10 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           </div>
 
           {storesSubTab === "PUBLISH_REQUESTS" ? (
+            <ModuleErrorBoundary moduleName="طلبات نشر المتاجر">
+              <StorePublishRequestsView />
+            </ModuleErrorBoundary>
+          ) : false ? (
             <div className="space-y-4">
               <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
                 <div>

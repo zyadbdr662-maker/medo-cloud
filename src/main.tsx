@@ -23,7 +23,9 @@ import { FilesVaultPage } from "./pages/FilesVaultPage";
 import { IsolatedStorefront } from "./components/store/IsolatedStorefront";
 import { StoreOwnerBackoffice } from "./components/store/StoreOwnerBackoffice";
 import { EcommerceStorePage } from "./pages/EcommerceStorePage";
+import { ECommerceView } from "./components/ECommerceView";
 import { BranchesView } from "./components/BranchesView";
+import { ModuleErrorBoundary } from "./components/common/ModuleErrorBoundary";
 import { PosPage } from "./pages/PosPage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
@@ -172,8 +174,23 @@ root.render(
             <Route path="/store-admin/:tenantSlug" element={<StoreOwnerBackoffice />} />
             <Route path="/backoffice" element={<StoreOwnerBackoffice />} />
             <Route path="/backoffice/:tenantSlug" element={<StoreOwnerBackoffice />} />
-            <Route path="/ecommerce" element={<EcommerceStorePage />} />
-            <Route path="/branches" element={<BranchesView />} />
+            <Route
+              path="/ecommerce"
+              element={
+                <ModuleErrorBoundary moduleName="المتجر الإلكتروني">
+                  <ECommerceView />
+                </ModuleErrorBoundary>
+              }
+            />
+            <Route path="/ecommerce-orders" element={<EcommerceStorePage />} />
+            <Route
+              path="/branches"
+              element={
+                <ModuleErrorBoundary moduleName="إدارة الفروع">
+                  <BranchesView />
+                </ModuleErrorBoundary>
+              }
+            />
             <Route path="/pos" element={<PosPage />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/signup" element={<SignupPage />} />

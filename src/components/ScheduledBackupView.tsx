@@ -355,10 +355,11 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
     if (!validColumnsCache.has(tableName)) {
       try {
-        const { data: sample, error: sampleErr } = await client
-          .from(tableName)
-          .select("*")
-          .limit(1);
+        let sampleQuery = client.from(tableName).select("*");
+        if (sanitizedRows[0] && "tenant_slug" in sanitizedRows[0]) {
+          sampleQuery = sampleQuery.eq("tenant_slug", activeSlug);
+        }
+        const { data: sample, error: sampleErr } = await sampleQuery.limit(1);
         if (!sampleErr && Array.isArray(sample) && sample.length > 0) {
           validColumnsCache.set(tableName, Object.keys(sample[0]));
         } else {
@@ -524,6 +525,26 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
               if (targetTable === "customers" && !item.code) item.code = String(item.id);
               delete item.id;
             }
+          }
+          if (targetTable === "customers") {
+            if (!item.id) {
+              item.id =
+                typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                  ? crypto.randomUUID()
+                  : generateSafeUuid();
+            }
+            if (!item.name || typeof item.name !== "string" || item.name.trim() === "") {
+              item.name = String(item.name_ar || item.nameAr || item.nameEn || "").trim() || "عميل مستورد";
+            }
+            const rawLoyalty = item.loyalty_points ?? item.loyaltyPoints;
+            const parsedLoyalty = Number(rawLoyalty);
+            item.loyalty_points =
+              rawLoyalty === undefined ||
+              rawLoyalty === null ||
+              rawLoyalty === "" ||
+              Number.isNaN(parsedLoyalty)
+                ? 0
+                : parsedLoyalty;
           }
           return item;
         });
