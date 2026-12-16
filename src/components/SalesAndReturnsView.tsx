@@ -132,15 +132,37 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     text: string;
   } | null>(null);
 
+  const [fastAddedProducts, setFastAddedProducts] = useState<InventoryItem[]>([]);
+
   const customers = useMemo(() => {
-    if (!isOnline && cachedCustomers.length > 0) return cachedCustomers;
-    return propCustomers.length > 0 ? propCustomers : cachedCustomers;
+    const safePropCustomers = Array.isArray(propCustomers) ? propCustomers : [];
+    const safeCachedCustomers = Array.isArray(cachedCustomers) ? cachedCustomers : [];
+    if (!isOnline && safeCachedCustomers.length > 0) return safeCachedCustomers;
+    return safePropCustomers.length > 0 ? safePropCustomers : safeCachedCustomers;
   }, [isOnline, propCustomers, cachedCustomers]);
 
   const inventoryItems = useMemo(() => {
-    if (!isOnline && cachedProducts.length > 0) return cachedProducts;
-    return propInventoryItems.length > 0 ? propInventoryItems : cachedProducts;
-  }, [isOnline, propInventoryItems, cachedProducts]);
+    const safePropItems = Array.isArray(propInventoryItems) ? propInventoryItems : [];
+    const safeCachedItems = Array.isArray(cachedProducts) ? cachedProducts : [];
+    const safeFastItems = Array.isArray(fastAddedProducts) ? fastAddedProducts : [];
+
+    const baseList =
+      !isOnline && safeCachedItems.length > 0
+        ? safeCachedItems
+        : safePropItems.length > 0
+        ? safePropItems
+        : safeCachedItems;
+
+    if (safeFastItems.length === 0) return baseList;
+    const map = new Map<string, InventoryItem>();
+    safeFastItems.forEach((it) => {
+      if (it?.id) map.set(it.id, it);
+    });
+    baseList.forEach((it) => {
+      if (it?.id && !map.has(it.id)) map.set(it.id, it);
+    });
+    return Array.from(map.values());
+  }, [isOnline, propInventoryItems, cachedProducts, fastAddedProducts]);
 
   const [viewMode, setViewMode] = useState<"POS" | "REPORTS">("POS");
   const [activeTab, setActiveTab] = useState<"ALL" | "SALES" | "RETURNS" | "EXPENSES" | "EINVOICE">("ALL");
@@ -187,6 +209,17 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   const [activeRowForItemAdd, setActiveRowForItemAdd] = useState<string | null>(null);
   const [barcodeSearchTerm, setBarcodeSearchTerm] = useState("");
   const [showClearanceItems, setShowClearanceItems] = useState(false);
+
+  // Fast Add Item Modal State (إضافة صنف جديد سريع من سطر الفاتورة/الكاشير)
+  const [showFastAddItemModal, setShowFastAddItemModal] = useState(false);
+  const [fastItemName, setFastItemName] = useState("");
+  const [fastItemBarcode, setFastItemBarcode] = useState("");
+  const [fastItemUnit, setFastItemUnit] = useState("حبة");
+  const [fastItemSellingPrice, setFastItemSellingPrice] = useState("");
+  const [fastItemCostPrice, setFastItemCostPrice] = useState("");
+  const [fastItemStock, setFastItemStock] = useState("");
+  const [isSavingFastItem, setIsSavingFastItem] = useState(false);
+  const [fastItemError, setFastItemError] = useState<string | null>(null);
 
   // New Invoice / POS Form State
   const [invType, setInvType] = useState<"SALES" | "SALES_RETURN">("SALES");
@@ -1912,7 +1945,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 type="button"
                 onClick={() => {
                   setActiveRowForItemAdd(null);
-                  setShowQuickAddItem(true);
+                  setFastItemName("");
+                  setFastItemBarcode(barcodeSearchTerm.trim());
+                  setFastItemUnit("حبة");
+                  setFastItemSellingPrice("");
+                  setFastItemCostPrice("");
+                  setFastItemStock("");
+                  setFastItemError(null);
+                  setShowFastAddItemModal(true);
                 }}
                 title="إضافة صنف جديد للمخزون (+)"
                 aria-label="إضافة صنف جديد"
@@ -1934,7 +1974,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                       onClick={() => {
                         setShowSearchSuggestions(false);
                         setActiveRowForItemAdd(null);
-                        setShowQuickAddItem(true);
+                        setFastItemName(barcodeSearchTerm.trim());
+                        setFastItemBarcode("");
+                        setFastItemUnit("حبة");
+                        setFastItemSellingPrice("");
+                        setFastItemCostPrice("");
+                        setFastItemStock("");
+                        setFastItemError(null);
+                        setShowFastAddItemModal(true);
                       }}
                       className="px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#0A192F] font-bold text-xs cursor-pointer"
                     >
@@ -3096,6 +3143,26 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                   {invoiceSaveError}
                 </div>
               )}
+              {posToastNotice && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+                    posToastNotice.type === "success"
+                      ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-200"
+                      : posToastNotice.type === "warning"
+                      ? "bg-amber-500/15 border-amber-500/50 text-amber-200"
+                      : "bg-rose-500/15 border-rose-500/50 text-rose-200"
+                  }`}
+                >
+                  <span>{posToastNotice.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPosToastNotice(null)}
+                    className="opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
               {/* Customer & Main Meta */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
@@ -3313,9 +3380,16 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                       type="button"
                       onClick={() => {
                         setActiveRowForItemAdd(null);
-                        setShowQuickAddItem(true);
+                        setFastItemName("");
+                        setFastItemBarcode("");
+                        setFastItemUnit("حبة");
+                        setFastItemSellingPrice("");
+                        setFastItemCostPrice("");
+                        setFastItemStock("");
+                        setFastItemError(null);
+                        setShowFastAddItemModal(true);
                       }}
-                      className="min-h-[40px] px-3 py-1 text-xs text-blue-400 hover:text-blue-300 font-semibold flex items-center gap-1 bg-blue-950/50 hover:bg-blue-900/60 rounded-lg border border-blue-800/40 whitespace-nowrap transition-colors"
+                      className="min-h-[40px] px-3 py-1 text-xs bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] font-black flex items-center gap-1 rounded-lg shadow-sm whitespace-nowrap transition-colors cursor-pointer"
                       title="إضافة صنف جديد لم يكن مسجلاً في المخزون"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -3393,12 +3467,22 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setActiveRowForItemAdd(item.id);
-                                  setShowQuickAddItem(true);
+                                  setFastItemName(item.description?.trim() || "");
+                                  setFastItemBarcode("");
+                                  setFastItemUnit(item.selectedUnit || "حبة");
+                                  setFastItemSellingPrice(
+                                    item.unitPrice ? String(item.unitPrice) : ""
+                                  );
+                                  setFastItemCostPrice("");
+                                  setFastItemStock("");
+                                  setFastItemError(null);
+                                  setShowFastAddItemModal(true);
                                 }}
-                                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1.5 bg-blue-950/60 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-800/50 rounded-lg text-xs transition-all shrink-0 self-end sm:self-center"
+                                className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center px-2 py-1.5 bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] font-black rounded-lg text-sm shadow-sm transition-all shrink-0 self-end sm:self-center cursor-pointer"
                                 title="إضافة صنف جديد لم يكن مسجلاً (+)"
+                                aria-label="إضافة صنف جديد سريع"
                               >
-                                <Plus className="w-3.5 h-3.5" />
+                                +
                               </button>
                             </div>
                             {/* Selected Item Price & Cost Info Banner */}
@@ -4349,6 +4433,283 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           setActiveRowForItemAdd(null);
         }}
       />
+
+      {/* Modal: Fast Add Item (SAP Fiori + Direct Supabase inventory Insert) */}
+      <WindowModal
+        isOpen={showFastAddItemModal}
+        onClose={() => {
+          setShowFastAddItemModal(false);
+          setActiveRowForItemAdd(null);
+          setFastItemError(null);
+        }}
+        title="إضافة صنف جديد (سريع)"
+        subtitle="حفظ فوري في جدول المخزون وإضافته لسطر الفاتورة"
+        icon={<Plus className="w-4 h-4 text-[#C9A227]" />}
+        maxWidthClass="max-w-lg"
+        zIndexClass="z-[90]"
+        bodyClassName="text-right"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (isSavingFastItem) return;
+            const cleanName = fastItemName.trim();
+            if (!cleanName) {
+              setFastItemError("يرجى إدخال اسم الصنف.");
+              return;
+            }
+
+            setFastItemError(null);
+            setIsSavingFastItem(true);
+
+            const activeSlug = getActiveTenantSlug();
+            const newId =
+              typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                ? crypto.randomUUID()
+                : `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            const cleanUnit = fastItemUnit.trim() || "حبة";
+            const sellingPriceNum = Number(fastItemSellingPrice) || 0;
+            const costPriceNum = Number(fastItemCostPrice) || 0;
+            const openingStockNum = Number(fastItemStock) || 0;
+            const skuVal =
+              fastItemBarcode.trim() || `SKU-${newId.slice(0, 6).toUpperCase()}`;
+
+            const insertPayload = {
+              id: newId,
+              tenant_slug: activeSlug,
+              name: cleanName,
+              sku: skuVal,
+              unit: cleanUnit,
+              selling_price: sellingPriceNum,
+              cost_price: costPriceNum,
+              quantity: openingStockNum,
+            };
+
+            try {
+              const { data, error } = await supabase
+                .from("inventory")
+                .insert([insertPayload])
+                .select()
+                .maybeSingle();
+
+              if (error) {
+                setFastItemError(
+                  `فشل الحفظ في قاعدة البيانات: ${error.message || "خطأ غير معروف"}`
+                );
+                return;
+              }
+
+              const savedId = String(data?.id || newId);
+              const newItem: InventoryItem = {
+                id: savedId,
+                code: skuVal,
+                sku: skuVal,
+                nameAr: cleanName,
+                nameEn: cleanName,
+                name: cleanName,
+                category: "عام",
+                unit: cleanUnit,
+                purchasePrice: costPriceNum,
+                costPrice: costPriceNum,
+                sellingPrice: sellingPriceNum,
+                quantityOnHand: openingStockNum,
+                reorderLevel: 5,
+                currency: invCurrency || displayCurrency || "YER_SANAA",
+                isActive: true,
+                isPublished: true,
+              };
+
+              setFastAddedProducts((prev) => [
+                newItem,
+                ...(Array.isArray(prev) ? prev : []),
+              ]);
+              setCachedProducts((prev) => {
+                const next = [newItem, ...(Array.isArray(prev) ? prev : [])];
+                void saveProducts(next, activeSlug);
+                return next;
+              });
+              onAddInventoryItem?.(newItem);
+
+              const convertedPrice = convertAmountToInvoiceCurrency(
+                newItem.sellingPrice || newItem.costPrice || 0,
+                newItem.currency
+              );
+
+              if (activeRowForItemAdd) {
+                updateInvoiceItem(activeRowForItemAdd, "inventoryItemId", newItem.id);
+                updateInvoiceItem(activeRowForItemAdd, "description", newItem.nameAr);
+                updateInvoiceItem(activeRowForItemAdd, "selectedUnit", cleanUnit);
+                updateInvoiceItem(activeRowForItemAdd, "unitPrice", convertedPrice);
+              } else {
+                const newLine: InvoiceItem = {
+                  id: `item-${Date.now()}`,
+                  inventoryItemId: newItem.id,
+                  materialNumber: newItem.code,
+                  description: newItem.nameAr,
+                  selectedUnit: cleanUnit,
+                  unitConversionFactor: 1,
+                  baseUnitQuantity: convertToBaseUnit(1, cleanUnit, cleanUnit, 1),
+                  unitHierarchyBreakdown: `1 ${cleanUnit}`,
+                  quantity: 1,
+                  unitPrice: convertedPrice,
+                  total: convertedPrice,
+                  notes: newItem.code,
+                };
+                setInvItems((prev) => {
+                  const safePrev = Array.isArray(prev) ? prev : [];
+                  const emptyIdx = safePrev.findIndex(
+                    (row) => !row.inventoryItemId && !row.description?.trim()
+                  );
+                  if (emptyIdx >= 0) {
+                    return safePrev.map((row, idx) =>
+                      idx === emptyIdx ? { ...newLine, id: row.id } : row
+                    );
+                  }
+                  return [...safePrev, newLine];
+                });
+              }
+
+              setShowFastAddItemModal(false);
+              setActiveRowForItemAdd(null);
+              setFastItemName("");
+              setFastItemBarcode("");
+              setFastItemUnit("حبة");
+              setFastItemSellingPrice("");
+              setFastItemCostPrice("");
+              setFastItemStock("");
+              setFastItemError(null);
+              setPosToastNotice({ type: "success", text: "✅ تم إضافة الصنف" });
+            } catch (err: any) {
+              console.error("Error inserting inventory item:", err);
+              setFastItemError(
+                `فشل الحفظ: ${err?.message || "حدث خطأ غير متوقع أثناء الحفظ"}`
+              );
+            } finally {
+              setIsSavingFastItem(false);
+            }
+          }}
+          className="space-y-4 text-xs"
+        >
+          {fastItemError && (
+            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 font-bold flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{fastItemError}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-slate-300 mb-1 font-bold">
+              اسم الصنف <span className="text-rose-400">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={fastItemName}
+              onChange={(e) => setFastItemName(e.target.value)}
+              placeholder="مثال: شاحن سريع أصلي"
+              className="w-full bg-[#0A192F] border border-[#1E3A8A]/70 focus:border-[#C9A227] rounded-xl px-3 py-2.5 text-white placeholder-slate-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-300 mb-1 font-semibold">
+                الباركود (اختياري)
+              </label>
+              <input
+                type="text"
+                value={fastItemBarcode}
+                onChange={(e) => setFastItemBarcode(e.target.value)}
+                placeholder="امسح أو اكتب الباركود"
+                className="w-full bg-[#0A192F] border border-[#1E3A8A]/70 focus:border-[#C9A227] rounded-xl px-3 py-2.5 text-white font-mono placeholder-slate-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 mb-1 font-semibold">
+                الوحدة الأساسية
+              </label>
+              <input
+                type="text"
+                value={fastItemUnit}
+                onChange={(e) => setFastItemUnit(e.target.value)}
+                placeholder="حبة"
+                className="w-full bg-[#0A192F] border border-[#1E3A8A]/70 focus:border-[#C9A227] rounded-xl px-3 py-2.5 text-white placeholder-slate-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-slate-300 mb-1 font-semibold">
+                سعر البيع
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={fastItemSellingPrice}
+                onChange={(e) => setFastItemSellingPrice(e.target.value)}
+                placeholder="0"
+                className="w-full bg-[#0A192F] border border-[#1E3A8A]/70 focus:border-[#C9A227] rounded-xl px-3 py-2.5 text-[#C9A227] font-mono font-bold placeholder-slate-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 mb-1 font-semibold">
+                سعر الشراء / التكلفة
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={fastItemCostPrice}
+                onChange={(e) => setFastItemCostPrice(e.target.value)}
+                placeholder="0"
+                className="w-full bg-[#0A192F] border border-[#1E3A8A]/70 focus:border-[#C9A227] rounded-xl px-3 py-2.5 text-slate-100 font-mono placeholder-slate-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 mb-1 font-semibold">
+                المخزون الافتتاحي (اختياري)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={fastItemStock}
+                onChange={(e) => setFastItemStock(e.target.value)}
+                placeholder="0"
+                className="w-full bg-[#0A192F] border border-[#1E3A8A]/70 focus:border-[#C9A227] rounded-xl px-3 py-2.5 text-slate-100 font-mono placeholder-slate-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#1E3A8A]/50">
+            <button
+              type="button"
+              onClick={() => {
+                setShowFastAddItemModal(false);
+                setActiveRowForItemAdd(null);
+                setFastItemError(null);
+              }}
+              className="px-4 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/70 hover:bg-[#1E3A8A]/40 text-slate-300 font-bold cursor-pointer"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={isSavingFastItem}
+              className="px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] font-black shadow-md disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isSavingFastItem ? "جاري الحفظ..." : "حفظ وإضافة للفاتورة"}</span>
+            </button>
+          </div>
+        </form>
+      </WindowModal>
 
       {/* POS PAYMENT TOOLS MODAL */}
       <WindowModal
