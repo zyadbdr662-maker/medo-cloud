@@ -497,9 +497,25 @@ async function parseInvoiceWithHuggingFace(params: {
   hfToken: string;
   dataUrl: string;
 }): Promise<{ invoice: ParsedInvoicePayload; provider: string }> {
-  const visionModels = [
-    process.env.HF_VISION_MODEL || "Qwen/Qwen2.5-VL-72B-Instruct",
-    "meta-llama/Llama-3.2-11B-Vision-Instruct",
+  const visionTargets: Array<{ endpoint: string; model: string }> = [
+    {
+      endpoint:
+        process.env.HF_VISION_ENDPOINT ||
+        "https://router.huggingface.co/novita/v3/openai/chat/completions",
+      model: process.env.HF_VISION_MODEL || "qwen/qwen2.5-vl-72b-instruct",
+    },
+    {
+      endpoint: "https://router.huggingface.co/novita/v3/openai/chat/completions",
+      model: "qwen/qwen2.5-vl-7b-instruct",
+    },
+    {
+      endpoint: "https://router.huggingface.co/v1/chat/completions",
+      model: "Qwen/Qwen2.5-VL-72B-Instruct:novita",
+    },
+    {
+      endpoint: "https://router.huggingface.co/v1/chat/completions",
+      model: "Qwen/Qwen2.5-VL-7B-Instruct:novita",
+    },
   ];
 
   const prompt = `اقرأ صورة فاتورة المشتريات واستخرج البيانات ككائن JSON صريح فقط بدون أي نص خارجي:
@@ -518,16 +534,16 @@ async function parseInvoiceWithHuggingFace(params: {
 }`;
 
   let lastError = "";
-  for (const model of visionModels) {
+  for (const target of visionTargets) {
     try {
-      const response = await fetch("https://router.huggingface.co/v1/chat/completions", {
+      const response = await fetch(target.endpoint, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${params.hfToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model,
+          model: target.model,
           messages: [
             {
               role: "user",
@@ -544,7 +560,7 @@ async function parseInvoiceWithHuggingFace(params: {
 
       if (!response.ok) {
         const errText = await response.text();
-        lastError = `HF Vision (${model}) HTTP ${response.status}: ${errText.slice(0, 180)}`;
+        lastError = `Vision (${target.model}) HTTP ${response.status}: ${errText.slice(0, 180)}`;
         continue;
       }
 
@@ -553,14 +569,16 @@ async function parseInvoiceWithHuggingFace(params: {
       const parsed = extractJsonObject(content);
       return {
         invoice: sanitizeParsedInvoicePayload(parsed),
-        provider: `huggingface:${model}`,
+        provider: `novita:${target.model}`,
       };
     } catch (err: any) {
-      lastError = err?.message || "Hugging Face Vision request failed";
+      lastError = err?.message || "فشل الاتصال بخدمة قراءة الفاتورة (OCR)";
     }
   }
 
-  throw new Error(lastError || "تعذر تحليل صورة الفاتورة عبر Hugging Face Vision.");
+  throw new Error(
+    `تعذر قراءة بيانات الفاتورة من الصورة (${lastError || "فشل الاستجابة من مزود الذكاء الاصطناعي"}). يرجى التأكد من وضوح الصورة أو المحاولة مرة أخرى.`
+  );
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {

@@ -2081,6 +2081,13 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
               </div>
             )}
 
+            {ocrError && !showOcrPanel && (
+              <div className="p-3 bg-rose-500/15 border border-rose-500/40 rounded-xl flex items-start gap-2.5 text-right">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <p className="text-xs text-rose-200 font-bold">{ocrError}</p>
+              </div>
+            )}
+
             {ocrSuccess && !showOcrPanel && (
               <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-start gap-2.5 text-right animate-in fade-in">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
