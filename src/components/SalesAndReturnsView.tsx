@@ -3,6 +3,7 @@ import { FormNavigationBar } from "./FormNavigationBar";
 import { BackButton } from "./common/BackButton";
 import { OnlineStatusBadge } from "./common/OnlineStatusBadge";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import { useActiveBranch } from "../hooks/useActiveBranch";
 import {
   OFFLINE_SALES_UPDATED_EVENT,
   cachePosCatalog,
@@ -122,7 +123,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   onShareDocument,
 }) => {
   const isOnline = useOnlineStatus();
+  const { activeBranchId, isHQ } = useActiveBranch();
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
+  const [fallbackMainBranchId, setFallbackMainBranchId] = useState<string>("");
   const [cachedProducts, setCachedProducts] = useState<InventoryItem[]>([]);
   const [cachedCustomers, setCachedCustomers] = useState<Customer[]>([]);
   const [pendingOfflineInvoices, setPendingOfflineInvoices] = useState<Invoice[]>([]);
@@ -334,6 +337,40 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     return localStorage.getItem("medo_active_tenant_slug") || "medo-tech";
   }, []);
 
+  useEffect(() => {
+    let mounted = true;
+    const resolveFallbackBranch = async () => {
+      const tenantSlug = getActiveTenantSlug();
+      if (!tenantSlug) return;
+      try {
+        const { data, error } = await supabase
+          .from("branches")
+          .select("id, branch_name, branch_code")
+          .eq("tenant_slug", tenantSlug)
+          .eq("is_active", true);
+
+        const safeBranches = !error && Array.isArray(data) ? data : [];
+        if (mounted && safeBranches.length > 0) {
+          const mainBranch =
+            safeBranches.find(
+              (b: any) =>
+                /^(main|hq|001)$/i.test(String(b.branch_code || "").trim()) ||
+                String(b.branch_name || "").includes("الرئيسي")
+            ) || safeBranches[0];
+          if (mainBranch?.id) {
+            setFallbackMainBranchId(String(mainBranch.id));
+          }
+        }
+      } catch {
+        // الحماية من الانهيار عند تعذر جلب الفرع الرئيسي
+      }
+    };
+    void resolveFallbackBranch();
+    return () => {
+      mounted = false;
+    };
+  }, [getActiveTenantSlug]);
+
   // تخزين المنتجات والعملاء في localforage عند الاتصال، والقراءة منها عند انقطاع الإنترنت
   useEffect(() => {
     isServiceWorkerSupported();
@@ -446,6 +483,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           dbInv.created_at?.split("T")[0] ||
           new Date().toISOString().split("T")[0],
         dueDate: dbInv.due_date || undefined,
+        branchId: dbInv.branch_id || undefined,
         customerId: dbInv.customer_id || undefined,
         partyId: dbInv.customer_id || undefined,
         partyName:
@@ -495,12 +533,24 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       setPendingOfflineInvoices(remaining.map((r) => r.invoice));
 
       if (result.syncedCount > 0) {
-        const refreshed = await fetchInvoices(tenantSlug).catch(() => ({
-          data: null,
-          error: null,
-        }));
-        if (refreshed.data && Array.isArray(refreshed.data)) {
-          setCloudInvoices(mapCloudRowsToInvoices(refreshed.data));
+        let refreshedData: any[] | null = null;
+        try {
+          let refreshQuery = supabase
+            .from("invoices")
+            .select("*")
+            .eq("tenant_slug", tenantSlug);
+          if ((!isHQ && activeBranchId) || (isHQ && activeBranchId)) {
+            refreshQuery = refreshQuery.eq("branch_id", activeBranchId);
+          }
+          const refreshed = await refreshQuery.order("created_at", { ascending: false });
+          if (!refreshed.error && Array.isArray(refreshed.data)) {
+            refreshedData = refreshed.data;
+          }
+        } catch {
+          refreshedData = null;
+        }
+        if (refreshedData && Array.isArray(refreshedData)) {
+          setCloudInvoices(mapCloudRowsToInvoices(refreshedData));
         } else {
           setCloudInvoices((prev) => [...result.syncedInvoices, ...prev]);
         }
@@ -519,7 +569,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     } finally {
       setIsSyncingOffline(false);
     }
-  }, [getActiveTenantSlug, isOnline, isSyncingOffline, mapCloudRowsToInvoices]);
+  }, [getActiveTenantSlug, isOnline, isSyncingOffline, mapCloudRowsToInvoices, activeBranchId, isHQ]);
 
   // مزامنة تلقائية عند عودة الاتصال بالإنترنت
   useEffect(() => {
@@ -535,28 +585,45 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     };
   }, [isOnline, handleSyncOfflineQueue]);
 
-  // جلب الفواتير من Supabase عند تحميل الشاشة (في حالة الاتصال فقط)
+  // جلب الفواتير من Supabase عند تحميل الشاشة (في حالة الاتصال فقط) مع فلترة الفرع النشط
   useEffect(() => {
     if (!isOnline) return;
     const tenantSlug = getActiveTenantSlug();
     if (!tenantSlug) return;
 
-    fetchInvoices(tenantSlug)
-      .then(({ data, error }) => {
+    let mounted = true;
+    const loadBranchInvoices = async () => {
+      try {
+        let query = supabase
+          .from("invoices")
+          .select("*")
+          .eq("tenant_slug", tenantSlug);
+
+        if ((!isHQ && activeBranchId) || (isHQ && activeBranchId)) {
+          query = query.eq("branch_id", activeBranchId);
+        }
+
+        const { data, error } = await query.order("created_at", { ascending: false });
+        if (!mounted) return;
         if (error) {
           console.warn(`⚠️ تعذر جلب الفواتير السحابية للمنشأة [${tenantSlug}]:`, error);
           return;
         }
-        if (data && Array.isArray(data)) {
-          const mapped = mapCloudRowsToInvoices(data);
-          setCloudInvoices(mapped);
-          console.log(`✅ تم جلب ${mapped.length} فاتورة بنجاح من Supabase للمنشأة [${tenantSlug}].`);
-        }
-      })
-      .catch((err) => {
-        console.warn("⚠️ خطأ في استدعاء fetchInvoices:", err);
-      });
-  }, [isOnline, getActiveTenantSlug, mapCloudRowsToInvoices]);
+        const safeList = Array.isArray(data) ? data : [];
+        const mapped = mapCloudRowsToInvoices(safeList);
+        setCloudInvoices(mapped);
+        console.log(`✅ تم جلب ${mapped.length} فاتورة بنجاح من Supabase للمنشأة [${tenantSlug}].`);
+      } catch (err) {
+        console.warn("⚠️ خطأ في استدعاء جلب الفواتير:", err);
+        if (mounted) setCloudInvoices([]);
+      }
+    };
+
+    void loadBranchInvoices();
+    return () => {
+      mounted = false;
+    };
+  }, [isOnline, getActiveTenantSlug, mapCloudRowsToInvoices, activeBranchId, isHQ]);
 
   // دمج فواتير الأوفلاين و state_data المحلية مع فواتير Supabase السحابية لضمان عدم فقدان أي بيانات
   const mergedInvoices = useMemo(() => {
@@ -1059,10 +1126,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       .slice(0, 8);
   }, [barcodeSearchTerm, visibleInventoryItems]);
 
-  // Filter all sales & returns
-  const salesAndReturns = mergedInvoices.filter(
-    (inv) => inv.type === "SALES" || inv.type === "SALES_RETURN"
-  );
+  // Filter all sales & returns (including active branch isolation)
+  const salesAndReturns = (Array.isArray(mergedInvoices) ? mergedInvoices : []).filter((inv) => {
+    if (inv.type !== "SALES" && inv.type !== "SALES_RETURN") return false;
+    if (((!isHQ && activeBranchId) || (isHQ && activeBranchId)) && inv.branchId && inv.branchId !== activeBranchId) {
+      return false;
+    }
+    return true;
+  });
 
   const filteredInvoices = salesAndReturns.filter((inv) => {
     // Tab filter
@@ -1363,7 +1434,8 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       .filter(Boolean)
       .join(" ");
 
-    const defaultBranchId = getUserDefaultBranchId(tenantSlug);
+    const defaultBranchId =
+      activeBranchId || fallbackMainBranchId || getUserDefaultBranchId(tenantSlug);
 
     const newInvoice: Invoice = {
       id: `inv-${Date.now()}`,

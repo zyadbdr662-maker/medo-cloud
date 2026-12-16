@@ -68,6 +68,7 @@ import { convertToBaseUnit, formatStockDistribution } from "../utils/unitConvers
 import { WindowModal } from "./ui/WindowModal";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
+import { useActiveBranch } from "../hooks/useActiveBranch";
 
 interface PurchasesAndReturnsViewProps {
   invoices: Invoice[];
@@ -101,6 +102,9 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
   onShareDocument,
 }) => {
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
+  const { activeBranchId, isHQ } = useActiveBranch();
+  const [fallbackMainBranchId, setFallbackMainBranchId] = useState<string>("");
+  const [cloudPurchaseInvoices, setCloudPurchaseInvoices] = useState<Invoice[]>([]);
   const [activeTab, setActiveTab] = useState<
     "ALL" | "PURCHASES" | "RETURNS" | "EXPENSES" | "PURCHASE_REQUESTS" | "PURCHASE_ORDERS" | "GOODS_RECEIPTS"
   >("ALL");
@@ -506,7 +510,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       type: "PURCHASE",
       date: draft.date || new Date().toISOString().split("T")[0],
       dueDate: draft.date || new Date().toISOString().split("T")[0],
-      branchId: getUserDefaultBranchId(),
+      branchId: activeBranchId || fallbackMainBranchId || getUserDefaultBranchId(),
       partyId: ven?.id,
       partyName: ven?.nameAr || ven?.name || draft.vendorName || "مورد عام",
       vendorId: ven?.id,
@@ -814,10 +818,142 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     setPurItems((prev) => prev.filter((i) => i.id !== id));
   };
 
-  // Filter purchases & returns
-  const purchasesAndReturns = invoices.filter(
-    (inv) => inv.type === "PURCHASE" || inv.type === "PURCHASE_RETURN"
-  );
+  useEffect(() => {
+    let mounted = true;
+    const loadBranchAndPurchases = async () => {
+      let activeSlug = "medo-tech";
+      try {
+        activeSlug = (localStorage.getItem("medo_active_tenant_slug") || "medo-tech")
+          .trim()
+          .toLowerCase();
+      } catch {
+        activeSlug = "medo-tech";
+      }
+
+      try {
+        const { data: branchRows, error: branchErr } = await supabase
+          .from("branches")
+          .select("id, branch_name, branch_code")
+          .eq("tenant_slug", activeSlug)
+          .eq("is_active", true);
+
+        const safeBranches = !branchErr && Array.isArray(branchRows) ? branchRows : [];
+        if (mounted && safeBranches.length > 0) {
+          const mainRow =
+            safeBranches.find(
+              (b: any) =>
+                /^(main|hq|001)$/i.test(String(b.branch_code || "").trim()) ||
+                String(b.branch_name || "").includes("الرئيسي")
+            ) || safeBranches[0];
+          if (mainRow?.id) {
+            setFallbackMainBranchId(String(mainRow.id));
+          }
+        }
+      } catch {
+        // الحماية من الانهيار عند جلب الفرع الاحتياطي
+      }
+
+      try {
+        let query = supabase
+          .from("invoices")
+          .select("*")
+          .eq("tenant_slug", activeSlug);
+
+        if ((!isHQ && activeBranchId) || (isHQ && activeBranchId)) {
+          query = query.eq("branch_id", activeBranchId);
+        }
+
+        const { data, error } = await query.order("created_at", { ascending: false });
+        if (!mounted) return;
+        if (error) {
+          setCloudPurchaseInvoices([]);
+          return;
+        }
+        const safeRows = Array.isArray(data) ? data : [];
+        const mappedCloud: Invoice[] = safeRows
+          .filter((row: any) => {
+            const t = String(row.type || row.invoice_type || "").toUpperCase();
+            const num = String(row.invoice_number || "").toUpperCase();
+            return (
+              t === "PURCHASE" ||
+              t === "PURCHASE_RETURN" ||
+              num.startsWith("PUR-") ||
+              num.startsWith("BILL-") ||
+              num.startsWith("PRET-")
+            );
+          })
+          .map((dbInv: any) => ({
+            id: String(dbInv.id || `bill-${dbInv.invoice_number}`),
+            invoiceNumber: dbInv.invoice_number || "PUR-CLOUD",
+            type:
+              String(dbInv.type || dbInv.invoice_type || "").toUpperCase() === "PURCHASE_RETURN" ||
+              String(dbInv.invoice_number || "").startsWith("PRET-")
+                ? "PURCHASE_RETURN"
+                : "PURCHASE",
+            date:
+              dbInv.date ||
+              dbInv.created_at?.split("T")[0] ||
+              new Date().toISOString().split("T")[0],
+            dueDate: dbInv.due_date || undefined,
+            branchId: dbInv.branch_id || undefined,
+            vendorId: dbInv.vendor_id || undefined,
+            partyId: dbInv.vendor_id || undefined,
+            partyName: dbInv.customer_name || "مورد تجاري",
+            vendorName: dbInv.customer_name || "مورد تجاري",
+            currency: (dbInv.currency || displayCurrency || "YER_SANAA") as CurrencyCode,
+            exchangeRate: 1,
+            items: [],
+            subtotal: Number(dbInv.total_amount) || 0,
+            discountTotal: 0,
+            discountAmount: 0,
+            taxTotal: 0,
+            taxAmount: 0,
+            taxRate: 0,
+            purchaseExpenseAmount: 0,
+            grandTotal: Number(dbInv.total_amount) || 0,
+            totalAmount: Number(dbInv.total_amount) || 0,
+            paidAmount: Number(dbInv.paid_amount) || 0,
+            remainingAmount: Number(dbInv.remaining_amount) || 0,
+            paymentMethod: (dbInv.payment_method?.toUpperCase() || "CASH") as InvoicePaymentMethod,
+            status: (dbInv.status?.toUpperCase() || "PAID") as any,
+            notes: dbInv.notes || "",
+          }));
+
+        setCloudPurchaseInvoices(mappedCloud);
+      } catch {
+        if (mounted) setCloudPurchaseInvoices([]);
+      }
+    };
+
+    void loadBranchAndPurchases();
+    return () => {
+      mounted = false;
+    };
+  }, [activeBranchId, isHQ, displayCurrency]);
+
+  // Filter purchases & returns (combining local + cloud with active branch isolation)
+  const mergedPurchasesList = useMemo(() => {
+    const map = new Map<string, Invoice>();
+    const safeLocal = Array.isArray(invoices) ? invoices : [];
+    const safeCloud = Array.isArray(cloudPurchaseInvoices) ? cloudPurchaseInvoices : [];
+    for (const inv of safeLocal) {
+      const key = inv.invoiceNumber || inv.id;
+      if (key) map.set(key, inv);
+    }
+    for (const inv of safeCloud) {
+      const key = inv.invoiceNumber || inv.id;
+      if (key && !map.has(key)) map.set(key, inv);
+    }
+    return Array.from(map.values());
+  }, [invoices, cloudPurchaseInvoices]);
+
+  const purchasesAndReturns = mergedPurchasesList.filter((inv) => {
+    if (inv.type !== "PURCHASE" && inv.type !== "PURCHASE_RETURN") return false;
+    if (((!isHQ && activeBranchId) || (isHQ && activeBranchId)) && inv.branchId && inv.branchId !== activeBranchId) {
+      return false;
+    }
+    return true;
+  });
 
   const filteredPurchases = purchasesAndReturns.filter((inv) => {
     if (activeTab === "PURCHASES" && inv.type !== "PURCHASE") return false;
@@ -926,7 +1062,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       type: purType,
       date: purDate,
       dueDate: purDueDate,
-      branchId: getUserDefaultBranchId(),
+      branchId: activeBranchId || fallbackMainBranchId || getUserDefaultBranchId(),
       partyId: ven?.id,
       partyName: ven?.nameAr || "مورد تجاري",
       vendorId: ven?.id,
@@ -973,9 +1109,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     setIsSavingPurchase(true);
     try {
       if (isOnline) {
+        const effectiveBranchId =
+          activeBranchId || fallbackMainBranchId || getUserDefaultBranchId(tenantSlug);
         const purchaseDbPayload: Record<string, any> = {
           tenant_slug: tenantSlug,
-          branch_id: newInvoice.branchId || getUserDefaultBranchId(tenantSlug),
+          branch_id: effectiveBranchId,
           invoice_number: newInvoice.invoiceNumber,
           vendor_id: ven?.id || null,
           customer_name: ven?.nameAr || "مورد تجاري",
@@ -1006,7 +1144,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
         ) {
           const compatPayload: Record<string, any> = {
             tenant_slug: tenantSlug,
-            branch_id: newInvoice.branchId || getUserDefaultBranchId(tenantSlug),
+            branch_id: effectiveBranchId,
             invoice_number: newInvoice.invoiceNumber,
             date: purDate,
             due_date: purDueDate || null,
