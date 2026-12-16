@@ -162,8 +162,17 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="min-h-[64px] bg-[#112240] border-b border-[#1E3A8A]/50 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 lg:px-6 py-2 shrink-0 shadow-sm relative z-50" dir="rtl">
       
-      {/* 1. الجزء الأيمن: الشعار واسم المنشأة */}
+      {/* 1. الجزء الأيمن: زر القائمة العائمة، الشعار واسم المنشأة */}
       <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent("toggle_sidebar_drawer"))}
+          aria-label="فتح القائمة الجانبية"
+          title="القائمة الرئيسية"
+          className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#C9A227]/40 text-[#C9A227] flex items-center justify-center shrink-0 transition-all cursor-pointer shadow-sm touch-manipulation"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
         <div className="flex items-center justify-center rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shadow-inner shrink-0">
           <MeDoLogo variant="cloud" className="h-10 w-10 rounded-lg" />
         </div>

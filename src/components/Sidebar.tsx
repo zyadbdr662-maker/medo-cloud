@@ -262,6 +262,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [internalCollapsed, setInternalCollapsed] = React.useState(false);
   const isCollapsed =
     externalSetCollapsed !== undefined ? Boolean(externalCollapsed) : internalCollapsed;
+  const [isFloatingDrawerOpen, setIsFloatingDrawerOpen] = React.useState(false);
+  const isDrawerOpen = Boolean(isMobileOpen) || isFloatingDrawerOpen;
+
+  const handleCloseDrawer = React.useCallback(() => {
+    setIsFloatingDrawerOpen(false);
+    if (onCloseMobile) onCloseMobile();
+  }, [onCloseMobile]);
+
+  React.useEffect(() => {
+    const onOpen = () => setIsFloatingDrawerOpen(true);
+    const onClose = () => handleCloseDrawer();
+    const onToggle = () => {
+      if (isMobileOpen) {
+        if (onCloseMobile) onCloseMobile();
+        setIsFloatingDrawerOpen(false);
+      } else {
+        setIsFloatingDrawerOpen((prev) => !prev);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && (isFloatingDrawerOpen || isMobileOpen)) {
+        handleCloseDrawer();
+      }
+    };
+
+    window.addEventListener("open_sidebar_drawer", onOpen);
+    window.addEventListener("close_sidebar_drawer", onClose);
+    window.addEventListener("toggle_sidebar_drawer", onToggle);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("open_sidebar_drawer", onOpen);
+      window.removeEventListener("close_sidebar_drawer", onClose);
+      window.removeEventListener("toggle_sidebar_drawer", onToggle);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [handleCloseDrawer, isFloatingDrawerOpen, isMobileOpen, onCloseMobile]);
 
   const [expandedGroups, setExpandedGroups] = React.useState<string[]>([
     "overview",
@@ -573,19 +609,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       !hasModuleAccess(id, effectiveRole)
     ) {
       navigate("/unauthorized");
-      if (onCloseMobile) onCloseMobile();
+      handleCloseDrawer();
       return;
     }
 
     if (id === "ECOMMERCE") {
       navigate("/ecommerce");
-      if (onCloseMobile) onCloseMobile();
+      handleCloseDrawer();
       return;
     }
 
     if (id === "BRANCHES") {
       navigate("/branches");
-      if (onCloseMobile) onCloseMobile();
+      handleCloseDrawer();
       return;
     }
 
@@ -597,7 +633,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (!isUnlocked) {
       const minPlan = getMinimumPlanForTab(id);
       openUpgradeModal(minPlan, label || id);
-      if (onCloseMobile) onCloseMobile();
+      handleCloseDrawer();
       return;
     }
 
@@ -609,7 +645,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       setActiveTab(id);
     }
 
-    if (onCloseMobile) onCloseMobile();
+    handleCloseDrawer();
   };
 
   const effectivePlanName = effectivePlanConfig.nameAr;
@@ -654,14 +690,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
 
-            {forceExpanded && onCloseMobile ? (
+            {forceExpanded ? (
               <button
                 type="button"
-                onClick={onCloseMobile}
+                onClick={handleCloseDrawer}
                 aria-label="إغلاق القائمة الجانبية"
-                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E3A8A]/40 lg:hidden cursor-pointer transition-colors"
+                title="إغلاق القائمة"
+                className="p-2 rounded-lg text-slate-300 hover:text-white bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#C9A227]/35 cursor-pointer transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4 text-[#C9A227]" />
               </button>
             ) : (
               <button
@@ -708,7 +745,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     type="button"
                     onClick={() => {
                       setActiveTab("SUBSCRIPTION_BILLING" as any);
-                      if (onCloseMobile) onCloseMobile();
+                      handleCloseDrawer();
                     }}
                     title="ترقية الباقة"
                     className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition-colors shrink-0 cursor-pointer whitespace-nowrap"
@@ -725,7 +762,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={() => {
                   setActiveTab("SUBSCRIPTION_BILLING" as any);
-                  if (onCloseMobile) onCloseMobile();
+                  handleCloseDrawer();
                 }}
                 className="w-9 h-9 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 flex items-center justify-center text-[#C9A227] hover:bg-[#C9A227]/25 transition-colors cursor-pointer"
                 title={`الباقة: ${effectivePlanName}`}
@@ -877,7 +914,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {onRefreshSystem && (
             <button
               type="button"
-              onClick={onRefreshSystem}
+              onClick={() => {
+                onRefreshSystem();
+                handleCloseDrawer();
+              }}
               className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A]/50 text-slate-200 text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
               title="تحديث النظام"
             >
@@ -889,7 +929,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {onQuickBackup && canAccessQuickBackup && (
             <button
               type="button"
-              onClick={onQuickBackup}
+              onClick={() => {
+                onQuickBackup();
+                handleCloseDrawer();
+              }}
               className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A]/50 text-slate-200 text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
               title="النسخ الاحتياطي"
             >
@@ -901,7 +944,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {onLogout && (
             <button
               type="button"
-              onClick={onLogout}
+              onClick={() => {
+                handleCloseDrawer();
+                onLogout();
+              }}
               className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
               title="تسجيل الخروج"
             >
@@ -927,28 +973,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Sidebar (lg+) */}
-      <aside
-        className={`hidden lg:flex relative z-20 flex-col h-screen bg-[#0A192F] border-l border-[#1E3A8A]/50 transition-all duration-300 shrink-0 ${
-          isCollapsed ? "w-20" : "w-72"
-        }`}
-      >
-        {renderSidebarContent(false)}
-      </aside>
-
-      {/* Mobile Drawer (< lg) */}
-      {isMobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex justify-start" dir="rtl">
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-80 max-w-[85vw] h-full bg-[#0A192F] border-l border-[#1E3A8A]/50 shadow-2xl flex flex-col transition-transform duration-300 translate-x-0">
-            {renderSidebarContent(true)}
-          </aside>
-        </div>
+      {/* زر فتح القائمة العائمة من يمين الشاشة */}
+      {!isDrawerOpen && (
+        <button
+          type="button"
+          onClick={() => setIsFloatingDrawerOpen(true)}
+          aria-label="فتح القائمة الجانبية العائمة"
+          title="القائمة الرئيسية"
+          className="hidden lg:flex fixed top-24 right-0 z-[60] items-center gap-1.5 pl-3 pr-2 py-2.5 rounded-l-2xl bg-[#112240]/95 hover:bg-[#1E3A8A] border border-r-0 border-[#C9A227]/50 text-[#C9A227] shadow-2xl shadow-black/50 backdrop-blur-md transition-all cursor-pointer group"
+        >
+          <ChevronLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+          <span className="text-xs font-black tracking-wide">القائمة</span>
+        </button>
       )}
+
+      {/* القائمة الجانبية العائمة (Floating Drawer) من يمين الشاشة */}
+      <div
+        className={`fixed inset-0 z-[70] transition-opacity duration-300 ${
+          isDrawerOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        dir="rtl"
+        aria-hidden={!isDrawerOpen}
+      >
+        {/* خلفية التعتيم */}
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-300"
+          onClick={handleCloseDrawer}
+          aria-hidden="true"
+        />
+
+        {/* الدرج العائم المنزلق من يمين الشاشة */}
+        <aside
+          className={`fixed top-0 right-0 bottom-0 z-[71] w-80 max-w-[88vw] h-full bg-[#0A192F] border-l border-[#C9A227]/35 shadow-2xl shadow-black/70 flex flex-col transform transition-transform duration-300 ease-out ${
+            isDrawerOpen ? "translate-x-0" : "translate-x-full"
+          }`}
+        >
+          {renderSidebarContent(true)}
+        </aside>
+      </div>
     </>
   );
 };
