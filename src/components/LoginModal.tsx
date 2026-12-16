@@ -44,6 +44,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       return false;
     }
   });
+  const [linkedBranch, setLinkedBranch] = useState<{
+    id: string;
+    tenant_slug: string;
+    branch_name: string;
+    branch_code: string;
+  } | null>(null);
+  const [isBranchLinkInvalid, setIsBranchLinkInvalid] = useState(false);
+  const [isCheckingBranchLink, setIsCheckingBranchLink] = useState(false);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -85,8 +93,104 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
   }, []);
 
+  // ✅ التحقق من رابط الدخول الخاص بالفرع: /login?tenant=SLUG&branch=CODE&key=TOKEN
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let isMounted = true;
+
+    const verifyBranchLoginLink = async () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const tenantParam = (params.get("tenant") || "").trim().toLowerCase();
+        const branchParam = (params.get("branch") || "").trim();
+        const keyParam = (params.get("key") || "").trim();
+
+        if (!tenantParam || !branchParam || !keyParam) {
+          try {
+            localStorage.removeItem("medo_branch_from_link");
+          } catch {}
+          if (isMounted) {
+            setLinkedBranch(null);
+            setIsBranchLinkInvalid(false);
+            setIsCheckingBranchLink(false);
+          }
+          return;
+        }
+
+        if (isMounted) {
+          setIsCheckingBranchLink(true);
+          setIsBranchLinkInvalid(false);
+        }
+
+        const { data: branchData, error: branchError } = await supabase
+          .from("branches")
+          .select("id, tenant_slug, branch_name, branch_code, branch_access_token, branch_login_enabled")
+          .eq("tenant_slug", tenantParam)
+          .eq("branch_code", branchParam)
+          .eq("branch_access_token", keyParam)
+          .maybeSingle();
+
+        if (!isMounted) return;
+
+        if (branchError || !branchData || branchData.branch_login_enabled === false) {
+          try {
+            localStorage.removeItem("medo_branch_from_link");
+          } catch {}
+          setLinkedBranch(null);
+          setIsBranchLinkInvalid(true);
+          setError("رابط الفرع غير صالح أو موقوف");
+          setIsCheckingBranchLink(false);
+          return;
+        }
+
+        const resolvedTenantSlug = String(branchData.tenant_slug || tenantParam).trim().toLowerCase();
+        const resolvedBranchId = String(branchData.id);
+
+        try {
+          localStorage.setItem("medo_active_tenant_slug", resolvedTenantSlug);
+          localStorage.setItem("active_tenant", resolvedTenantSlug);
+          localStorage.setItem("medo_branch_from_link", resolvedBranchId);
+        } catch {}
+
+        setLinkedBranch({
+          id: resolvedBranchId,
+          tenant_slug: resolvedTenantSlug,
+          branch_name: String(branchData.branch_name || branchParam),
+          branch_code: String(branchData.branch_code || branchParam),
+        });
+        setSelectedBranch(resolvedBranchId);
+        setIsBranchLinkInvalid(false);
+        setIsCheckingBranchLink(false);
+      } catch (err) {
+        console.error("Branch login link verification exception:", err);
+        if (isMounted) {
+          try {
+            localStorage.removeItem("medo_branch_from_link");
+          } catch {}
+          setLinkedBranch(null);
+          setIsBranchLinkInvalid(true);
+          setError("رابط الفرع غير صالح أو موقوف");
+          setIsCheckingBranchLink(false);
+        }
+      }
+    };
+
+    void verifyBranchLoginLink();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCheckingBranchLink) {
+      return;
+    }
+    if (isBranchLinkInvalid) {
+      setError("رابط الفرع غير صالح أو موقوف");
+      return;
+    }
     setError("");
     sessionStorage.removeItem("medo_login_error"); // تنظيف أي رسالة قديمة قبل المحاولة
 
@@ -103,8 +207,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setIsLoading(true);
 
     try {
-      // 1. استخراج slug المنشأة الحالية
+      // 1. استخراج slug المنشأة الحالية (مع تثبيت tenant الخاص برابط الفرع إن وجد)
       const activeSlug =
+        linkedBranch?.tenant_slug ||
         (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
         TenantIsolationService.getActiveTenant() ||
         "medo-tech";
@@ -216,12 +321,59 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         localStorage.setItem("is_tenant_session_active", "true");
       }
 
+      // 5.5 التحقق من صلاحية المستخدم على الفرع المحدد في الرابط (إن وجد)
+      const branchIdFromLink =
+        linkedBranch?.id ||
+        (typeof window !== "undefined" ? localStorage.getItem("medo_branch_from_link") : null);
+
+      if (branchIdFromLink) {
+        let branchUserRecord: { branch_role?: string | null; is_active?: boolean | null } | null = null;
+        try {
+          const { data: buData, error: buError } = await supabase
+            .from("branch_users")
+            .select("branch_role, is_active")
+            .eq("tenant_slug", cleanSlug)
+            .eq("user_email", cleanEmail)
+            .eq("branch_id", branchIdFromLink)
+            .eq("is_active", true)
+            .maybeSingle();
+
+          if (buError) {
+            console.error("Branch user verification error:", buError);
+          } else {
+            branchUserRecord = buData;
+          }
+        } catch (branchErr) {
+          console.error("Branch user verification exception:", branchErr);
+        }
+
+        if (!branchUserRecord || branchUserRecord.is_active !== true) {
+          const branchDeniedMsg = "غير مصرح لك بالدخول إلى هذا الفرع";
+          try {
+            sessionStorage.setItem("medo_login_error", branchDeniedMsg);
+            localStorage.removeItem("medo_active_branch_id");
+            await supabase.auth.signOut();
+          } catch {}
+          throw new Error(branchDeniedMsg);
+        }
+
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem("medo_active_branch_id", String(branchIdFromLink));
+          } catch {}
+        }
+      }
+
       // 6. إنشاء كائن ERPUser بناءً على السجل المجلوب
       let mappedRole = userRecord.role;
       if (mappedRole === "TENANT_ADMIN") mappedRole = "MANAGER";
 
       const resolvedBranchId =
-        userRecord.default_branch_id || selectedBranch || availableBranches[0]?.id || "branch-main";
+        branchIdFromLink ||
+        userRecord.default_branch_id ||
+        selectedBranch ||
+        availableBranches[0]?.id ||
+        "branch-main";
 
       const authenticatedUser: ERPUser = {
         id: String(userRecord.id || authData?.user?.id || `usr-${Date.now()}`),
@@ -230,6 +382,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         email: userRecord.email,
         role: mappedRole || "MANAGER",
         branch:
+          linkedBranch?.branch_name ||
           availableBranches.find((b) => b.id === resolvedBranchId)?.nameAr ||
           availableBranches[0]?.nameAr ||
           "الفرع الرئيسي",
@@ -438,6 +591,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           {activeTenantSlug && activeTenantSlug !== "medo-tech" ? `تسجيل دخول منشأة (${activeTenantSlug})` : "تسجيل دخول الموظف"}
         </h2>
         <p className="text-xs text-blue-400 font-bold">منظومة MeDo ERP السحابية السيادية</p>
+        {linkedBranch && (
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#0A192F] border border-[#C9A227]/60 text-[#C9A227] text-xs font-bold shadow-sm">
+            <Building2 className="w-3.5 h-3.5 text-[#C9A227]" />
+            <span>الفرع: {linkedBranch.branch_name}</span>
+          </div>
+        )}
         {activeTenantSlug && activeTenantSlug !== "medo-tech" ? (
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-300 text-xs font-bold">
             <Building2 className="w-3.5 h-3.5 text-blue-400" />
@@ -508,7 +667,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           </div>
         </div>
 
-        {availableBranches.length > 0 && (
+        {!linkedBranch && availableBranches.length > 0 && (
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-300 block">الفرع التشغيلي</label>
             <div className="relative">
@@ -542,7 +701,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || isCheckingBranchLink || isBranchLinkInvalid}
           className="w-full py-3 bg-gradient-to-r from-blue-600 to-[#0A6ED1] hover:from-blue-500 hover:to-blue-600 text-white font-bold rounded-xl shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 text-sm border border-blue-400/40"
         >
           {isLoading ? (

@@ -356,23 +356,27 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             .eq("tenant_slug", tenantSlug);
 
           if (!error && Array.isArray(data) && data.length > 0) {
-            const mappedProducts: InventoryItem[] = data.map((row: any) => ({
-              id: String(row.id),
-              code: String(row.sku || row.code || row.id),
-              sku: String(row.sku || row.code || ""),
-              nameAr: String(row.name_ar || row.name || "صنف"),
-              nameEn: String(row.name_en || row.name || ""),
-              name: String(row.name || row.name_ar || "صنف"),
-              category: String(row.category_name || row.category || "عام"),
-              unit: String(row.unit || "حبة"),
-              purchasePrice: Number(row.cost_price ?? row.purchase_price ?? 0) || 0,
-              sellingPrice: Number(row.selling_price ?? row.sale_price ?? 0) || 0,
-              quantityOnHand: Number(row.quantity ?? row.quantity_on_hand ?? 0) || 0,
-              reorderLevel: Number(row.reorder_level ?? 5) || 5,
-              currency: (row.currency || "YER_SANAA") as any,
-              isActive: row.is_active ?? true,
-              isPublished: row.is_published ?? true,
-            }));
+            const mappedProducts: InventoryItem[] = data.map((row: any) => {
+              const costVal = Number(row.cost_price ?? row.purchase_price ?? 0) || 0;
+              return {
+                id: String(row.id),
+                code: String(row.sku || row.code || row.id),
+                sku: String(row.sku || row.code || ""),
+                nameAr: String(row.name_ar || row.name || "صنف"),
+                nameEn: String(row.name_en || row.name || ""),
+                name: String(row.name || row.name_ar || "صنف"),
+                category: String(row.category_name || row.category || "عام"),
+                unit: String(row.unit || "حبة"),
+                purchasePrice: costVal,
+                costPrice: costVal,
+                sellingPrice: Number(row.selling_price ?? row.sale_price ?? 0) || 0,
+                quantityOnHand: Number(row.quantity ?? row.quantity_on_hand ?? 0) || 0,
+                minStockThreshold: Number(row.min_stock_threshold ?? row.reorder_level ?? 5) || 5,
+                currency: (row.currency || "YER_SANAA") as any,
+                warehouseLocation: String(row.warehouse_location || "المستودع الرئيسي"),
+                status: row.is_active === false ? "INACTIVE" : "ACTIVE",
+              };
+            });
             await saveProducts(mappedProducts, tenantSlug);
             if (mounted && propInventoryItems.length === 0) {
               setCachedProducts(mappedProducts);
@@ -4513,10 +4517,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 costPrice: costPriceNum,
                 sellingPrice: sellingPriceNum,
                 quantityOnHand: openingStockNum,
-                reorderLevel: 5,
+                minStockThreshold: 5,
                 currency: invCurrency || displayCurrency || "YER_SANAA",
-                isActive: true,
-                isPublished: true,
+                warehouseLocation: "المستودع الرئيسي",
+                status: "ACTIVE",
               };
 
               setFastAddedProducts((prev) => [
@@ -4553,7 +4557,6 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                   quantity: 1,
                   unitPrice: convertedPrice,
                   total: convertedPrice,
-                  notes: newItem.code,
                 };
                 setInvItems((prev) => {
                   const safePrev = Array.isArray(prev) ? prev : [];

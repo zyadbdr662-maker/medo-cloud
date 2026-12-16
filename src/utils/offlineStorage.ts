@@ -1,6 +1,6 @@
 import localforage from "localforage";
 import { InventoryItem, Invoice } from "../types/erp";
-import { createInvoice } from "./invoiceService";
+import { createInvoice } from "../services/invoiceService";
 import {
   OFFLINE_SALES_UPDATED_EVENT,
   PENDING_OFFLINE_SALES_KEY,
