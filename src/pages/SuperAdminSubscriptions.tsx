@@ -56,6 +56,7 @@ import {
 import { supabase } from "../lib/supabaseClient";
 import { SystemBackupPanel } from "../components/modules/SystemBackupPanel";
 import { MarketingAdminView } from "../components/MarketingAdminView";
+import { UnifiedUsersRolesView } from "../components/UnifiedUsersRolesView";
 import {
   StorePublishRequestRecord,
   approveStorePublishRequest,
@@ -3116,7 +3117,7 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const [searchParams] = useSearchParams();
   // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام)
   const [activeMainTab, setActiveMainTab] = useState<
-    "overview" | "registrations" | "private_tenants" | "stores" | "billing" | "finance" | "modules" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
+    "overview" | "registrations" | "private_tenants" | "stores" | "users_roles" | "billing" | "finance" | "modules" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
   >(() => {
     const tab = searchParams.get("tab");
     if (tab === "project-map") return "project_map";
@@ -5502,6 +5503,11 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   badgeClass: "bg-rose-600 text-white",
                 },
                 {
+                  id: "users_roles",
+                  label: "المستخدمون والأدوار",
+                  icon: <Users className="w-4 h-4 shrink-0" />,
+                },
+                {
                   id: "billing",
                   label: `الفواتير والمدفوعات (${payments.length})`,
                   icon: <Receipt className="w-4 h-4 shrink-0" />,
@@ -5653,6 +5659,18 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
               {publishRequests.length}
             </span>
           )}
+        </button>
+
+        <button
+          onClick={() => setActiveMainTab("users_roles")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "users_roles"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <Users className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
+          <span>المستخدمون والأدوار</span>
         </button>
 
         <button
@@ -6991,6 +7009,33 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           تبويب إدارة الموقع التسويقي (Marketing CMS)
           ======================================================== */}
       {activeMainTab === "marketing" && <MarketingAdminView />}
+
+      {/* ========================================================
+          تبويب إدارة المستخدمين والأدوار والصلاحيات الموحدة للمنشآت
+          ======================================================== */}
+      {activeMainTab === "users_roles" && (
+        <UnifiedUsersRolesView
+          isOwnerMode
+          tenantOptions={Array.from(
+            [
+              ...subscriptions.map((s) => ({
+                slug: String(s.tenant_slug || "").trim().toLowerCase(),
+                name: String(s.tenant_name || s.tenant_slug || "").trim(),
+              })),
+              ...privatePharmacies.map((ph) => ({
+                slug: String(ph.tenant_slug || "").trim().toLowerCase(),
+                name: String(ph.pharmacy_name || ph.tenant_slug || "").trim(),
+              })),
+            ]
+              .filter((item) => Boolean(item.slug))
+              .reduce((map, item) => {
+                if (!map.has(item.slug)) map.set(item.slug, item);
+                return map;
+              }, new Map<string, { slug: string; name: string }>())
+              .values()
+          )}
+        />
+      )}
 
       {/* ========================================================
           تبويب 1B: طلبات التسجيل الواردة من الموقع (Registration Requests)
