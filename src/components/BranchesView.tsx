@@ -17,12 +17,85 @@ import {
   Layers,
   ShieldCheck,
   Activity,
+  Copy,
+  Check,
+  ExternalLink,
+  QrCode,
+  Link2,
+  Power,
+  Sparkles,
+  AlertCircle,
+  Users,
+  Trash2,
+  UserPlus,
+  Info,
+  Mail,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { WindowModal } from "./ui/WindowModal";
 import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { formatMoney } from "../services/erpStorage";
+import { useActiveBranch } from "../hooks/useActiveBranch";
 import { Branch, Invoice, JournalEntry, CurrencyCode } from "../types/erp";
+
+interface BranchWithLink extends Branch {
+  branchAccessToken?: string;
+  branchLoginEnabled?: boolean;
+}
+
+type BranchRoleType =
+  | "branch_manager"
+  | "branch_accountant"
+  | "cashier"
+  | "branch_viewer";
+
+interface BranchUserRecord {
+  id: string;
+  tenant_slug: string;
+  user_email: string;
+  branch_id: string;
+  branch_role: BranchRoleType;
+  is_active: boolean;
+  created_at?: string | null;
+}
+
+const BRANCH_ROLE_OPTIONS: { value: BranchRoleType; label: string }[] = [
+  { value: "branch_manager", label: "مدير فرع" },
+  { value: "branch_accountant", label: "محاسب فرع" },
+  { value: "cashier", label: "كاشير" },
+  { value: "branch_viewer", label: "مشاهد" },
+];
+
+const normalizeRoleValue = (raw: unknown): BranchRoleType => {
+  const val = String(raw || "").trim().toLowerCase();
+  if (
+    val === "branch_manager" ||
+    val === "branch_accountant" ||
+    val === "cashier" ||
+    val === "branch_viewer"
+  ) {
+    return val;
+  }
+  return "cashier";
+};
+
+const generateBranchToken = (): string => {
+  try {
+    const raw =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+    return raw.replace(/-/g, "");
+  } catch {
+    return `${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
+  }
+};
+
+const buildBranchLink = (slug: string, code: string, token: string): string => {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  return `${origin}/login?tenant=${encodeURIComponent(slug)}&branch=${encodeURIComponent(code)}&key=${encodeURIComponent(token)}`;
+};
 
 interface BranchesViewProps {
   branches?: Branch[];
@@ -57,11 +130,38 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
     ).trim().toLowerCase();
   });
 
-  const [branches, setBranches] = useState<Branch[]>(propBranches);
+  const { canWriteBranchData } = useActiveBranch();
+
+  const [branches, setBranches] = useState<BranchWithLink[]>(propBranches as BranchWithLink[]);
   const [invoices, setInvoices] = useState<Invoice[]>(propInvoices);
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(propJournalEntries);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedBranchForDetails, setSelectedBranchForDetails] = useState<Branch | null>(null);
+  const [selectedBranchForDetails, setSelectedBranchForDetails] = useState<BranchWithLink | null>(null);
+
+  // Branch Team Management State
+  const [branchUsersByBranch, setBranchUsersByBranch] = useState<Record<string, BranchUserRecord[]>>({});
+  const [teamModalBranch, setTeamModalBranch] = useState<BranchWithLink | null>(null);
+  const [teamMembers, setTeamMembers] = useState<BranchUserRecord[]>([]);
+  const [isLoadingTeam, setIsLoadingTeam] = useState(false);
+  const [newMemberEmail, setNewMemberEmail] = useState("");
+  const [newMemberRole, setNewMemberRole] = useState<BranchRoleType>("cashier");
+  const [isSavingMember, setIsSavingMember] = useState(false);
+  const [teamFeedback, setTeamFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [confirmDeleteMemberId, setConfirmDeleteMemberId] = useState<string | null>(null);
+  const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
+
+  // Branch Link & QR UI State
+  const [copiedBranchId, setCopiedBranchId] = useState<string | null>(null);
+  const [isGeneratingMissingTokens, setIsGeneratingMissingTokens] = useState(false);
+  const [togglingBranchId, setTogglingBranchId] = useState<string | null>(null);
+  const [linkActionFeedback, setLinkActionFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [qrModalBranch, setQrModalBranch] = useState<BranchWithLink | null>(null);
 
   // Add Branch Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -79,25 +179,63 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
       const slug = activeSlug;
       if (!slug) return;
 
-      const { data: bData } = await supabase
+      const { data: bData, error: bError } = await supabase
         .from("branches")
         .select("*")
         .eq("tenant_slug", slug);
 
-      if (bData && bData.length > 0) {
-        const mappedBranches: Branch[] = bData.map((b: any) => ({
-          id: b.id || b.branch_id || `br-${Math.random()}`,
-          code: b.branch_code || b.code || `BR-${b.id || "1"}`,
-          nameAr: b.branch_name || b.name_ar || b.nameAr || "فرع رئيسي",
-          nameEn: b.name_en || b.nameEn || b.branch_name || "",
-          city: b.city || "",
-          address: b.address || "",
-          phone: b.phone || "",
-          managerName: b.manager_name || b.managerName || "",
-          currency: (b.currency as Branch["currency"]) || "YER_SANAA",
-          status: b.status || (b.is_active === false ? "INACTIVE" : "ACTIVE"),
-        }));
+      if (bError) {
+        console.warn("Failed to fetch branches from Supabase:", bError);
+      }
+
+      const rawBranches = Array.isArray(bData) ? bData : [];
+      if (rawBranches.length > 0) {
+        const mappedBranches: BranchWithLink[] = await Promise.all(
+          rawBranches.map(async (b: any) => {
+            const branchId = String(b.id || b.branch_id || `br-${Math.random()}`);
+            let accessToken = typeof b.branch_access_token === "string" ? b.branch_access_token.trim() : "";
+            const loginEnabled = b.branch_login_enabled !== false;
+
+            // إصلاح تلقائي للفروع القديمة التي تفتقد branch_access_token
+            if (!accessToken && b.id) {
+              const generatedToken = generateBranchToken();
+              try {
+                const { error: updateErr } = await supabase
+                  .from("branches")
+                  .update({
+                    branch_access_token: generatedToken,
+                    branch_login_enabled: b.branch_login_enabled ?? true,
+                  })
+                  .eq("tenant_slug", slug)
+                  .eq("id", b.id);
+
+                if (!updateErr) {
+                  accessToken = generatedToken;
+                }
+              } catch (tokenErr) {
+                console.warn("Failed to backfill branch token:", tokenErr);
+              }
+            }
+
+            return {
+              id: branchId,
+              code: b.branch_code || b.code || `BR-${b.id || "1"}`,
+              nameAr: b.branch_name || b.name_ar || b.nameAr || "فرع رئيسي",
+              nameEn: b.name_en || b.nameEn || b.branch_name || "",
+              city: b.city || "",
+              address: b.address || "",
+              phone: b.phone || "",
+              managerName: b.manager_name || b.managerName || "",
+              currency: (b.currency as Branch["currency"]) || "YER_SANAA",
+              status: b.status || (b.is_active === false ? "INACTIVE" : "ACTIVE"),
+              branchAccessToken: accessToken,
+              branchLoginEnabled: loginEnabled,
+            };
+          })
+        );
         setBranches(mappedBranches);
+      } else {
+        setBranches([]);
       }
 
       const { data: invData } = await supabase
@@ -107,8 +245,9 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         .order("created_at", { ascending: false })
         .limit(200);
 
-      if (invData && invData.length > 0) {
-        const mappedInvoices: Invoice[] = invData.map((inv: any) => ({
+      const safeInvData = Array.isArray(invData) ? invData : [];
+      if (safeInvData.length > 0) {
+        const mappedInvoices: Invoice[] = safeInvData.map((inv: any) => ({
           id: inv.id,
           invoiceNumber: inv.invoice_number || inv.invoiceNumber || `INV-${inv.id}`,
           type: inv.type || "SALES",
@@ -125,6 +264,38 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
           branchId: inv.branch_id || inv.branchId || "branch-main",
         }));
         setInvoices(mappedInvoices);
+      }
+
+      // جلب فريق الموظفين لكل فرع لحساب العدد في البطاقات
+      try {
+        const { data: buData, error: buErr } = await supabase
+          .from("branch_users")
+          .select("*")
+          .eq("tenant_slug", slug);
+
+        if (!buErr && Array.isArray(buData)) {
+          const grouped: Record<string, BranchUserRecord[]> = {};
+          for (const row of buData as any[]) {
+            const bId = String(row?.branch_id || "").trim();
+            if (!bId) continue;
+            if (!grouped[bId]) grouped[bId] = [];
+            grouped[bId].push({
+              id: String(row.id),
+              tenant_slug: String(row.tenant_slug || slug),
+              user_email: String(row.user_email || ""),
+              branch_id: bId,
+              branch_role: normalizeRoleValue(row.branch_role),
+              is_active: row.is_active !== false,
+              created_at: row.created_at ? String(row.created_at) : null,
+            });
+          }
+          setBranchUsersByBranch(grouped);
+        } else {
+          setBranchUsersByBranch({});
+        }
+      } catch (buCatchErr) {
+        console.warn("Failed to fetch branch_users:", buCatchErr);
+        setBranchUsersByBranch({});
       }
     } catch (err) {
       console.warn("Failed to fetch branch data from Supabase:", err);
@@ -167,6 +338,457 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
     return map;
   }, [branches, invoices]);
 
+  // نسخ رابط الفرع
+  const handleCopyBranchLink = async (branch: BranchWithLink) => {
+    const token = (branch.branchAccessToken || "").trim();
+    if (!token) {
+      setLinkActionFeedback({
+        type: "error",
+        message: `الفرع "${branch.nameAr}" لا يملك توكن دخول بعد. اضغط "توليد روابط مفقودة" أولاً.`,
+      });
+      return;
+    }
+    const link = buildBranchLink(activeSlug, branch.code, token);
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(link);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = link;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      setCopiedBranchId(branch.id);
+      setTimeout(() => {
+        setCopiedBranchId((prev) => (prev === branch.id ? null : prev));
+      }, 2500);
+    } catch {
+      setLinkActionFeedback({
+        type: "error",
+        message: "تعذر النسخ التلقائي للحافظة، يمكنك تحديد الرابط ونسخه يدوياً.",
+      });
+    }
+  };
+
+  // فتح رابط الفرع في تبويب جديد
+  const handleOpenBranchLink = (branch: BranchWithLink) => {
+    const token = (branch.branchAccessToken || "").trim();
+    if (!token) {
+      setLinkActionFeedback({
+        type: "error",
+        message: `الفرع "${branch.nameAr}" لا يملك رابط دخول صالحاً بعد.`,
+      });
+      return;
+    }
+    const link = buildBranchLink(activeSlug, branch.code, token);
+    window.open(link, "_blank", "noopener,noreferrer");
+  };
+
+  // توليد التوكنات المفقودة لجميع الفروع القديمة
+  const handleGenerateMissingTokens = async () => {
+    setIsGeneratingMissingTokens(true);
+    setLinkActionFeedback(null);
+
+    try {
+      const { data: currentRows, error: fetchErr } = await supabase
+        .from("branches")
+        .select("*")
+        .eq("tenant_slug", activeSlug);
+
+      if (fetchErr) {
+        setLinkActionFeedback({
+          type: "error",
+          message: `تعذر جلب الفروع: ${fetchErr.message}`,
+        });
+        return;
+      }
+
+      const rows = Array.isArray(currentRows) ? currentRows : [];
+      const missingRows = rows.filter(
+        (r: any) => !r.branch_access_token || !String(r.branch_access_token).trim()
+      );
+
+      if (missingRows.length === 0) {
+        setLinkActionFeedback({
+          type: "success",
+          message: "جميع الفروع تملك روابط وتوكنات دخول مفعّلة بالفعل.",
+        });
+        return;
+      }
+
+      let updatedCount = 0;
+      const updatedMap: Record<string, string> = {};
+
+      for (const row of missingRows) {
+        const newToken = generateBranchToken();
+        const { error: updateErr } = await supabase
+          .from("branches")
+          .update({
+            branch_access_token: newToken,
+            branch_login_enabled: row.branch_login_enabled ?? true,
+          })
+          .eq("tenant_slug", activeSlug)
+          .eq("id", row.id);
+
+        if (updateErr) {
+          setLinkActionFeedback({
+            type: "error",
+            message: `فشل توليد رابط للفرع (${row.branch_name || row.id}): ${updateErr.message}`,
+          });
+          return;
+        }
+        updatedCount += 1;
+        updatedMap[String(row.id)] = newToken;
+      }
+
+      setBranches((prev) =>
+        prev.map((b) =>
+          updatedMap[b.id]
+            ? {
+                ...b,
+                branchAccessToken: updatedMap[b.id],
+                branchLoginEnabled: b.branchLoginEnabled ?? true,
+              }
+            : b
+        )
+      );
+
+      setLinkActionFeedback({
+        type: "success",
+        message: `تم توليد وحفظ روابط الدخول لـ ${updatedCount} فرع بنجاح.`,
+      });
+    } catch (err: any) {
+      setLinkActionFeedback({
+        type: "error",
+        message: `حدث خطأ غير متوقع أثناء توليد الروابط: ${err?.message || "خطأ غير معروف"}`,
+      });
+    } finally {
+      setIsGeneratingMissingTokens(false);
+    }
+  };
+
+  // تفعيل / إيقاف رابط الدخول الخاص بالفرع
+  const handleToggleBranchLogin = async (branch: BranchWithLink) => {
+    const nextEnabled = !(branch.branchLoginEnabled !== false);
+    setTogglingBranchId(branch.id);
+    setLinkActionFeedback(null);
+
+    try {
+      const { error } = await supabase
+        .from("branches")
+        .update({ branch_login_enabled: nextEnabled })
+        .eq("tenant_slug", activeSlug)
+        .eq("id", branch.id);
+
+      if (error) {
+        setLinkActionFeedback({
+          type: "error",
+          message: `فشل تحديث حالة رابط الفرع "${branch.nameAr}": ${error.message}`,
+        });
+        return;
+      }
+
+      setBranches((prev) =>
+        prev.map((b) =>
+          b.id === branch.id ? { ...b, branchLoginEnabled: nextEnabled } : b
+        )
+      );
+      setLinkActionFeedback({
+        type: "success",
+        message: nextEnabled
+          ? `تم تفعيل رابط الدخول لفرع "${branch.nameAr}".`
+          : `تم إيقاف رابط الدخول لفرع "${branch.nameAr}".`,
+      });
+    } catch (err: any) {
+      setLinkActionFeedback({
+        type: "error",
+        message: `فشل تحديث حالة الرابط: ${err?.message || "خطأ غير معروف"}`,
+      });
+    } finally {
+      setTogglingBranchId(null);
+    }
+  };
+
+  // جلب قائمة موظفي فرع محدد من branch_users
+  const fetchTeamForBranch = useCallback(
+    async (branchId: string) => {
+      setIsLoadingTeam(true);
+      try {
+        const { data, error } = await supabase
+          .from("branch_users")
+          .select("*")
+          .eq("tenant_slug", activeSlug)
+          .eq("branch_id", branchId)
+          .order("created_at", { ascending: false });
+
+        if (error) {
+          setTeamFeedback({
+            type: "error",
+            message: `تعذر جلب فريق الفرع: ${error.message}`,
+          });
+          setTeamMembers([]);
+          return;
+        }
+
+        const safeRows = Array.isArray(data) ? data : [];
+        const mapped: BranchUserRecord[] = safeRows.map((row: any) => ({
+          id: String(row.id),
+          tenant_slug: String(row.tenant_slug || activeSlug),
+          user_email: String(row.user_email || ""),
+          branch_id: String(row.branch_id || branchId),
+          branch_role: normalizeRoleValue(row.branch_role),
+          is_active: row.is_active !== false,
+          created_at: row.created_at ? String(row.created_at) : null,
+        }));
+
+        setTeamMembers(mapped);
+        setBranchUsersByBranch((prev) => ({
+          ...prev,
+          [branchId]: mapped,
+        }));
+      } catch (err: any) {
+        setTeamFeedback({
+          type: "error",
+          message: `حدث خطأ غير متوقع أثناء جلب الفريق: ${err?.message || "خطأ غير معروف"}`,
+        });
+        setTeamMembers([]);
+      } finally {
+        setIsLoadingTeam(false);
+      }
+    },
+    [activeSlug]
+  );
+
+  const handleOpenTeamModal = (branch: BranchWithLink) => {
+    setTeamModalBranch(branch);
+    setNewMemberEmail("");
+    setNewMemberRole("cashier");
+    setTeamFeedback(null);
+    setConfirmDeleteMemberId(null);
+    void fetchTeamForBranch(branch.id);
+  };
+
+  // إضافة موظف للفرع أو تحديث دوره إذا كان موجوداً لنفس الفرع
+  const handleAddBranchMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teamModalBranch) return;
+
+    const cleanEmail = newMemberEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setTeamFeedback({
+        type: "error",
+        message: "يرجى إدخال بريد إلكتروني صحيح للموظف.",
+      });
+      return;
+    }
+
+    setIsSavingMember(true);
+    setTeamFeedback(null);
+
+    try {
+      // التحقق من وجود الموظف مسبقاً لنفس الفرع عبر maybeSingle()
+      const { data: existing, error: checkErr } = await supabase
+        .from("branch_users")
+        .select("id, branch_role, is_active")
+        .eq("tenant_slug", activeSlug)
+        .eq("user_email", cleanEmail)
+        .eq("branch_id", teamModalBranch.id)
+        .maybeSingle();
+
+      if (checkErr) {
+        setTeamFeedback({
+          type: "error",
+          message: `تعذر التحقق من سجل الموظف: ${checkErr.message}`,
+        });
+        return;
+      }
+
+      if (existing?.id) {
+        const { error: updateErr } = await supabase
+          .from("branch_users")
+          .update({
+            branch_role: newMemberRole,
+            is_active: true,
+          })
+          .eq("tenant_slug", activeSlug)
+          .eq("id", existing.id);
+
+        if (updateErr) {
+          setTeamFeedback({
+            type: "error",
+            message: `فشل تحديث دور الموظف: ${updateErr.message}`,
+          });
+          return;
+        }
+      } else {
+        const payload = {
+          tenant_slug: activeSlug,
+          branch_id: teamModalBranch.id,
+          user_email: cleanEmail,
+          branch_role: newMemberRole,
+          is_active: true,
+        };
+
+        let { error: upsertErr } = await supabase
+          .from("branch_users")
+          .upsert([payload], { onConflict: "tenant_slug,user_email,branch_id" })
+          .select()
+          .maybeSingle();
+
+        // احتياطي في حال عدم وجود قيد فريد مركب في قاعدة البيانات
+        if (upsertErr && String(upsertErr.code || "") === "42P10") {
+          const insertRes = await supabase
+            .from("branch_users")
+            .insert([payload])
+            .select()
+            .maybeSingle();
+          upsertErr = insertRes.error;
+        }
+
+        if (upsertErr) {
+          setTeamFeedback({
+            type: "error",
+            message: `فشل إضافة الموظف: ${upsertErr.message}`,
+          });
+          return;
+        }
+      }
+
+      setNewMemberEmail("");
+      await fetchTeamForBranch(teamModalBranch.id);
+      setTeamFeedback({
+        type: "success",
+        message: `✅ تم إضافة الموظف لفرع ${teamModalBranch.nameAr}`,
+      });
+    } catch (err: any) {
+      setTeamFeedback({
+        type: "error",
+        message: `حدث خطأ غير متوقع أثناء حفظ الموظف: ${err?.message || "خطأ غير معروف"}`,
+      });
+    } finally {
+      setIsSavingMember(false);
+    }
+  };
+
+  // تغيير دور موظف داخل الفرع
+  const handleChangeMemberRole = async (
+    member: BranchUserRecord,
+    nextRole: BranchRoleType
+  ) => {
+    if (!teamModalBranch || member.branch_role === nextRole) return;
+    setUpdatingMemberId(member.id);
+    setTeamFeedback(null);
+
+    try {
+      const { error } = await supabase
+        .from("branch_users")
+        .update({ branch_role: nextRole })
+        .eq("tenant_slug", activeSlug)
+        .eq("id", member.id);
+
+      if (error) {
+        setTeamFeedback({
+          type: "error",
+          message: `فشل تغيير دور "${member.user_email}": ${error.message}`,
+        });
+        return;
+      }
+
+      await fetchTeamForBranch(teamModalBranch.id);
+      setTeamFeedback({
+        type: "success",
+        message: `تم تحديث دور "${member.user_email}" بنجاح.`,
+      });
+    } catch (err: any) {
+      setTeamFeedback({
+        type: "error",
+        message: `تعذر تحديث الدور: ${err?.message || "خطأ غير معروف"}`,
+      });
+    } finally {
+      setUpdatingMemberId(null);
+    }
+  };
+
+  // تبديل حالة التفعيل/الإيقاف لموظف الفرع
+  const handleToggleMemberActive = async (member: BranchUserRecord) => {
+    if (!teamModalBranch) return;
+    setUpdatingMemberId(member.id);
+    setTeamFeedback(null);
+    const nextActive = !member.is_active;
+
+    try {
+      const { error } = await supabase
+        .from("branch_users")
+        .update({ is_active: nextActive })
+        .eq("tenant_slug", activeSlug)
+        .eq("id", member.id);
+
+      if (error) {
+        setTeamFeedback({
+          type: "error",
+          message: `فشل تحديث حالة "${member.user_email}": ${error.message}`,
+        });
+        return;
+      }
+
+      await fetchTeamForBranch(teamModalBranch.id);
+      setTeamFeedback({
+        type: "success",
+        message: nextActive
+          ? `تم تفعيل صلاحية "${member.user_email}".`
+          : `تم إيقاف صلاحية "${member.user_email}".`,
+      });
+    } catch (err: any) {
+      setTeamFeedback({
+        type: "error",
+        message: `تعذر تحديث حالة الموظف: ${err?.message || "خطأ غير معروف"}`,
+      });
+    } finally {
+      setUpdatingMemberId(null);
+    }
+  };
+
+  // حذف موظف من الفرع بعد التأكيد
+  const handleDeleteMember = async (member: BranchUserRecord) => {
+    if (!teamModalBranch) return;
+    setUpdatingMemberId(member.id);
+    setTeamFeedback(null);
+
+    try {
+      const { error } = await supabase
+        .from("branch_users")
+        .delete()
+        .eq("tenant_slug", activeSlug)
+        .eq("id", member.id);
+
+      if (error) {
+        setTeamFeedback({
+          type: "error",
+          message: `فشل حذف "${member.user_email}": ${error.message}`,
+        });
+        return;
+      }
+
+      setConfirmDeleteMemberId(null);
+      await fetchTeamForBranch(teamModalBranch.id);
+      setTeamFeedback({
+        type: "success",
+        message: `تم حذف "${member.user_email}" من فريق الفرع.`,
+      });
+    } catch (err: any) {
+      setTeamFeedback({
+        type: "error",
+        message: `تعذر حذف الموظف: ${err?.message || "خطأ غير معروف"}`,
+      });
+    } finally {
+      setUpdatingMemberId(null);
+    }
+  };
+
   // Handle adding new branch
   const handleCreateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -178,7 +800,9 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
     setIsSaving(true);
 
     try {
-      const newBranch: Branch = {
+      const token = generateBranchToken();
+
+      const newBranch: BranchWithLink = {
         id: `br-${Date.now()}`,
         code: `BR-${branches.length + 1}`,
         nameAr: newBranchName.trim(),
@@ -189,6 +813,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         managerName: newBranchManager.trim(),
         currency: "YER_SANAA",
         status: "ACTIVE",
+        branchAccessToken: token,
+        branchLoginEnabled: true,
       };
 
       // Save to Supabase with strict error verification
@@ -200,6 +826,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         address: [newBranch.city, newBranch.address].filter(Boolean).join(" - ") || null,
         phone: newBranch.phone || null,
         is_active: true,
+        branch_access_token: token,
+        branch_login_enabled: true,
       };
 
       let { data, error } = await supabase
@@ -223,6 +851,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
               manager_name: newBranch.managerName,
               status: "ACTIVE",
               is_active: true,
+              branch_access_token: token,
+              branch_login_enabled: true,
             },
           ])
           .select()
@@ -237,17 +867,23 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         return;
       }
 
-      const savedBranch: Branch = data
+      const savedBranch: BranchWithLink = data
         ? {
             ...newBranch,
             id: data.id || newBranch.id,
             code: data.branch_code || data.code || newBranch.code,
             nameAr: data.branch_name || data.name_ar || newBranch.nameAr,
+            branchAccessToken: data.branch_access_token || token,
+            branchLoginEnabled: data.branch_login_enabled !== false,
           }
         : newBranch;
 
       setBranches((prev) => [savedBranch, ...prev]);
       if (onSaveBranch) onSaveBranch(savedBranch);
+      setLinkActionFeedback({
+        type: "success",
+        message: `تم إنشاء فرع "${savedBranch.nameAr}" وتوليد رابط الدخول الخاص به تلقائياً.`,
+      });
 
       // Reset form
       setNewBranchName("");
@@ -303,21 +939,61 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              setFormError(null);
-              setIsAddModalOpen(true);
-            }}
-            className="px-4 py-2.5 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black rounded-xl text-xs flex items-center gap-2 transition-all shadow-lg cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة فرع جديد</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {canWriteBranchData && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleGenerateMissingTokens()}
+                disabled={isGeneratingMissingTokens}
+                className="px-3.5 py-2.5 bg-[#0A192F] hover:bg-[#1E3A8A]/50 text-[#C9A227] font-bold rounded-xl text-xs flex items-center gap-2 border border-[#C9A227]/40 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles className={`w-4 h-4 ${isGeneratingMissingTokens ? "animate-spin" : ""}`} />
+                <span>{isGeneratingMissingTokens ? "جاري التوليد..." : "توليد روابط مفقودة"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError(null);
+                  setIsAddModalOpen(true);
+                }}
+                className="px-4 py-2.5 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black rounded-xl text-xs flex items-center gap-2 transition-all shadow-lg cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة فرع جديد</span>
+              </button>
+            </>
+          )}
           <BackButton variant="close" />
         </div>
       </div>
+
+      {linkActionFeedback && (
+        <div
+          className={`rounded-xl px-4 py-3 text-xs font-bold flex items-center justify-between gap-3 border ${
+            linkActionFeedback.type === "success"
+              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+              : "bg-rose-500/15 border-rose-500/40 text-rose-200"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {linkActionFeedback.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            )}
+            <span>{linkActionFeedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLinkActionFeedback(null)}
+            className="text-slate-300 hover:text-white cursor-pointer"
+            aria-label="إغلاق التنبيه"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* KPI Overview Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -379,6 +1055,13 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         {filteredBranches.map((branch) => {
           const metrics = branchMetrics[branch.id] || { salesTotal: 0, purchaseTotal: 0, count: 0 };
           const isActive = branch.status !== "INACTIVE";
+          const hasToken = Boolean(branch.branchAccessToken && branch.branchAccessToken.trim());
+          const isLinkEnabled = branch.branchLoginEnabled !== false;
+          const branchLink = hasToken
+            ? buildBranchLink(activeSlug, branch.code, branch.branchAccessToken || "")
+            : "";
+          const isCopied = copiedBranchId === branch.id;
+          const isToggling = togglingBranchId === branch.id;
 
           return (
             <div
@@ -393,7 +1076,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                     </div>
                     <div>
                       <h3 className="font-bold text-white text-base">{branch.nameAr}</h3>
-                      <div className="flex items-center gap-2 mt-1">
+                      <div className="flex items-center flex-wrap gap-1.5 mt-1">
                         <span className="text-[10px] font-mono text-[#C9A227] bg-[#C9A227]/10 px-2 py-0.5 rounded border border-[#C9A227]/30">
                           {branch.code}
                         </span>
@@ -406,9 +1089,105 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                         >
                           {isActive ? "نشط" : "موقوف"}
                         </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            isLinkEnabled
+                              ? "bg-[#C9A227]/15 text-[#C9A227] border-[#C9A227]/30"
+                              : "bg-slate-700/40 text-slate-400 border-slate-600/40"
+                          }`}
+                        >
+                          {isLinkEnabled ? "الرابط مفعّل" : "الرابط موقوف"}
+                        </span>
                       </div>
                     </div>
                   </div>
+                </div>
+
+                {/* رابط الدخول المباشر للفرع */}
+                <div className="bg-[#0A192F] border border-[#C9A227]/30 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#C9A227] flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>رابط دخول الفرع المباشر</span>
+                    </span>
+                    {canWriteBranchData && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleBranchLogin(branch)}
+                        disabled={isToggling}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                          isLinkEnabled
+                            ? "bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30"
+                            : "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                        }`}
+                      >
+                        <Power className="w-3 h-3" />
+                        <span>{isLinkEnabled ? "إيقاف الرابط" : "تفعيل الرابط"}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {hasToken ? (
+                    <>
+                      <div
+                        dir="ltr"
+                        title={branchLink}
+                        className="w-full bg-[#112240] border border-[#1E3A8A]/70 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-200 select-all truncate"
+                      >
+                        {branchLink}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyBranchLink(branch)}
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 border transition-colors cursor-pointer ${
+                            isCopied
+                              ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-200"
+                              : "bg-[#112240] hover:bg-[#1E3A8A]/50 border-[#1E3A8A] text-slate-100"
+                          }`}
+                        >
+                          {isCopied ? (
+                            <span>تم النسخ ✅</span>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3 text-[#C9A227]" />
+                              <span>نسخ الرابط</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBranchLink(branch)}
+                          className="py-1.5 px-2 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A] text-slate-100 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <ExternalLink className="w-3 h-3 text-[#C9A227]" />
+                          <span>فتح الرابط</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setQrModalBranch(branch)}
+                          className="py-1.5 px-2 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A] text-slate-100 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <QrCode className="w-3 h-3 text-[#C9A227]" />
+                          <span>رابط QR</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-2">
+                      <span>لا يوجد توكن دخول لهذا الفرع بعد.</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleGenerateMissingTokens()}
+                        className="underline font-bold text-[#C9A227] cursor-pointer shrink-0"
+                      >
+                        توليد الآن
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-2 text-xs text-slate-300 bg-[#0A192F] p-3 rounded-xl border border-[#1E3A8A]/50">
@@ -438,14 +1217,24 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setSelectedBranchForDetails(branch)}
-                className="w-full mt-3 py-2.5 bg-gradient-to-r from-[#C9A227] to-amber-600 hover:from-[#b59020] hover:to-amber-700 text-[#0A192F] text-xs font-black rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>عرض تفاصيل الفرع وسجل العمليات</span>
-                <ArrowUpRight className="w-4 h-4 rotate-45" />
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => handleOpenTeamModal(branch)}
+                  className="w-full py-2.5 px-3 bg-[#0A192F] hover:bg-[#1E3A8A]/60 text-[#C9A227] border border-[#C9A227]/50 text-xs font-black rounded-xl shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span>إدارة الفريق ({(branchUsersByBranch[branch.id] || []).length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBranchForDetails(branch)}
+                  className="w-full py-2.5 px-3 bg-gradient-to-r from-[#C9A227] to-amber-600 hover:from-[#b59020] hover:to-amber-700 text-[#0A192F] text-xs font-black rounded-xl shadow-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <span>تفاصيل وسجل العمليات</span>
+                  <ArrowUpRight className="w-4 h-4 rotate-45 shrink-0" />
+                </button>
+              </div>
             </div>
           );
         })}
@@ -635,6 +1424,346 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                 className="px-5 py-2.5 bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white rounded-xl text-xs font-bold cursor-pointer transition-colors"
               >
                 إغلاق التفاصيل
+              </button>
+            </div>
+          </div>
+        </WindowModal>
+      )}
+      {/* QR Code WindowModal for Branch Link */}
+      {qrModalBranch && (
+        <WindowModal
+          isOpen={Boolean(qrModalBranch)}
+          onClose={() => setQrModalBranch(null)}
+          title={`رمز QR لدخول الفرع: ${qrModalBranch.nameAr}`}
+        >
+          <div className="space-y-4 text-center" dir="rtl">
+            <div className="inline-flex p-4 bg-white rounded-2xl border-2 border-[#C9A227] shadow-lg mx-auto">
+              <QRCodeSVG
+                value={buildBranchLink(
+                  activeSlug,
+                  qrModalBranch.code,
+                  qrModalBranch.branchAccessToken || ""
+                )}
+                size={200}
+                level="M"
+                bgColor="#FFFFFF"
+                fgColor="#0A192F"
+                includeMargin
+              />
+            </div>
+
+            <div className="bg-[#0A192F] border border-[#1E3A8A] rounded-xl p-3 text-right space-y-1.5">
+              <span className="text-[11px] font-bold text-[#C9A227] block">
+                رابط الدخول المباشر للفرع ({qrModalBranch.code}):
+              </span>
+              <div
+                dir="ltr"
+                className="text-[11px] font-mono text-slate-200 break-all select-all bg-[#112240] p-2 rounded-lg border border-[#1E3A8A]/60"
+              >
+                {buildBranchLink(
+                  activeSlug,
+                  qrModalBranch.code,
+                  qrModalBranch.branchAccessToken || ""
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyBranchLink(qrModalBranch)}
+                className="px-4 py-2.5 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              >
+                {copiedBranchId === qrModalBranch.id ? (
+                  <span>تم النسخ ✅</span>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>نسخ الرابط</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrModalBranch(null)}
+                className="px-4 py-2.5 bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        </WindowModal>
+      )}
+      {/* Branch Team & Permissions WindowModal */}
+      {teamModalBranch && (
+        <WindowModal
+          isOpen={Boolean(teamModalBranch)}
+          onClose={() => setTeamModalBranch(null)}
+          title={`فريق فرع: ${teamModalBranch.nameAr}`}
+        >
+          <div className="space-y-4" dir="rtl">
+            {teamFeedback && (
+              <div
+                className={`rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 border ${
+                  teamFeedback.type === "success"
+                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                    : "bg-rose-500/15 border-rose-500/40 text-rose-200"
+                }`}
+              >
+                <span>{teamFeedback.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setTeamFeedback(null)}
+                  className="text-slate-300 hover:text-white cursor-pointer"
+                  aria-label="إغلاق الرسالة"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* قسم إضافة موظف للفرع */}
+            {canWriteBranchData && (
+              <form
+                onSubmit={handleAddBranchMember}
+                className="bg-[#0A192F] border border-[#C9A227]/40 rounded-xl p-3.5 space-y-3"
+              >
+                <div className="flex items-center gap-2 text-xs font-black text-[#C9A227]">
+                  <UserPlus className="w-4 h-4" />
+                  <span>إضافة موظف للفرع</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-6 space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-300 block">
+                      البريد الإلكتروني
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="email"
+                        required
+                        value={newMemberEmail}
+                        onChange={(e) => setNewMemberEmail(e.target.value)}
+                        placeholder="employee@company.com"
+                        dir="ltr"
+                        className="w-full bg-[#112240] border border-[#1E3A8A] focus:border-[#C9A227] rounded-lg pr-8 pl-3 py-2 text-xs text-white outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-4 space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-300 block">
+                      الدور الوظيفي
+                    </label>
+                    <select
+                      value={newMemberRole}
+                      onChange={(e) =>
+                        setNewMemberRole(normalizeRoleValue(e.target.value))
+                      }
+                      aria-label="اختيار دور الموظف"
+                      className="w-full bg-[#112240] border border-[#1E3A8A] focus:border-[#C9A227] rounded-lg px-2.5 py-2 text-xs font-bold text-white outline-none cursor-pointer"
+                    >
+                      {BRANCH_ROLE_OPTIONS.map((opt) => (
+                        <option
+                          key={opt.value}
+                          value={opt.value}
+                          className="bg-[#0A192F] text-white"
+                        >
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={isSavingMember}
+                      className="w-full py-2 px-3 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-lg text-xs font-black transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isSavingMember ? "جاري..." : "إضافة"}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {/* جدول الموظفين المرتبطين بالفرع */}
+            <div className="bg-[#0A192F] border border-[#1E3A8A] rounded-xl overflow-hidden">
+              <div className="px-3.5 py-2.5 bg-[#112240] border-b border-[#1E3A8A] flex items-center justify-between">
+                <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-[#C9A227]" />
+                  <span>الموظفون المرتبطون بالفرع ({teamMembers.length})</span>
+                </span>
+              </div>
+
+              {isLoadingTeam ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  جاري تحميل قائمة فريق الفرع...
+                </div>
+              ) : teamMembers.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  لا يوجد موظفون مرتبطون بهذا الفرع حالياً.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right text-xs border-collapse">
+                    <thead className="bg-[#112240]/70 text-[#C9A227] border-b border-[#1E3A8A]">
+                      <tr>
+                        <th className="py-2.5 px-3 font-bold">البريد الإلكتروني</th>
+                        <th className="py-2.5 px-3 font-bold">الدور</th>
+                        <th className="py-2.5 px-3 font-bold">الحالة</th>
+                        <th className="py-2.5 px-3 font-bold">تاريخ الإضافة</th>
+                        {canWriteBranchData && (
+                          <th className="py-2.5 px-3 font-bold text-left">الإجراءات</th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1E3A8A]/40">
+                      {teamMembers.map((member) => {
+                        const isBusy = updatingMemberId === member.id;
+                        const isConfirmingDelete = confirmDeleteMemberId === member.id;
+                        const formattedDate = member.created_at
+                          ? String(member.created_at).slice(0, 10)
+                          : "-";
+
+                        return (
+                          <tr key={member.id} className="hover:bg-[#112240]/40">
+                            <td className="py-2.5 px-3 font-mono text-white" dir="ltr">
+                              {member.user_email}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {canWriteBranchData ? (
+                                <select
+                                  value={member.branch_role}
+                                  disabled={isBusy}
+                                  onChange={(e) =>
+                                    void handleChangeMemberRole(
+                                      member,
+                                      normalizeRoleValue(e.target.value)
+                                    )
+                                  }
+                                  aria-label={`تغيير دور ${member.user_email}`}
+                                  className="bg-[#112240] border border-[#1E3A8A] focus:border-[#C9A227] rounded-lg px-2 py-1 text-[11px] font-bold text-white outline-none cursor-pointer disabled:opacity-50"
+                                >
+                                  {BRANCH_ROLE_OPTIONS.map((opt) => (
+                                    <option
+                                      key={opt.value}
+                                      value={opt.value}
+                                      className="bg-[#0A192F] text-white"
+                                    >
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span className="text-slate-200 font-bold">
+                                  {BRANCH_ROLE_OPTIONS.find((o) => o.value === member.branch_role)
+                                    ?.label || member.branch_role}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  member.is_active
+                                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                    : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                                }`}
+                              >
+                                {member.is_active ? "نشط" : "موقوف"}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-slate-400 text-[11px]">
+                              {formattedDate}
+                            </td>
+                            {canWriteBranchData && (
+                              <td className="py-2.5 px-3 text-left">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleToggleMemberActive(member)}
+                                    className={`px-2 py-1 rounded-md text-[10px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                                      member.is_active
+                                        ? "bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30"
+                                        : "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                                    }`}
+                                  >
+                                    {member.is_active ? "إيقاف" : "تفعيل"}
+                                  </button>
+
+                                  {isConfirmingDelete ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => void handleDeleteMember(member)}
+                                        className="px-2 py-1 rounded-md text-[10px] font-black bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-50"
+                                      >
+                                        تأكيد الحذف
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => setConfirmDeleteMemberId(null)}
+                                        className="px-2 py-1 rounded-md text-[10px] font-bold bg-[#112240] text-slate-300 border border-[#1E3A8A] cursor-pointer"
+                                      >
+                                        إلغاء
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => setConfirmDeleteMemberId(member.id)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>حذف</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* مرجع سريع لصلاحيات الأدوار */}
+            <div className="bg-[#112240] border border-[#C9A227]/35 rounded-xl p-3.5 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-black text-[#C9A227]">
+                <Info className="w-4 h-4" />
+                <span>مرجع سريع لصلاحيات الأدوار</span>
+              </div>
+              <ul className="space-y-1 text-[11px] text-slate-200 leading-relaxed">
+                <li>
+                  <span className="font-bold text-[#C9A227]">• مدير فرع:</span> كل عمليات فرعه (بيع، شراء، تقارير، إدارة فريقه).
+                </li>
+                <li>
+                  <span className="font-bold text-[#C9A227]">• محاسب فرع:</span> القيود، التقارير، السندات (قراءة/كتابة)، لا يدير الفريق.
+                </li>
+                <li>
+                  <span className="font-bold text-[#C9A227]">• كاشير:</span> نقطة البيع، الفواتير، العرض فقط للمخزون.
+                </li>
+                <li>
+                  <span className="font-bold text-[#C9A227]">• مشاهد:</span> قراءة فقط.
+                </li>
+              </ul>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setTeamModalBranch(null)}
+                className="px-5 py-2 bg-[#1E3A8A] hover:bg-[#2d4d8a] text-white rounded-xl text-xs font-bold cursor-pointer transition-colors"
+              >
+                إغلاق
               </button>
             </div>
           </div>
