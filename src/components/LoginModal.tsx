@@ -360,7 +360,58 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         if (typeof window !== "undefined") {
           try {
             localStorage.setItem("medo_active_branch_id", String(branchIdFromLink));
+            localStorage.setItem("medo_is_hq", "false");
+            if (branchUserRecord.branch_role) {
+              localStorage.setItem("medo_user_branch_role", String(branchUserRecord.branch_role));
+            } else {
+              localStorage.removeItem("medo_user_branch_role");
+            }
+            window.dispatchEvent(
+              new CustomEvent("medo-branch-changed", { detail: String(branchIdFromLink) })
+            );
           } catch {}
+        }
+      } else {
+        try {
+          const { data: generalBranchUser, error: generalBuErr } = await supabase
+            .from("branch_users")
+            .select("branch_id, branch_role, is_active")
+            .eq("tenant_slug", cleanSlug)
+            .eq("user_email", cleanEmail)
+            .eq("is_active", true)
+            .limit(1)
+            .maybeSingle();
+
+          if (typeof window !== "undefined") {
+            if (!generalBuErr && generalBranchUser) {
+              localStorage.setItem("medo_is_hq", "false");
+              if (generalBranchUser.branch_role) {
+                localStorage.setItem("medo_user_branch_role", String(generalBranchUser.branch_role));
+              } else {
+                localStorage.removeItem("medo_user_branch_role");
+              }
+              if (generalBranchUser.branch_id) {
+                localStorage.setItem("medo_active_branch_id", String(generalBranchUser.branch_id));
+              }
+              window.dispatchEvent(
+                new CustomEvent("medo-branch-changed", {
+                  detail: generalBranchUser.branch_id ? String(generalBranchUser.branch_id) : null,
+                })
+              );
+            } else {
+              localStorage.setItem("medo_is_hq", "true");
+              localStorage.removeItem("medo_user_branch_role");
+              localStorage.removeItem("medo_active_branch_id");
+              window.dispatchEvent(new CustomEvent("medo-branch-changed", { detail: null }));
+            }
+          }
+        } catch {
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem("medo_is_hq", "true");
+              localStorage.removeItem("medo_user_branch_role");
+            } catch {}
+          }
         }
       }
 

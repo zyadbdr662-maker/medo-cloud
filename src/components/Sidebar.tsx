@@ -44,6 +44,7 @@ import {
 import { useNavigate, useLocation } from "react-router-dom";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { MeDoLogo } from "./MeDoLogo";
+import { BranchSwitcher } from "./BranchSwitcher";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { usePlan } from "../context/PlanContext";
 import { useAuth, normalizeRoleName, getRoleDisplayNameAr } from "../context/AuthContext";
@@ -755,6 +756,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </button>
                 )}
               </div>
+              <BranchSwitcher />
             </div>
           ) : canAccessAdminBilling ? (
             <div className="flex justify-center pt-1">
