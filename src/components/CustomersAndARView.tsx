@@ -21,7 +21,6 @@ import { sendViaTelegram, sendViaWhatsApp } from "../services/shareService";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { BalanceAttestationModal } from "./common/BalanceAttestationModal";
 import { ClientCorrespondenceModal } from "./common/ClientCorrespondenceModal";
-import { upsertCustomerStrict, bulkUpsertCustomersStrict } from "../services/supabaseARService";
 import { WindowModal } from "./ui/WindowModal";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
@@ -183,7 +182,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
           address: row.address || "",
           creditLimit: Number(row.credit_limit) || 0,
           openingBalance: Number(row.opening_balance) || 0,
-          currentBalance: Number(row.current_balance) || 0,
+          currentBalance: Number(row.current_balance ?? row.balance) || 0,
           glAccountId: row.gl_account_id || "",
           status: row.status || "ACTIVE",
           currency: row.currency || "YER_SANAA",
@@ -621,6 +620,176 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
     }
   };
 
+  const UUID_REGEX_LOCAL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const isMissingCustomerColumnErr = (error: any): boolean => {
+    if (!error) return false;
+    const code = String(error.code || "");
+    const msg = String(error.message || "").toLowerCase();
+    return code === "42703" || code === "PGRST204" || msg.includes("column") || msg.includes("schema cache");
+  };
+
+  const buildSafeCustomerPayloads = (
+    customer: CustomerWithCredit,
+    tenantSlug: string,
+    includeId: boolean
+  ) => {
+    const cleanSlug = String(tenantSlug || "medo-tech").trim().toLowerCase() || "medo-tech";
+    const hasUuid = UUID_REGEX_LOCAL.test(String(customer.id || "").trim());
+    const logicalCode = customer.code || (!hasUuid ? customer.id : "");
+    const resolvedName = String(customer.nameAr || (customer as any).name || "").trim() || "عميل جديد";
+    const openingBal = Number(customer.openingBalance) || 0;
+    const bal = Number(customer.currentBalance ?? (customer as any).balance ?? openingBal) || 0;
+
+    const minimalPayload: Record<string, any> = {
+      ...(includeId && hasUuid ? { id: customer.id } : {}),
+      tenant_slug: cleanSlug,
+      name: resolvedName,
+      phone: customer.phone || "",
+      address: customer.address || "",
+      opening_balance: openingBal,
+      balance: bal,
+    };
+
+    const fullPayload: Record<string, any> = {
+      ...minimalPayload,
+      code: logicalCode,
+      name_ar: resolvedName,
+      name_en: customer.nameEn || "",
+      city: (customer as any).city || "",
+      credit_limit: Number(customer.creditLimit) || 0,
+      status: customer.status || "ACTIVE",
+      currency: customer.currency || "YER_SANAA",
+      updated_at: new Date().toISOString(),
+    };
+
+    return { cleanSlug, hasUuid, logicalCode, minimalPayload, fullPayload };
+  };
+
+  const saveCustomerRecord = async (
+    customer: CustomerWithCredit,
+    tenantSlug: string
+  ): Promise<{ ok: boolean; error: string | null }> => {
+    const { cleanSlug, hasUuid, logicalCode, minimalPayload, fullPayload } =
+      buildSafeCustomerPayloads(customer, tenantSlug, true);
+
+    try {
+      if (hasUuid) {
+        let { error } = await supabase
+          .from("customers")
+          .upsert(fullPayload, { onConflict: "id" });
+
+        if (error && isMissingCustomerColumnErr(error)) {
+          const retry = await supabase
+            .from("customers")
+            .upsert(minimalPayload, { onConflict: "id" });
+          error = retry.error;
+        }
+
+        if (error) {
+          return { ok: false, error: error.message || "فشل حفظ العميل في قاعدة البيانات" };
+        }
+        return { ok: true, error: null };
+      }
+
+      const { data: existing, error: lookupErr } = logicalCode
+        ? await supabase
+            .from("customers")
+            .select("id")
+            .eq("tenant_slug", cleanSlug)
+            .eq("code", logicalCode)
+            .maybeSingle()
+        : { data: null, error: null };
+
+      if (lookupErr) {
+        return { ok: false, error: lookupErr.message || "تعذر التحقق من سجل العميل" };
+      }
+
+      let error: any = null;
+      if (existing?.id) {
+        const res = await supabase
+          .from("customers")
+          .update(fullPayload)
+          .eq("id", existing.id)
+          .eq("tenant_slug", cleanSlug);
+        error = res.error;
+        if (error && isMissingCustomerColumnErr(error)) {
+          const retry = await supabase
+            .from("customers")
+            .update(minimalPayload)
+            .eq("id", existing.id)
+            .eq("tenant_slug", cleanSlug);
+          error = retry.error;
+        }
+      } else {
+        const res = await supabase.from("customers").insert([fullPayload]);
+        error = res.error;
+        if (error && isMissingCustomerColumnErr(error)) {
+          const retry = await supabase.from("customers").insert([minimalPayload]);
+          error = retry.error;
+        }
+      }
+
+      if (error) {
+        return { ok: false, error: error.message || "فشل حفظ العميل في قاعدة البيانات" };
+      }
+      return { ok: true, error: null };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "خطأ غير متوقع أثناء حفظ العميل" };
+    }
+  };
+
+  const bulkSaveCustomerRecords = async (
+    batch: CustomerWithCredit[],
+    tenantSlug: string
+  ): Promise<{ ok: boolean; error: string | null }> => {
+    const cleanSlug = String(tenantSlug || "medo-tech").trim().toLowerCase() || "medo-tech";
+    try {
+      const uuidRows = batch.filter((c) => UUID_REGEX_LOCAL.test(String(c.id || "").trim()));
+      const legacyRows = batch.filter((c) => !UUID_REGEX_LOCAL.test(String(c.id || "").trim()));
+
+      if (uuidRows.length > 0) {
+        const built = uuidRows.map((c) => buildSafeCustomerPayloads(c, cleanSlug, true));
+        let { error } = await supabase
+          .from("customers")
+          .upsert(built.map((b) => b.fullPayload), { onConflict: "id" });
+
+        if (error && isMissingCustomerColumnErr(error)) {
+          const retry = await supabase
+            .from("customers")
+            .upsert(built.map((b) => b.minimalPayload), { onConflict: "id" });
+          error = retry.error;
+        }
+
+        if (error) {
+          return { ok: false, error: error.message || "فشل حفظ دفعة العملاء" };
+        }
+      }
+
+      if (legacyRows.length > 0) {
+        const built = legacyRows.map((c) => buildSafeCustomerPayloads(c, cleanSlug, false));
+        let { error } = await supabase
+          .from("customers")
+          .insert(built.map((b) => b.fullPayload));
+
+        if (error && isMissingCustomerColumnErr(error)) {
+          const retry = await supabase
+            .from("customers")
+            .insert(built.map((b) => b.minimalPayload));
+          error = retry.error;
+        }
+
+        if (error) {
+          return { ok: false, error: error.message || "فشل استيراد العملاء" };
+        }
+      }
+
+      return { ok: true, error: null };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "خطأ غير متوقع أثناء حفظ العملاء" };
+    }
+  };
+
   const handleExecuteImport = async () => {
     if (importedData.length === 0) return;
     setIsProcessing(true);
@@ -639,7 +808,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
 
       for (let i = 0; i < totalBatches; i++) {
         const batch = importedData.slice(i * IMPORT_CHUNK_SIZE, (i + 1) * IMPORT_CHUNK_SIZE);
-        const cloudRes = await bulkUpsertCustomersStrict(batch, activeSlug);
+        const cloudRes = await bulkSaveCustomerRecords(batch as CustomerWithCredit[], activeSlug);
         if (!cloudRes.ok) {
           console.error("خطأ الحفظ (استيراد العملاء):", cloudRes.error);
           const msg = `فشل الحفظ في الدفعة ${i + 1}: ${cloudRes.error || "تعذر حفظ العملاء"}`;
@@ -725,7 +894,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
         ...(activeBranchId ? { branchId: activeBranchId } : {}),
       } as CustomerWithCredit;
 
-      const cloudRes = await upsertCustomerStrict(createdCustomer, activeSlug);
+      const cloudRes = await saveCustomerRecord(createdCustomer, activeSlug);
       if (!cloudRes.ok) {
         console.error("خطأ الحفظ (handleSaveNewCustomer):", cloudRes.error);
         const msg = `فشل الحفظ: ${cloudRes.error || "تعذر حفظ العميل في قاعدة البيانات"}`;
@@ -798,7 +967,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
 
     setIsSavingCustomer(true);
     try {
-      const cloudRes = await upsertCustomerStrict(normalizedCustomer, activeSlug);
+      const cloudRes = await saveCustomerRecord(normalizedCustomer, activeSlug);
       if (!cloudRes.ok) {
         console.error("خطأ الحفظ (handleSaveEditCustomer):", cloudRes.error);
         const msg = `فشل الحفظ: ${cloudRes.error || "تعذر تحديث بيانات العميل في السحابة"}`;
