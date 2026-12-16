@@ -25,6 +25,7 @@ import {
   History,
   AlertTriangle,
   Store,
+  Award,
 } from "lucide-react";
 import { BackButton } from "./common/BackButton";
 import {
@@ -63,6 +64,7 @@ import { FiscalYearClosingView } from "./FiscalYearClosingView";
 import { StoreOrdersManager } from "./store/StoreOrdersManager";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
+import { LoyaltyProgramsView } from "./LoyaltyProgramsView";
 
 interface SystemSettingsViewProps {
   systemSettings: SystemSettings;
@@ -101,6 +103,7 @@ const SETTINGS_TABS = [
   { id: "AUDIT_LOGS", label: "السجلات", full: "سجل تدقيق العمليات (Audit Logs)", icon: History },
   { id: "FISCAL_CLOSING", label: "إغلاق السنة", full: "إغلاق السنة المالية والترحيل", icon: Lock },
   { id: "STORE", label: "المتجر الإلكتروني", full: "إعدادات المتجر الإلكتروني والتواصل الاجتماعي", icon: Store },
+  { id: "LOYALTY", label: "نقاط الولاء", full: "نظام نقاط الولاء (FUE) والربط المحاسبي", icon: Award },
 ] as const;
 
 type SettingsTabId = typeof SETTINGS_TABS[number]["id"];
@@ -1147,6 +1150,11 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
             onDeleteUnavailableRequest={onDeleteUnavailableRequest}
           />
         </div>
+      )}
+
+      {/* ===== TAB: LOYALTY ===== */}
+      {activeTab === "LOYALTY" && (
+        <LoyaltyProgramsView defaultSubTab="SETTINGS" />
       )}
 
       {/* ===== TAB: THEME_COLORS ===== */}
