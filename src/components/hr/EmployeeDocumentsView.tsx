@@ -29,6 +29,8 @@ import {
   User,
   ExternalLink,
   Loader2,
+  Printer,
+  Lock,
 } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { TenantIsolationService } from "../../services/tenantIsolationService";
@@ -39,8 +41,12 @@ import { WindowModal } from "../ui/WindowModal";
 export interface HrDocumentTypeDef {
   type: string;
   labelAr: string;
+  labelEn?: string | null;
   description: string;
   icon: React.ComponentType<{ className?: string }>;
+  isRequired: boolean;
+  sortOrder: number;
+  templateHtml?: string | null;
 }
 
 export const HR_DOCUMENT_TYPES: HrDocumentTypeDef[] = [
@@ -49,86 +55,195 @@ export const HR_DOCUMENT_TYPES: HrDocumentTypeDef[] = [
     labelAr: "قرار التعيين",
     description: "قرار المباشرة والتعيين الرسمي المعتمد",
     icon: FileCheck2,
+    isRequired: true,
+    sortOrder: 1,
+    templateHtml: null,
   },
   {
     type: "job_description",
     labelAr: "الوصف الوظيفي",
     description: "بطاقة المهام والمسؤوليات الوظيفية",
     icon: Briefcase,
+    isRequired: true,
+    sortOrder: 2,
+    templateHtml: null,
   },
   {
     type: "employment_contract",
     labelAr: "عقد العمل",
     description: "نسخة العقد الموقّعة بين الطرفين",
     icon: FileText,
+    isRequired: true,
+    sortOrder: 3,
+    templateHtml: null,
   },
   {
     type: "acknowledgment_receipt",
     labelAr: "إقرار استلام القرار",
     description: "تعهد واستلام قرار العمل واللوائح",
     icon: FileBadge,
+    isRequired: true,
+    sortOrder: 4,
+    templateHtml: null,
   },
   {
     type: "id_copy",
     labelAr: "صورة الهوية / البطاقة",
     description: "البطاقة الشخصية أو الإقامة سارية المفعول",
     icon: IdCard,
+    isRequired: true,
+    sortOrder: 5,
+    templateHtml: null,
   },
   {
     type: "passport_copy",
     labelAr: "صورة جواز السفر",
     description: "صفحة البيانات الرسمية في الجواز",
     icon: Globe,
+    isRequired: true,
+    sortOrder: 6,
+    templateHtml: null,
   },
   {
     type: "certificates",
     labelAr: "الشهادات الدراسية",
     description: "المؤهلات العلمية والدرجات الأكاديمية",
     icon: GraduationCap,
+    isRequired: true,
+    sortOrder: 7,
+    templateHtml: null,
   },
   {
     type: "experience_certs",
     labelAr: "شهادات الخبرة",
     description: "إثباتات الخبرة من جهات العمل السابقة",
     icon: Award,
+    isRequired: true,
+    sortOrder: 8,
+    templateHtml: null,
   },
   {
     type: "cv",
     labelAr: "السيرة الذاتية",
     description: "الملف المهني والخبرات العملية",
     icon: UserCheck,
+    isRequired: true,
+    sortOrder: 9,
+    templateHtml: null,
   },
   {
     type: "medical_report",
     labelAr: "التقرير الطبي",
     description: "شهادة اللياقة الطبية قبل التوظيف",
     icon: Stethoscope,
+    isRequired: true,
+    sortOrder: 10,
+    templateHtml: null,
   },
   {
     type: "criminal_record",
     labelAr: "صحيفة الحالة الجنائية",
     description: "شهادة خلو السوابق الأمنية",
     icon: ShieldCheck,
+    isRequired: true,
+    sortOrder: 11,
+    templateHtml: null,
   },
   {
     type: "personal_photos",
     labelAr: "الصور الشخصية",
     description: "صور شخصية حديثة بخلفية واضحة",
     icon: Camera,
+    isRequired: true,
+    sortOrder: 12,
+    templateHtml: null,
   },
   {
     type: "recommendation",
     labelAr: "خطاب التوصية",
     description: "توصيات مهنية أو أكاديمية معتمدة",
     icon: MailCheck,
+    isRequired: false,
+    sortOrder: 13,
+    templateHtml: null,
   },
   {
     type: "other",
     labelAr: "مستندات أخرى",
     description: "أي مرفقات إضافية تخص ملف الموظف",
     icon: FolderPlus,
+    isRequired: false,
+    sortOrder: 14,
+    templateHtml: null,
   },
 ];
+
+const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  filecheck2: FileCheck2,
+  filecheck: FileCheck2,
+  briefcase: Briefcase,
+  filetext: FileText,
+  filebadge: FileBadge,
+  idcard: IdCard,
+  globe: Globe,
+  graduationcap: GraduationCap,
+  award: Award,
+  usercheck: UserCheck,
+  stethoscope: Stethoscope,
+  shieldcheck: ShieldCheck,
+  camera: Camera,
+  mailcheck: MailCheck,
+  folderplus: FolderPlus,
+  folderopen: FolderOpen,
+  lock: Lock,
+};
+
+function resolveDocumentIcon(
+  iconName?: string | null,
+  code?: string
+): React.ComponentType<{ className?: string }> {
+  const cleanIcon = String(iconName || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[-_\s]/g, "");
+  if (cleanIcon && ICON_MAP[cleanIcon]) {
+    return ICON_MAP[cleanIcon];
+  }
+  const cleanCode = String(code || "").trim().toLowerCase();
+  const defaultMatch = HR_DOCUMENT_TYPES.find((d) => d.type === cleanCode);
+  if (defaultMatch) return defaultMatch.icon;
+  if (cleanCode.includes("nda") || cleanCode.includes("confidential") || cleanCode.includes("secret")) {
+    return Lock;
+  }
+  return FileText;
+}
+
+function sanitizeTemplateHtml(html: string): string {
+  return String(html || "")
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+}
+
+function buildPrintableHtmlDocument(title: string, bodyHtml: string): string {
+  const trimmed = String(bodyHtml || "").trim();
+  if (/^\s*<!doctype|^\s*<html/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <title>${title.replace(/[<>]/g, "")}</title>
+  <style>
+    body { font-family: Tahoma, Arial, sans-serif; direction: rtl; background: #ffffff; color: #111827; padding: 28px; line-height: 1.7; }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: right; }
+    @media print { body { padding: 12px; } }
+  </style>
+</head>
+<body>${trimmed}</body>
+</html>`;
+}
 
 export interface HrDocumentRecord {
   id: string;
@@ -264,6 +379,7 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
   const [viewMode, setViewMode] = useState<"EMPLOYEE_FILE" | "COMPLETION_REPORT">("EMPLOYEE_FILE");
 
   // Data states (default [] and 0)
+  const [documentTypes, setDocumentTypes] = useState<HrDocumentTypeDef[]>(HR_DOCUMENT_TYPES);
   const [employees, setEmployees] = useState<NormalizedEmployee[]>([]);
   const [allDocuments, setAllDocuments] = useState<HrDocumentRecord[]>([]);
   const [loadingEmployees, setLoadingEmployees] = useState<boolean>(true);
@@ -280,7 +396,7 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
   const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
 
-  // Modals: Preview & Delete confirmation
+  // Modals: Preview, Template & Delete confirmation
   const [previewDoc, setPreviewDoc] = useState<{
     doc: HrDocumentRecord;
     url: string;
@@ -288,6 +404,7 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
     isImage: boolean;
     isObjectUrl: boolean;
   } | null>(null);
+  const [templateModalDoc, setTemplateModalDoc] = useState<HrDocumentTypeDef | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
     doc: HrDocumentRecord;
     labelAr: string;
@@ -311,7 +428,13 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
     setLoadingDocs(true);
 
     try {
-      const [empRes, branchRes, docsRes] = await Promise.all([
+      const [docTypesRes, empRes, branchRes, docsRes] = await Promise.all([
+        supabase
+          .from("hr_document_types")
+          .select("code, name_ar, name_en, description_ar, icon, is_required, sort_order, template_html, tenant_slug")
+          .in("tenant_slug", ["GLOBAL", activeSlug])
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true }),
         supabase.from("employees").select("*").eq("tenant_slug", activeSlug),
         supabase.from("branches").select("id, branch_name, branch_code").eq("tenant_slug", activeSlug),
         supabase
@@ -320,6 +443,45 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
           .eq("tenant_slug", activeSlug)
           .order("created_at", { ascending: false }),
       ]);
+
+      if (!docTypesRes.error && Array.isArray(docTypesRes.data) && docTypesRes.data.length > 0) {
+        const typeMap = new Map<string, HrDocumentTypeDef>();
+        // ترتيب GLOBAL أولاً ثم تخصيص المنشأة لتجاوز التعريف العام عند تطابق code
+        const sortedRows = [...docTypesRes.data].sort((a: any, b: any) => {
+          const aIsTenant = String(a.tenant_slug || "").toLowerCase() === activeSlug ? 1 : 0;
+          const bIsTenant = String(b.tenant_slug || "").toLowerCase() === activeSlug ? 1 : 0;
+          if (aIsTenant !== bIsTenant) return aIsTenant - bIsTenant;
+          return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
+        });
+
+        sortedRows.forEach((row: any, idx: number) => {
+          const code = String(row.code || "").trim();
+          if (!code) return;
+          typeMap.set(code, {
+            type: code,
+            labelAr: String(row.name_ar || code).trim(),
+            labelEn: row.name_en ? String(row.name_en).trim() : null,
+            description: String(row.description_ar || "").trim(),
+            icon: resolveDocumentIcon(row.icon, code),
+            isRequired: row.is_required !== false,
+            sortOrder: Number(row.sort_order ?? idx + 1) || idx + 1,
+            templateHtml:
+              typeof row.template_html === "string" && row.template_html.trim().length > 0
+                ? row.template_html
+                : null,
+          });
+        });
+
+        const resolvedTypes = Array.from(typeMap.values()).sort(
+          (a, b) => a.sortOrder - b.sortOrder
+        );
+        setDocumentTypes(resolvedTypes.length > 0 ? resolvedTypes : HR_DOCUMENT_TYPES);
+      } else {
+        if (docTypesRes.error) {
+          console.warn("[EmployeeDocumentsView] hr_document_types fallback warning:", docTypesRes.error.message);
+        }
+        setDocumentTypes(HR_DOCUMENT_TYPES);
+      }
 
       const branchNameMap = new Map<string, string>();
       if (!branchRes.error && Array.isArray(branchRes.data)) {
@@ -473,16 +635,22 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
     return map;
   }, [allDocuments, selectedEmployeeId]);
 
+  const requiredDocTypes = useMemo(
+    () => documentTypes.filter((d) => d.isRequired),
+    [documentTypes]
+  );
+
   const uploadedCount = useMemo(() => {
     let count = 0;
-    HR_DOCUMENT_TYPES.forEach((t) => {
+    requiredDocTypes.forEach((t) => {
       if (employeeDocsByType.has(t.type)) count += 1;
     });
     return count;
-  }, [employeeDocsByType]);
+  }, [employeeDocsByType, requiredDocTypes]);
 
-  const totalRequiredCount = HR_DOCUMENT_TYPES.length; // 14
-  const completionPercent = Math.round((uploadedCount / totalRequiredCount) * 100);
+  const totalRequiredCount = requiredDocTypes.length;
+  const completionPercent =
+    totalRequiredCount > 0 ? Math.round((uploadedCount / totalRequiredCount) * 100) : 100;
   const completionMeta = getCompletionMeta(completionPercent);
 
   // فتح محدد الملف لنوع وثيقة محدد
@@ -574,7 +742,7 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
         signedUrl = null;
       }
 
-      const docDef = HR_DOCUMENT_TYPES.find((d) => d.type === docType);
+      const docDef = documentTypes.find((d) => d.type === docType);
       const { data: insertedRow, error: insertError } = await supabase
         .from("hr_documents")
         .insert([
@@ -808,7 +976,81 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
     }
   };
 
-  // بيانات تقرير الاكتمال لجميع الموظفين
+  // تنزيل القالب كملف HTML
+  const handleDownloadTemplateHtml = (docDef: HrDocumentTypeDef) => {
+    if (!docDef.templateHtml) return;
+    try {
+      const sanitized = sanitizeTemplateHtml(docDef.templateHtml);
+      const fullHtml = buildPrintableHtmlDocument(docDef.labelAr, sanitized);
+      const blob = new Blob([fullHtml], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${docDef.type}_${dateStr}.html`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (err: any) {
+      setFeedback({
+        type: "error",
+        text: `فشل تنزيل قالب HTML: ${err?.message || "خطأ غير معروف"}`,
+      });
+    }
+  };
+
+  // طباعة القالب / تصدير PDF
+  const handlePrintTemplateHtml = (docDef: HrDocumentTypeDef) => {
+    if (!docDef.templateHtml) return;
+    try {
+      const sanitized = sanitizeTemplateHtml(docDef.templateHtml);
+      const fullHtml = buildPrintableHtmlDocument(docDef.labelAr, sanitized);
+      const printWin = window.open("", "_blank");
+      if (printWin) {
+        printWin.document.open();
+        printWin.document.write(fullHtml);
+        printWin.document.close();
+        printWin.focus();
+        setTimeout(() => {
+          try {
+            printWin.print();
+          } catch {
+            // ignore
+          }
+        }, 250);
+        return;
+      }
+
+      // بديل آمن عند حظر النوافذ المنبثقة
+      const iframe = document.createElement("iframe");
+      iframe.style.position = "fixed";
+      iframe.style.right = "0";
+      iframe.style.bottom = "0";
+      iframe.style.width = "0";
+      iframe.style.height = "0";
+      iframe.style.border = "0";
+      document.body.appendChild(iframe);
+      const iframeDoc = iframe.contentWindow?.document;
+      if (iframeDoc) {
+        iframeDoc.open();
+        iframeDoc.write(fullHtml);
+        iframeDoc.close();
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      }
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      }, 2000);
+    } catch (err: any) {
+      setFeedback({
+        type: "error",
+        text: `تعذر فتح نافذة الطباعة للقالب: ${err?.message || "خطأ غير معروف"}`,
+      });
+    }
+  };
+
+  // بيانات تقرير الاكتمال لجميع الموظفين (محسوبة على الوثائق الإلزامية فقط)
   const completionReportRows = useMemo(() => {
     const docsMapByEmp = new Map<string, Set<string>>();
     allDocuments.forEach((doc) => {
@@ -820,7 +1062,7 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
       docsMapByEmp.get(empId)!.add(doc.document_type);
     });
 
-    const validTypesSet = new Set(HR_DOCUMENT_TYPES.map((t) => t.type));
+    const requiredTypesSet = new Set(requiredDocTypes.map((t) => t.type));
     const q = reportSearch.trim().toLowerCase();
 
     return employees
@@ -840,9 +1082,10 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
         const typeSet = docsMapByEmp.get(emp.id) || new Set<string>();
         let count = 0;
         typeSet.forEach((t) => {
-          if (validTypesSet.has(t)) count += 1;
+          if (requiredTypesSet.has(t)) count += 1;
         });
-        const percent = Math.round((count / totalRequiredCount) * 100);
+        const percent =
+          totalRequiredCount > 0 ? Math.round((count / totalRequiredCount) * 100) : 100;
         return {
           employee: emp,
           uploadedCount: count,
@@ -858,7 +1101,16 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
         return true;
       })
       .sort((a, b) => a.percent - b.percent);
-  }, [employees, allDocuments, reportSearch, reportFilter, isHQ, activeBranchId, totalRequiredCount]);
+  }, [
+    employees,
+    allDocuments,
+    reportSearch,
+    reportFilter,
+    isHQ,
+    activeBranchId,
+    requiredDocTypes,
+    totalRequiredCount,
+  ]);
 
   return (
     <div className="space-y-6 text-slate-100" dir="rtl">
@@ -879,8 +1131,8 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
           </div>
           <div>
             <h3 className="text-base font-black text-white">أرشفة وثائق الموظفين</h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              إدارة الملفات الوظيفية المعتمدة (14 وثيقة إلزامية) مع تخزين سحابي معزول للمنشأة
+            <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+              إدارة الملفات الوظيفية المعتمدة ({documentTypes.length} نوع وثيقة · {totalRequiredCount} إلزامية) مع تخزين سحابي معزول للمنشأة
             </p>
           </div>
         </div>
@@ -1063,7 +1315,7 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
                   <div>
                     <h4 className="text-sm font-black text-white">لوحة اكتمال الملف الوظيفي</h4>
                     <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                      {uploadedCount} / {totalRequiredCount} وثيقة مرفوعة
+                      {uploadedCount} من {totalRequiredCount} وثيقة إلزامية مكتملة
                       <span className="mx-2 text-slate-600">·</span>
                       الصيغ المدعومة: PDF، JPG، PNG بحد أقصى 10MB
                     </p>
@@ -1098,14 +1350,15 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
                 </div>
               </div>
 
-              {/* شبكة الوثائق (14 بطاقة) */}
+              {/* شبكة الوثائق */}
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {HR_DOCUMENT_TYPES.map((docDef, index) => {
+                {documentTypes.map((docDef, index) => {
                   const IconComp = docDef.icon;
                   const uploadedDoc = employeeDocsByType.get(docDef.type);
                   const isUploaded = Boolean(uploadedDoc);
                   const isUploadingThis = uploadingDocType === docDef.type;
                   const isBusyThis = uploadedDoc && busyActionId === uploadedDoc.id;
+                  const hasTemplate = Boolean(docDef.templateHtml && docDef.templateHtml.trim());
 
                   return (
                     <div
@@ -1125,14 +1378,19 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
                               <IconComp className="w-5 h-5" />
                             </div>
                             <div className="min-w-0">
-                              <h5 className="text-sm font-black text-white leading-snug">
-                                <span className="font-mono text-xs text-[#C9A227] ml-1.5 tabular-nums">
+                              <h5 className="text-sm font-black text-white leading-snug flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-xs text-[#C9A227] tabular-nums">
                                   {String(index + 1).padStart(2, "0")}.
                                 </span>
-                                {docDef.labelAr}
+                                <span>{docDef.labelAr}</span>
+                                {docDef.isRequired && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#C9A227]/15 border border-[#C9A227]/40 text-[#C9A227] text-[10px] font-black leading-none whitespace-nowrap">
+                                    إلزامي
+                                  </span>
+                                )}
                               </h5>
                               <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">
-                                {docDef.description}
+                                {docDef.description || "وثيقة من ملف الموظف"}
                               </p>
                             </div>
                           </div>
@@ -1184,7 +1442,7 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
                       </div>
 
                       {/* Card Actions */}
-                      <div className="pt-2 flex items-center gap-2">
+                      <div className="pt-2 flex flex-wrap items-center gap-2">
                         {isUploaded && uploadedDoc ? (
                           <>
                             <button
@@ -1211,6 +1469,16 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
                               تنزيل
                             </button>
 
+                            {hasTemplate && (
+                              <button
+                                type="button"
+                                onClick={() => setTemplateModalDoc(docDef)}
+                                className="py-2 px-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] text-xs font-black transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1"
+                              >
+                                📄 القالب
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() =>
@@ -1224,24 +1492,36 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
                             </button>
                           </>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleTriggerUpload(docDef.type)}
-                            disabled={Boolean(uploadingDocType)}
-                            className="w-full py-2.5 px-4 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] text-xs font-black transition-colors whitespace-nowrap flex items-center justify-center gap-2 disabled:opacity-50"
-                          >
-                            {isUploadingThis ? (
-                              <>
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                                جاري الرفع...
-                              </>
-                            ) : (
-                              <>
-                                <Upload className="w-4 h-4" />
-                                رفع
-                              </>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleTriggerUpload(docDef.type)}
+                              disabled={Boolean(uploadingDocType)}
+                              className="flex-1 py-2.5 px-4 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] text-xs font-black transition-colors whitespace-nowrap flex items-center justify-center gap-2 disabled:opacity-50"
+                            >
+                              {isUploadingThis ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                  جاري الرفع...
+                                </>
+                              ) : (
+                                <>
+                                  <Upload className="w-4 h-4" />
+                                  رفع
+                                </>
+                              )}
+                            </button>
+
+                            {hasTemplate && (
+                              <button
+                                type="button"
+                                onClick={() => setTemplateModalDoc(docDef)}
+                                className="py-2.5 px-3.5 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] text-xs font-black transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 shadow-sm"
+                              >
+                                📄 القالب
+                              </button>
                             )}
-                          </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -1472,6 +1752,57 @@ export const EmployeeDocumentsView: React.FC<EmployeeDocumentsViewProps> = ({
             >
               {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
               تأكيد الحذف
+            </button>
+          </div>
+        </WindowModal>
+      )}
+
+      {/* ==================== MODAL: HTML TEMPLATE PREVIEW & DOWNLOAD ==================== */}
+      {templateModalDoc && templateModalDoc.templateHtml && (
+        <WindowModal
+          isOpen={true}
+          onClose={() => setTemplateModalDoc(null)}
+          title={`قالب: ${templateModalDoc.labelAr}`}
+          subtitle={templateModalDoc.labelEn || templateModalDoc.type}
+          icon={<FileText className="w-4 h-4 text-[#C9A227]" />}
+          maxWidthClass="max-w-4xl"
+          bodyClassName="space-y-4 text-right"
+        >
+          <div
+            dir="rtl"
+            className="bg-white text-black p-6 rounded-lg max-h-[65vh] overflow-y-auto shadow-inner border border-slate-200"
+            dangerouslySetInnerHTML={{
+              __html: sanitizeTemplateHtml(templateModalDoc.templateHtml),
+            }}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#C9A227]/20">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleDownloadTemplateHtml(templateModalDoc)}
+                className="px-4 py-2.5 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] text-xs font-black transition-colors whitespace-nowrap flex items-center gap-2"
+              >
+                <Download className="w-4 h-4" />
+                تنزيل HTML
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePrintTemplateHtml(templateModalDoc)}
+                className="px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#C9A227]/40 text-[#C9A227] text-xs font-bold transition-colors whitespace-nowrap flex items-center gap-2"
+              >
+                <Printer className="w-4 h-4" />
+                طباعة / PDF
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTemplateModalDoc(null)}
+              className="px-4 py-2.5 rounded-xl bg-[#0A192F] border border-[#C9A227]/30 text-slate-200 hover:text-white text-xs font-bold whitespace-nowrap"
+            >
+              إغلاق
             </button>
           </div>
         </WindowModal>
