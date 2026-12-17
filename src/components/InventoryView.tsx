@@ -770,18 +770,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const handleSaveStockMovement = (e: React.FormEvent) => {
     e.preventDefault(); if (!selectedMovementItem) return;
-    const qty = Number(movementFormData.quantity || 0); if (qty <= 0) { notifyUser("ERROR", "يرجى إدخال كمية صحيحة أكبر من صفر"); return; }
-    let newQty = selectedMovementItem.quantityOnHand; let returnsAdd = selectedMovementItem.totalReturnsQty || 0; let salesAdd = selectedMovementItem.totalSalesQty || 0;
+    const rawQty = Number(movementFormData.quantity || 0); if (rawQty <= 0) { notifyUser("ERROR", "يرجى إدخال كمية صحيحة أكبر من صفر"); return; }
+    const qty = Math.abs(rawQty);
+    let newQty = Number(selectedMovementItem.quantityOnHand || 0); let returnsAdd = selectedMovementItem.totalReturnsQty || 0; let salesAdd = selectedMovementItem.totalSalesQty || 0;
     if (movementFormData.type === "PURCHASE" || movementFormData.type === "ADJUSTMENT_ADD") newQty += qty;
-    else if (movementFormData.type === "SALES" || movementFormData.type === "ADJUSTMENT_SUB") { newQty -= qty; if (movementFormData.type === "SALES") salesAdd += qty; }
+    else if (movementFormData.type === "SALES" || movementFormData.type === "ADJUSTMENT_SUB") { newQty = Math.max(0, newQty - qty); if (movementFormData.type === "SALES") salesAdd += qty; }
     else if (movementFormData.type === "RETURN_CUSTOMER") { newQty += qty; returnsAdd += qty; }
-    else if (movementFormData.type === "RETURN_VENDOR") { newQty -= qty; returnsAdd += qty; }
+    else if (movementFormData.type === "RETURN_VENDOR") { newQty = Math.max(0, newQty - qty); returnsAdd += qty; }
     const newMovement: StockMovement = {
       id: `sm-${Date.now()}`, itemId: selectedMovementItem.id, itemCode: selectedMovementItem.code, itemNameAr: selectedMovementItem.nameAr,
       type: movementFormData.type, quantity: qty, unitPrice: Number(movementFormData.unitPrice || 0), totalAmount: qty * Number(movementFormData.unitPrice || 0),
       date: new Date().toISOString().slice(0, 10), referenceNumber: movementFormData.referenceNumber, notes: movementFormData.notes || "حركة ترحيل مخزني", createdBy: "المحاسب الحالي",
     };
-    onAddStockMovement(newMovement, newQty);
+    onAddStockMovement(newMovement, Math.max(0, newQty));
     const updatedItem = { ...selectedMovementItem, quantityOnHand: Math.max(0, newQty), totalReturnsQty: returnsAdd, totalSalesQty: salesAdd };
     setSelectedMovementItem(updatedItem);
     onUpdateInventoryItem(updatedItem);
