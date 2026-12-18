@@ -1570,7 +1570,7 @@ export const PlanPoliciesTab: React.FC<{
                       />
                       <div className="min-w-0">
                         <div className="text-xs font-bold truncate">{mod.name_ar}</div>
-                        <div className="text-[10px] font-mono text-slate-400">{mod.code}</div>
+                        <div className="text-[10px] font-mono text-slate-400">{mod.module_key}</div>
                       </div>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-[#112240] border border-[#C9A227]/30 text-[#C9A227] text-[11px] font-mono font-bold shrink-0">

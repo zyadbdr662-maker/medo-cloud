@@ -3,7 +3,7 @@ import { PLANS_CONFIG, normalizePlanKey } from "../config/plans";
 
 export interface SystemModuleRecord {
   id: string;
-  code: string;
+  module_key: string;
   name_ar: string;
   name_en?: string | null;
   points_cost: number;
@@ -67,7 +67,7 @@ export interface SubscriptionStatusResult {
 
 export interface TenantModuleWithStatus {
   module_id: string;
-  code: string;
+  module_key: string;
   name_ar: string;
   name_en?: string | null;
   points_cost: number;
@@ -79,10 +79,11 @@ function normalizeSlug(raw?: string | null): string {
 }
 
 function mapSystemModule(row: any): SystemModuleRecord {
+  const key = String(row.module_key ?? row.code ?? "").trim();
   return {
     id: String(row.id),
-    code: String(row.code ?? row.module_key ?? "").trim(),
-    name_ar: String(row.name_ar ?? row.code ?? "").trim(),
+    module_key: key,
+    name_ar: String(row.name_ar ?? key).trim(),
     name_en: row.name_en ? String(row.name_en) : null,
     points_cost: Math.max(0, Number(row.points_cost ?? 0) || 0),
     is_active: row.is_active !== false,
@@ -348,7 +349,7 @@ export async function listSystemModules(): Promise<{ data: SystemModuleRecord[];
     const { data, error } = await supabase
       .from("system_modules")
       .select("*")
-      .order("code", { ascending: true });
+      .order("module_key", { ascending: true });
 
     if (error) {
       return { data: [], error: error.message };
@@ -364,47 +365,47 @@ export async function listSystemModules(): Promise<{ data: SystemModuleRecord[];
 
 export async function saveSystemModule(input: {
   id?: string;
-  code: string;
+  module_key: string;
   name_ar: string;
   name_en?: string | null;
   points_cost: number;
   is_active: boolean;
 }): Promise<{ success: boolean; data?: SystemModuleRecord; error?: string }> {
-  const cleanCode = String(input.code || "").trim().toUpperCase();
+  const cleanModuleKey = String(input.module_key || "").trim().toUpperCase();
   const cleanNameAr = String(input.name_ar || "").trim();
   const cleanNameEn = input.name_en ? String(input.name_en).trim() : null;
   const cleanPointsCost = Math.max(0, Number(input.points_cost) || 0);
 
-  if (!cleanCode) {
-    return { success: false, error: "كود الوحدة مطلوب" };
+  if (!cleanModuleKey) {
+    return { success: false, error: "مفتاح الوحدة (module_key) مطلوب" };
   }
   if (!cleanNameAr) {
     return { success: false, error: "الاسم العربي للوحدة مطلوب" };
   }
 
   try {
-    // التحقق من تفرد code
+    // التحقق من تفرد module_key
     const { data: dupRows, error: dupErr } = await supabase
       .from("system_modules")
-      .select("id, code")
-      .eq("code", cleanCode);
+      .select("id, module_key")
+      .eq("module_key", cleanModuleKey);
 
     if (dupErr) {
-      return { success: false, error: `تعذر التحقق من تفرد الكود: ${dupErr.message}` };
+      return { success: false, error: `تعذر التحقق من تفرد مفتاح الوحدة: ${dupErr.message}` };
     }
 
     const hasDuplicate = (Array.isArray(dupRows) ? dupRows : []).some(
       (r: any) => String(r.id) !== String(input.id || "")
     );
     if (hasDuplicate) {
-      return { success: false, error: `الكود "${cleanCode}" مستخدم مسبقاً لوحدة أخرى` };
+      return { success: false, error: `مفتاح الوحدة "${cleanModuleKey}" مستخدم مسبقاً لوحدة أخرى` };
     }
 
     if (input.id) {
       const { data, error } = await supabase
         .from("system_modules")
         .update({
-          code: cleanCode,
+          module_key: cleanModuleKey,
           name_ar: cleanNameAr,
           name_en: cleanNameEn,
           points_cost: cleanPointsCost,
@@ -424,7 +425,7 @@ export async function saveSystemModule(input: {
       .from("system_modules")
       .insert([
         {
-          code: cleanCode,
+          module_key: cleanModuleKey,
           name_ar: cleanNameAr,
           name_en: cleanNameEn,
           points_cost: cleanPointsCost,
@@ -973,7 +974,7 @@ export async function getTenantModulesWithStatus(
 
   try {
     const [sysRes, tmRes] = await Promise.all([
-      supabase.from("system_modules").select("*").order("code", { ascending: true }),
+      supabase.from("system_modules").select("*").order("module_key", { ascending: true }),
       supabase.from("tenant_modules").select("*").eq("tenant_slug", activeSlug),
     ]);
 
@@ -998,7 +999,7 @@ export async function getTenantModulesWithStatus(
       .filter((m) => m.is_active)
       .map((m) => ({
         module_id: m.id,
-        code: m.code,
+        module_key: m.module_key,
         name_ar: m.name_ar,
         name_en: m.name_en,
         points_cost: m.points_cost,

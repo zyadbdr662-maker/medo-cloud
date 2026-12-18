@@ -70,7 +70,7 @@ export const ModulesPointsTab: React.FC<ModulesPointsTabProps> = ({ onToast, onA
     if (!q) return modules;
     return modules.filter(
       (m) =>
-        m.code.toLowerCase().includes(q) ||
+        m.module_key.toLowerCase().includes(q) ||
         m.name_ar.toLowerCase().includes(q) ||
         (m.name_en && m.name_en.toLowerCase().includes(q))
     );
@@ -89,7 +89,7 @@ export const ModulesPointsTab: React.FC<ModulesPointsTabProps> = ({ onToast, onA
 
   const openEditModal = (mod: SystemModuleRecord) => {
     setEditingId(mod.id);
-    setFormCode(mod.code);
+    setFormCode(mod.module_key);
     setFormNameAr(mod.name_ar);
     setFormNameEn(mod.name_en || "");
     setFormPointsCost(String(mod.points_cost ?? 0));
@@ -107,7 +107,7 @@ export const ModulesPointsTab: React.FC<ModulesPointsTabProps> = ({ onToast, onA
     const cost = Math.max(0, Number(formPointsCost) || 0);
 
     if (!cleanCode) {
-      setFormError("يرجى إدخال كود الوحدة الفريد (code)");
+      setFormError("يرجى إدخال مفتاح الوحدة الفريد (module_key)");
       return;
     }
     if (!cleanNameAr) {
@@ -119,7 +119,7 @@ export const ModulesPointsTab: React.FC<ModulesPointsTabProps> = ({ onToast, onA
     try {
       const res = await saveSystemModule({
         id: editingId || undefined,
-        code: cleanCode,
+        module_key: cleanCode,
         name_ar: cleanNameAr,
         name_en: formNameEn.trim() || null,
         points_cost: cost,
@@ -166,7 +166,7 @@ export const ModulesPointsTab: React.FC<ModulesPointsTabProps> = ({ onToast, onA
       if (onAudit) {
         await onAudit(
           "toggle_system_module",
-          `${nextState ? "تفعيل" : "إيقاف"} الوحدة (${mod.code} - ${mod.name_ar})`
+          `${nextState ? "تفعيل" : "إيقاف"} الوحدة (${mod.module_key} - ${mod.name_ar})`
         );
       }
     } catch (err: any) {
@@ -255,7 +255,7 @@ export const ModulesPointsTab: React.FC<ModulesPointsTabProps> = ({ onToast, onA
           <table className="w-full text-right text-xs">
             <thead className="bg-[#0A192F] text-[#C9A227] border-b border-[#1E3A5F]">
               <tr>
-                <th className="p-3.5">الكود (code)</th>
+                <th className="p-3.5">المفتاح (module_key)</th>
                 <th className="p-3.5">اسم الوحدة (name_ar)</th>
                 <th className="p-3.5 text-center">تكلفة النقاط (points_cost)</th>
                 <th className="p-3.5 text-center">الحالة (is_active)</th>
@@ -278,7 +278,7 @@ export const ModulesPointsTab: React.FC<ModulesPointsTabProps> = ({ onToast, onA
               ) : (
                 filteredModules.map((mod) => (
                   <tr key={mod.id} className="hover:bg-[#0A192F]/50 transition-colors">
-                    <td className="p-3.5 font-mono font-bold text-[#C9A227]">{mod.code}</td>
+                    <td className="p-3.5 font-mono font-bold text-[#C9A227]">{mod.module_key}</td>
                     <td className="p-3.5">
                       <div className="font-bold text-white">{mod.name_ar}</div>
                       {mod.name_en && (
@@ -355,7 +355,7 @@ export const ModulesPointsTab: React.FC<ModulesPointsTabProps> = ({ onToast, onA
 
           <div>
             <label className="block text-xs font-bold text-slate-300 mb-1">
-              كود الوحدة الفريد (code) *
+              مفتاح الوحدة الفريد (module_key) *
             </label>
             <input
               type="text"
