@@ -49,6 +49,14 @@ const FOOTER_COLUMNS = [
       { label: "الشروط والأحكام", to: "/terms" },
     ],
   },
+  {
+    title: "التطبيق المحمول",
+    links: [
+      { label: "📥 تحميل APK", to: "/download" },
+      { label: "📱 Google Play (قريباً)", to: "/download#google-play" },
+      { label: "🌐 MeDo Cloud", to: "/login" },
+    ],
+  },
 ];
 
 export const MarketingFooter: React.FC = () => {
@@ -60,8 +68,8 @@ export const MarketingFooter: React.FC = () => {
       dir="rtl"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        {/* 4 Navigation Columns */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10 pb-12 border-b border-[#1E3A8A]/50">
+        {/* 5 Navigation Columns */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-8 lg:gap-10 pb-12 border-b border-[#1E3A8A]/50">
           {FOOTER_COLUMNS.map((col) => (
             <div key={col.title}>
               <h3 className="text-sm font-black text-[#C9A227] mb-4">
