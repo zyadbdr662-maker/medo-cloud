@@ -9,6 +9,7 @@ import { hashPassword, isHashedPassword, verifyPassword } from "../utils/encrypt
 import { fetchAndStoreRolePermissions } from "../context/AuthContext";
 import { SplashScreen } from "./SplashScreen";
 import { checkSubscriptionStatus } from "../services/pointsService";
+import { verifyTempPasswordOverride, markOverrideUsed } from "../services/passwordService";
 
 interface LoginModalProps {
   availableBranches?: { id: string; nameAr: string; city: string; code: string }[];
@@ -240,42 +241,66 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         if (userRecord && isVerifiedByHash) {
           verifiedViaTenantRecord = true;
           try {
+            sessionStorage.removeItem("medo_used_temp_password");
+          } catch {}
+          try {
             await supabase.auth.signUp({ email: cleanEmail, password: cleanPasswordInput });
           } catch {
             // Non-blocking: tenant_users / registration_requests already verified password
           }
-        } else if (userRecord && !resolvedPassword && cleanPasswordInput.length >= 6) {
-          const { error: syncSignUpErr } = await supabase.auth.signUp({
-            email: cleanEmail,
-            password: cleanPasswordInput,
-          });
-          if (!syncSignUpErr) {
+        } else if (userRecord && cleanPasswordInput) {
+          const overrideCheck = await verifyTempPasswordOverride(
+            cleanSlug,
+            cleanEmail,
+            cleanPasswordInput
+          );
+
+          if (overrideCheck.matched && overrideCheck.record) {
             verifiedViaTenantRecord = true;
             try {
-              await supabase
-                .from("tenant_users")
-                .update({ password: hashPassword(cleanPasswordInput) })
-                .eq("tenant_slug", cleanSlug)
-                .ilike("email", cleanEmail);
+              sessionStorage.setItem("medo_used_temp_password", "true");
             } catch {}
+            void markOverrideUsed(overrideCheck.record.id, cleanSlug);
+          } else if (!resolvedPassword && cleanPasswordInput.length >= 6) {
+            const { error: syncSignUpErr } = await supabase.auth.signUp({
+              email: cleanEmail,
+              password: cleanPasswordInput,
+            });
+            if (!syncSignUpErr) {
+              verifiedViaTenantRecord = true;
+              try {
+                await supabase
+                  .from("tenant_users")
+                  .update({ password: hashPassword(cleanPasswordInput) })
+                  .eq("tenant_slug", cleanSlug)
+                  .ilike("email", cleanEmail);
+              } catch {}
+            } else {
+              throw new Error("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+            }
           } else {
             throw new Error("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
           }
         } else {
           throw new Error("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
         }
-      } else if (
-        userRecord &&
-        cleanPasswordInput &&
-        (!userRecord.password || !isHashedPassword(userRecord.password))
-      ) {
+      } else {
         try {
-          await supabase
-            .from("tenant_users")
-            .update({ password: hashPassword(cleanPasswordInput) })
-            .eq("tenant_slug", cleanSlug)
-            .ilike("email", cleanEmail);
+          sessionStorage.removeItem("medo_used_temp_password");
         } catch {}
+        if (
+          userRecord &&
+          cleanPasswordInput &&
+          (!userRecord.password || !isHashedPassword(userRecord.password))
+        ) {
+          try {
+            await supabase
+              .from("tenant_users")
+              .update({ password: hashPassword(cleanPasswordInput) })
+              .eq("tenant_slug", cleanSlug)
+              .ilike("email", cleanEmail);
+          } catch {}
+        }
       }
 
       // 🛡️ 4. قراءة بيانات الاشتراك (دون منع الدخول — يتم عرض شريط تنبيه أعلى الشاشة عند الانتهاء)
