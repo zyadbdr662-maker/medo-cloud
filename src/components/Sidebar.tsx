@@ -930,7 +930,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               : undefined
                           }
                           className={`group w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all min-h-[44px] cursor-pointer ${
-                            isActive
+                            item.id === "ECOMMERCE"
+                              ? isActive
+                                ? "bg-[#C9A227] text-[#0A192F] font-bold"
+                                : "bg-[#112240] text-[#C9A227] hover:bg-[#C9A227] hover:text-[#0A192F]"
+                              : isActive
                               ? "bg-[#1E3A8A] text-[#C9A227] border-r-2 border-[#C9A227]"
                               : !isUnlocked
                               ? "opacity-60 text-slate-500 hover:bg-[#1E3A8A]/20 hover:text-slate-300"
