@@ -102,7 +102,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
   onShareDocument,
 }) => {
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
-  const { activeBranchId, isHQ } = useActiveBranch();
+  const { activeBranchId, isHQ, refreshTick } = useActiveBranch();
   const [fallbackMainBranchId, setFallbackMainBranchId] = useState<string>("");
   const [cloudPurchaseInvoices, setCloudPurchaseInvoices] = useState<Invoice[]>([]);
   const [activeTab, setActiveTab] = useState<
@@ -929,7 +929,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     return () => {
       mounted = false;
     };
-  }, [activeBranchId, isHQ, displayCurrency]);
+  }, [activeBranchId, isHQ, displayCurrency, refreshTick]);
 
   // Filter purchases & returns (combining local + cloud with active branch isolation)
   const mergedPurchasesList = useMemo(() => {

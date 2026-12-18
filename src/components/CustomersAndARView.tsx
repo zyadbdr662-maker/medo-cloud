@@ -127,7 +127,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
   onOpenMohasibMigration
 }) => {
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
-  const { activeBranchId } = useActiveBranch();
+  const { activeBranchId, refreshTick } = useActiveBranch();
   // ملاحظة: إذا كان العملاء مشتركين مركزياً بين كل الفروع، اجعل ENABLE_CUSTOMER_BRANCH_FILTER = false لتعطيل فلترة العملاء حسب الفرع
   const ENABLE_CUSTOMER_BRANCH_FILTER = true;
   const [isCustomersBranchColumnMissing, setIsCustomersBranchColumnMissing] = useState(false);
@@ -202,7 +202,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, [activeBranchId, isCustomersBranchColumnMissing]);
+  }, [activeBranchId, isCustomersBranchColumnMissing, refreshTick]);
 
   // 🟢 حماية البيانات ودمج عملاء الفرع بأمان
   const rawSafeCustomers = Array.isArray(customers) ? customers.filter(Boolean) : [];

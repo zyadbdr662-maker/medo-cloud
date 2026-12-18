@@ -134,7 +134,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   onShareDocument,
 }) => {
   const isOnline = useOnlineStatus();
-  const { activeBranchId, isHQ } = useActiveBranch();
+  const { activeBranchId, isHQ, refreshTick } = useActiveBranch();
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
   const [fallbackMainBranchId, setFallbackMainBranchId] = useState<string>("");
   const [cachedProducts, setCachedProducts] = useState<InventoryItem[]>([]);
@@ -448,7 +448,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, [isOnline, propInventoryItems, propCustomers, getActiveTenantSlug]);
+  }, [isOnline, propInventoryItems, propCustomers, getActiveTenantSlug, refreshTick]);
 
   useEffect(() => {
     let mounted = true;
@@ -637,7 +637,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, [isOnline, getActiveTenantSlug, mapCloudRowsToInvoices, activeBranchId, isHQ]);
+  }, [isOnline, getActiveTenantSlug, mapCloudRowsToInvoices, activeBranchId, isHQ, refreshTick]);
 
   // دمج فواتير الأوفلاين و state_data المحلية مع فواتير Supabase السحابية لضمان عدم فقدان أي بيانات
   const mergedInvoices = useMemo(() => {

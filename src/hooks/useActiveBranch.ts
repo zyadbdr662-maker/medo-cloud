@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 
@@ -21,6 +22,7 @@ export interface UseActiveBranchResult {
   canWriteBranchData: boolean;
   canAccessFullAccounting: boolean;
   setActiveBranch: (branchId: string | null) => void;
+  refreshTick: number;
 }
 
 interface BranchSnapshot {
@@ -62,7 +64,19 @@ function readBranchSnapshot(): BranchSnapshot {
 }
 
 export function useActiveBranch(): UseActiveBranchResult {
+  const location = useLocation();
   const [snapshot, setSnapshot] = useState<BranchSnapshot>(() => readBranchSnapshot());
+  const [refreshTick, setRefreshTick] = useState<number>(0);
+  const lastRefreshRef = useRef<number | null>(null);
+
+  const refreshMarker = (location.state as { _refresh?: number } | null)?._refresh;
+
+  useEffect(() => {
+    if (typeof refreshMarker === "number" && refreshMarker !== lastRefreshRef.current) {
+      lastRefreshRef.current = refreshMarker;
+      setRefreshTick((prev) => prev + 1);
+    }
+  }, [refreshMarker]);
 
   const refreshFromStorage = useCallback(() => {
     setSnapshot(readBranchSnapshot());
@@ -217,6 +231,7 @@ export function useActiveBranch(): UseActiveBranchResult {
     canWriteBranchData,
     canAccessFullAccounting,
     setActiveBranch,
+    refreshTick,
   };
 }
 

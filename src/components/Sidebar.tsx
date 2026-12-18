@@ -43,6 +43,8 @@ import {
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { PWAInstallButton } from "./PWAInstallButton";
+import { EdgeSwipeHandler } from "./EdgeSwipeHandler";
+import { EdgeHandle } from "./EdgeHandle";
 import { MeDoLogo } from "./MeDoLogo";
 import { BranchSwitcher } from "./BranchSwitcher";
 import { TenantIsolationService } from "../services/tenantIsolationService";
@@ -281,6 +283,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (onCloseMobile) onCloseMobile();
   }, [onCloseMobile]);
 
+  const [refreshing, setRefreshing] = React.useState(false);
+  const [refreshNotice, setRefreshNotice] = React.useState(false);
+
+  const handleSmartRefresh = React.useCallback(() => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshNotice(true);
+    try {
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: { _refresh: Date.now() },
+      });
+    } catch {
+      // تجاهل أي خطأ في التنقل
+    }
+    setTimeout(() => setRefreshing(false), 800);
+    setTimeout(() => setRefreshNotice(false), 2000);
+  }, [refreshing, navigate, location.pathname, location.search]);
+
+  React.useEffect(() => {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("medo-sidebar-state", {
+          detail: { isOpen: isDrawerOpen },
+        })
+      );
+    } catch {
+      // تجاهل أي خطأ في بث حالة القائمة
+    }
+  }, [isDrawerOpen]);
+
   React.useEffect(() => {
     const onOpen = () => setIsFloatingDrawerOpen(true);
     const onClose = () => handleCloseDrawer();
@@ -298,15 +331,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
     };
 
-    window.addEventListener("open_sidebar_drawer", onOpen);
-    window.addEventListener("close_sidebar_drawer", onClose);
-    window.addEventListener("toggle_sidebar_drawer", onToggle);
-    window.addEventListener("keydown", onKeyDown);
+    try {
+      window.addEventListener("open_sidebar_drawer", onOpen);
+      window.addEventListener("medo-sidebar-open", onOpen);
+      window.addEventListener("close_sidebar_drawer", onClose);
+      window.addEventListener("toggle_sidebar_drawer", onToggle);
+      window.addEventListener("keydown", onKeyDown);
+    } catch {
+      return;
+    }
     return () => {
-      window.removeEventListener("open_sidebar_drawer", onOpen);
-      window.removeEventListener("close_sidebar_drawer", onClose);
-      window.removeEventListener("toggle_sidebar_drawer", onToggle);
-      window.removeEventListener("keydown", onKeyDown);
+      try {
+        window.removeEventListener("open_sidebar_drawer", onOpen);
+        window.removeEventListener("medo-sidebar-open", onOpen);
+        window.removeEventListener("close_sidebar_drawer", onClose);
+        window.removeEventListener("toggle_sidebar_drawer", onToggle);
+        window.removeEventListener("keydown", onKeyDown);
+      } catch {
+        // ignore cleanup errors
+      }
     };
   }, [handleCloseDrawer, isFloatingDrawerOpen, isMobileOpen, onCloseMobile]);
 
@@ -932,6 +975,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="p-3 border-t border-[#1E3A8A]/50 space-y-2 bg-[#071324]/80 shrink-0">
           <PWAInstallButton variant="sidebar" />
 
+          <div className="border-t border-[#C9A227]/20 my-2 pt-2">
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={handleSmartRefresh}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#112240] text-[#C9A227] hover:bg-[#C9A227] hover:text-[#0A192F] disabled:opacity-60 disabled:cursor-not-allowed border border-[#C9A227]/30 rounded-lg py-2 px-3 text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
+              title="تحديث البيانات"
+            >
+              <span aria-hidden="true" className={refreshing ? "inline-block animate-spin" : ""}>
+                🔄
+              </span>
+              {!isActuallyCollapsed && (
+                <span>{refreshing ? "جاري التحديث..." : "تحديث البيانات"}</span>
+              )}
+            </button>
+            {refreshNotice && !isActuallyCollapsed && (
+              <div className="mt-1.5 text-center text-[11px] font-bold text-[#C9A227]">
+                ✅ جاري التحديث...
+              </div>
+            )}
+          </div>
+
           {onRefreshSystem && (
             <button
               type="button"
@@ -994,6 +1059,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
+      <EdgeSwipeHandler />
+      <EdgeHandle />
       {/* زر فتح القائمة العائمة من يمين الشاشة */}
       {!isDrawerOpen && (
         <button
