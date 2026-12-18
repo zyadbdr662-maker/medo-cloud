@@ -95,6 +95,7 @@ import { formatDate, formatDualDate } from "../utils/formatters";
 import { generateZatcaQr } from "../utils/zatca";
 import { QuickAddCustomerModal, QuickAddItemModal } from "./QuickAddModals";
 import { ElectronicInvoicingModule } from "./ElectronicInvoicingModule";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { ColumnCustomizer, useColumnVisibility, ColumnDef } from "./ColumnCustomizer";
 import { Combobox, ComboboxOption } from "./Combobox";
 import { WindowModal } from "./ui/WindowModal";
@@ -2796,18 +2797,20 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             </span>
           </div>
 
-          <ElectronicInvoicingModule
-            invoices={mergedInvoices}
-            customers={customers}
-            inventoryItems={inventoryItems}
-            currencies={currencies}
-            displayCurrency={displayCurrency}
-            onOpenCreateInvoice={(type) => handleOpenAddModal(type)}
-            onPrintDocument={onPrintDocument}
-            onShareDocument={onShareDocument}
-            onSaveInvoice={onSaveInvoice}
-            onBack={() => setActiveTab("ALL")}
-          />
+          <ErrorBoundary>
+            <ElectronicInvoicingModule
+              invoices={Array.isArray(mergedInvoices) ? mergedInvoices : []}
+              customers={Array.isArray(customers) ? customers : []}
+              inventoryItems={Array.isArray(inventoryItems) ? inventoryItems : []}
+              currencies={Array.isArray(currencies) ? currencies : []}
+              displayCurrency={displayCurrency}
+              onOpenCreateInvoice={(type) => handleOpenAddModal(type)}
+              onPrintDocument={onPrintDocument}
+              onShareDocument={onShareDocument}
+              onSaveInvoice={onSaveInvoice}
+              onBack={() => setActiveTab("ALL")}
+            />
+          </ErrorBoundary>
         </div>
       ) : (
         <>

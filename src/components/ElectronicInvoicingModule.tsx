@@ -129,38 +129,82 @@ export function decodeZatcaTlv(base64String: string) {
   }
 }
 
+// Safe helpers to prevent runtime crashes from malformed/missing Supabase records
+const toSafeNumber = (val: unknown, fallback = 0): number => {
+  const num = Number(val);
+  return Number.isFinite(num) ? num : fallback;
+};
+
+const toSafeText = (val: unknown, fallback = ""): string => {
+  if (val === null || val === undefined) return fallback;
+  return String(val);
+};
+
+const safeGenerateZatcaQr = (
+  sellerName: string,
+  vatRegistrationNumber: string,
+  timestamp: string,
+  invoiceTotal: string,
+  vatTotal: string
+): string => {
+  try {
+    return generateZatcaQr(
+      toSafeText(sellerName, "MeDo ERP"),
+      toSafeText(vatRegistrationNumber, "300000000000003"),
+      toSafeText(timestamp, new Date().toISOString()),
+      toSafeText(invoiceTotal, "0"),
+      toSafeText(vatTotal, "0")
+    );
+  } catch (err) {
+    console.warn("safeGenerateZatcaQr failed:", err);
+    return "";
+  }
+};
+
 // Generate Compliant UBL 2.1 XML Invoice
 export function generateUbl21Xml(invoice: Invoice, sellerInfo: { name: string; vatNumber: string; address: string; crNumber: string }) {
-  const isB2B = Boolean(invoice.partyName && invoice.partyName !== "عميل نقدي عام" && (invoice as any).buyerVatNumber);
-  const invoiceTypeCode = isB2B ? "388" : "388";
+  const safeInv: any = invoice || {};
+  const partyText = toSafeText(safeInv.partyName);
+  const isB2B = Boolean(partyText && partyText !== "عميل نقدي عام" && safeInv.buyerVatNumber);
+  const invoiceTypeCode = "388";
   const subType = isB2B ? "0100000" : "0200000"; // 0100000 = Standard Tax Invoice B2B, 0200000 = Simplified B2C
+  const currency = toSafeText(safeInv.currency, "SAR");
+  const invoiceTaxRate = toSafeNumber(safeInv.taxRate, 0.15);
+  const safeItems = Array.isArray(safeInv.items) ? safeInv.items : [];
 
-  const itemsXml = (invoice.items || [])
-    .map(
-      (item, idx) => `
+  const itemsXml = safeItems
+    .map((item: any, idx: number) => {
+      const qty = toSafeNumber(item?.quantity, 1);
+      const unitPrice = toSafeNumber(item?.unitPrice, 0);
+      const lineExt = unitPrice * qty;
+      const lineTax = item?.taxAmount !== undefined && item?.taxAmount !== null
+        ? toSafeNumber(item.taxAmount, 0)
+        : lineExt * invoiceTaxRate;
+      const lineName = toSafeText(item?.description || item?.itemName, "صنف تجاري");
+      return `
     <cac:InvoiceLine>
         <cbc:ID>${idx + 1}</cbc:ID>
-        <cbc:InvoicedQuantity unitCode="EA">${item.quantity || 1}</cbc:InvoicedQuantity>
-        <cbc:LineExtensionAmount currencyID="${invoice.currency || "SAR"}">${((item.unitPrice || 0) * (item.quantity || 1)).toFixed(2)}</cbc:LineExtensionAmount>
+        <cbc:InvoicedQuantity unitCode="EA">${qty}</cbc:InvoicedQuantity>
+        <cbc:LineExtensionAmount currencyID="${currency}">${lineExt.toFixed(2)}</cbc:LineExtensionAmount>
         <cac:TaxTotal>
-            <cbc:TaxAmount currencyID="${invoice.currency || "SAR"}">${((item.taxAmount || ((item.unitPrice || 0) * (item.quantity || 1) * (invoice.taxRate || 0.15)))).toFixed(2)}</cbc:TaxAmount>
-            <cbc:RoundingAmount currencyID="${invoice.currency || "SAR"}">${(((item.unitPrice || 0) * (item.quantity || 1)) + (item.taxAmount || ((item.unitPrice || 0) * (item.quantity || 1) * (invoice.taxRate || 0.15)))).toFixed(2)}</cbc:RoundingAmount>
+            <cbc:TaxAmount currencyID="${currency}">${lineTax.toFixed(2)}</cbc:TaxAmount>
+            <cbc:RoundingAmount currencyID="${currency}">${(lineExt + lineTax).toFixed(2)}</cbc:RoundingAmount>
         </cac:TaxTotal>
         <cac:Item>
-            <cbc:Name><![CDATA[${item.description || item.itemName || "صنف تجاري"}]]></cbc:Name>
+            <cbc:Name><![CDATA[${lineName}]]></cbc:Name>
             <cac:ClassifiedTaxCategory>
                 <cbc:ID>S</cbc:ID>
-                <cbc:Percent>${((invoice.taxRate || 0.15) * 100).toFixed(0)}</cbc:Percent>
+                <cbc:Percent>${(invoiceTaxRate * 100).toFixed(0)}</cbc:Percent>
                 <cac:TaxScheme>
                     <cbc:ID>VAT</cbc:ID>
                 </cac:TaxScheme>
             </cac:ClassifiedTaxCategory>
         </cac:Item>
         <cac:Price>
-            <cbc:PriceAmount currencyID="${invoice.currency || "SAR"}">${(item.unitPrice || 0).toFixed(2)}</cbc:PriceAmount>
+            <cbc:PriceAmount currencyID="${currency}">${unitPrice.toFixed(2)}</cbc:PriceAmount>
         </cac:Price>
-    </cac:InvoiceLine>`
-    )
+    </cac:InvoiceLine>`;
+    })
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -190,7 +234,7 @@ export function generateUbl21Xml(invoice: Invoice, sellerInfo: { name: string; v
     <cac:AdditionalDocumentReference>
         <cbc:ID>QR</cbc:ID>
         <cac:Attachment>
-            <cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">${invoice.qrCodeData || generateZatcaQr(sellerInfo.name, sellerInfo.vatNumber, invoice.date + "T14:30:00Z", (invoice.grandTotal || invoice.totalAmount || 0).toString(), (invoice.taxTotal || invoice.taxAmount || 0).toString())}</cbc:EmbeddedDocumentBinaryObject>
+            <cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">${toSafeText(safeInv.qrCodeData) || safeGenerateZatcaQr(sellerInfo.name, sellerInfo.vatNumber, `${toSafeText(safeInv.date, "2026-04-18")}T14:30:00Z`, toSafeNumber(safeInv.grandTotal ?? safeInv.totalAmount, 0).toString(), toSafeNumber(safeInv.taxTotal ?? safeInv.taxAmount, 0).toString())}</cbc:EmbeddedDocumentBinaryObject>
         </cac:Attachment>
     </cac:AdditionalDocumentReference>
 
@@ -244,13 +288,13 @@ export function generateUbl21Xml(invoice: Invoice, sellerInfo: { name: string; v
 
     <!-- Monetary Totals -->
     <cac:TaxTotal>
-        <cbc:TaxAmount currencyID="${invoice.currency || "SAR"}">${(invoice.taxTotal || invoice.taxAmount || 0).toFixed(2)}</cbc:TaxAmount>
+        <cbc:TaxAmount currencyID="${currency}">${toSafeNumber(safeInv.taxTotal ?? safeInv.taxAmount, 0).toFixed(2)}</cbc:TaxAmount>
     </cac:TaxTotal>
     <cac:LegalMonetaryTotal>
-        <cbc:LineExtensionAmount currencyID="${invoice.currency || "SAR"}">${(invoice.subtotal || 0).toFixed(2)}</cbc:LineExtensionAmount>
-        <cbc:TaxExclusiveAmount currencyID="${invoice.currency || "SAR"}">${(invoice.subtotal || 0).toFixed(2)}</cbc:TaxExclusiveAmount>
-        <cbc:TaxInclusiveAmount currencyID="${invoice.currency || "SAR"}">${(invoice.grandTotal || invoice.totalAmount || 0).toFixed(2)}</cbc:TaxInclusiveAmount>
-        <cbc:PayableAmount currencyID="${invoice.currency || "SAR"}">${(invoice.grandTotal || invoice.totalAmount || 0).toFixed(2)}</cbc:PayableAmount>
+        <cbc:LineExtensionAmount currencyID="${currency}">${toSafeNumber(safeInv.subtotal, 0).toFixed(2)}</cbc:LineExtensionAmount>
+        <cbc:TaxExclusiveAmount currencyID="${currency}">${toSafeNumber(safeInv.subtotal, 0).toFixed(2)}</cbc:TaxExclusiveAmount>
+        <cbc:TaxInclusiveAmount currencyID="${currency}">${toSafeNumber(safeInv.grandTotal ?? safeInv.totalAmount, 0).toFixed(2)}</cbc:TaxInclusiveAmount>
+        <cbc:PayableAmount currencyID="${currency}">${toSafeNumber(safeInv.grandTotal ?? safeInv.totalAmount, 0).toFixed(2)}</cbc:PayableAmount>
     </cac:LegalMonetaryTotal>
 
     <!-- Invoice Lines -->
@@ -270,17 +314,22 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
   onSaveInvoice,
   onBack,
 }) => {
+  const safeInvoicesProp = Array.isArray(invoices) ? invoices : [];
+  const safeCustomers = Array.isArray(customers) ? customers : [];
+  const safeInventoryItems = Array.isArray(inventoryItems) ? inventoryItems : [];
+  const safeCurrencies = Array.isArray(currencies) ? currencies : [];
+
   const [subTab, setSubTab] = useState<"REGISTRY" | "TLV_SCANNER" | "SIMULATOR" | "UBL_XML" | "BARCODES">("REGISTRY");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState<"ALL" | "B2B" | "B2C">("ALL");
-  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(invoices[0] || null);
+  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(safeInvoicesProp[0] || null);
 
   // TLV Scanner State
   const [tlvInput, setTlvInput] = useState<string>("");
   const [decodedTlvResult, setDecodedTlvResult] = useState<any>(null);
 
   // Barcode Print Generator State
-  const [barcodeItem, setBarcodeItem] = useState<string>(inventoryItems[0]?.id || "");
+  const [barcodeItem, setBarcodeItem] = useState<string>(safeInventoryItems[0]?.id || "");
   const [barcodeCount, setBarcodeCount] = useState<number>(12);
   const [barcodeFormat, setBarcodeFormat] = useState<"CODE128" | "QR" | "EAN13">("QR");
   const [showPriceOnLabel, setShowPriceOnLabel] = useState<boolean>(true);
@@ -312,12 +361,12 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
   }>>([
     {
       id: "item-1",
-      itemId: inventoryItems[0]?.id || "",
-      description: inventoryItems[0]?.nameAr || inventoryItems[0]?.name || "صنف تجاري عام",
-      barcode: inventoryItems[0]?.sku || inventoryItems[0]?.barcode || "SKU-1001",
-      unit: inventoryItems[0]?.unit || "قطعة",
+      itemId: safeInventoryItems[0]?.id || "",
+      description: safeInventoryItems[0]?.nameAr || safeInventoryItems[0]?.name || "صنف تجاري عام",
+      barcode: safeInventoryItems[0]?.sku || safeInventoryItems[0]?.barcode || "SKU-1001",
+      unit: safeInventoryItems[0]?.unit || "قطعة",
       quantity: 1,
-      unitPrice: inventoryItems[0]?.sellingPrice || 1000,
+      unitPrice: toSafeNumber(safeInventoryItems[0]?.sellingPrice, 1000),
       taxRate: 15,
     },
   ]);
@@ -330,13 +379,14 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
       setQuickInvoiceType("B2C");
       return;
     }
-    const found = customers.find((c) => c.id === custId);
+    const found = safeCustomers.find((c) => c?.id === custId);
     if (found) {
-      setQuickCustomerName(found.nameAr || found.name);
+      const custName = toSafeText(found.nameAr || found.name);
+      setQuickCustomerName(custName);
       if (found.taxNumber) {
-        setQuickBuyerVat(found.taxNumber);
+        setQuickBuyerVat(toSafeText(found.taxNumber));
         setQuickInvoiceType("B2B");
-      } else if (found.name?.includes("شركة") || found.nameAr?.includes("شركة") || found.nameAr?.includes("مؤسسة")) {
+      } else if (custName.includes("شركة") || custName.includes("مؤسسة")) {
         setQuickInvoiceType("B2B");
       }
     }
@@ -344,7 +394,7 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
 
   // Handle selecting an inventory item for a row
   const handleSelectInventoryItem = (rowId: string, invItemId: string) => {
-    const foundItem = inventoryItems.find((it) => it.id === invItemId);
+    const foundItem = safeInventoryItems.find((it) => it?.id === invItemId);
     setQuickItems((prev) =>
       prev.map((row) => {
         if (row.id !== rowId) return row;
@@ -354,10 +404,10 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
         return {
           ...row,
           itemId: foundItem.id,
-          description: foundItem.nameAr || foundItem.name,
-          barcode: foundItem.sku || foundItem.barcode || "",
-          unit: foundItem.unit || "قطعة",
-          unitPrice: foundItem.sellingPrice || 100,
+          description: toSafeText(foundItem.nameAr || foundItem.name),
+          barcode: toSafeText(foundItem.sku || foundItem.barcode),
+          unit: toSafeText(foundItem.unit, "قطعة"),
+          unitPrice: toSafeNumber(foundItem.sellingPrice, 100),
         };
       })
     );
@@ -415,25 +465,28 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
   // Derive E-Invoices list
   const electronicInvoices = useMemo(() => {
     const safeInvoices = Array.isArray(invoices) ? invoices : [];
-    return safeInvoices.map((inv, idx) => {
-      const isB2B = (inv.partyName && inv.partyName.includes("شركة")) || (inv.partyName && inv.partyName.includes("مجموعة")) || (inv.partyName && inv.partyName.includes("مؤسسة")) || idx % 2 === 0;
-      const subtotal = inv.subtotal || (inv.grandTotal ? inv.grandTotal / 1.15 : 1000);
-      const taxRate = inv.taxRate || (inv.currency === "SAR" ? 0.15 : 0.05);
-      const taxAmount = inv.taxTotal || inv.taxAmount || subtotal * taxRate;
-      const grandTotal = inv.grandTotal || inv.totalAmount || subtotal + taxAmount;
-      
+    return safeInvoices.filter(Boolean).map((inv, idx) => {
+      const partyText = toSafeText(inv?.partyName || inv?.customerName);
+      const isB2B = partyText.includes("شركة") || partyText.includes("مجموعة") || partyText.includes("مؤسسة") || idx % 2 === 0;
+      const rawGrandTotal = toSafeNumber(inv?.grandTotal ?? inv?.totalAmount, 0);
+      const subtotal = toSafeNumber(inv?.subtotal, rawGrandTotal > 0 ? rawGrandTotal / 1.15 : 0);
+      const taxRate = toSafeNumber(inv?.taxRate, inv?.currency === "SAR" ? 0.15 : 0.05);
+      const taxAmount = toSafeNumber(inv?.taxTotal ?? inv?.taxAmount, subtotal * taxRate);
+      const grandTotal = rawGrandTotal > 0 ? rawGrandTotal : subtotal + taxAmount;
+
       const qrData =
-        inv.qrCodeData ||
-        generateZatcaQr(
+        toSafeText(inv?.qrCodeData) ||
+        safeGenerateZatcaQr(
           sellerInfo.name,
           sellerInfo.vatNumber,
-          (inv.date || "2026-04-18") + "T14:30:00Z",
+          `${toSafeText(inv?.date, "2026-04-18")}T14:30:00Z`,
           grandTotal.toString(),
           taxAmount.toString()
         );
 
       return {
         ...inv,
+        items: Array.isArray(inv?.items) ? inv.items : [],
         eInvoiceType: (isB2B ? "B2B" : "B2C") as "B2B" | "B2C",
         complianceStatus: "CLEARED" as const,
         calculatedSubtotal: subtotal,
@@ -441,7 +494,7 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
         calculatedGrandTotal: grandTotal,
         calculatedTaxRate: taxRate,
         qrCodeData: qrData,
-        buyerVatNumber: isB2B ? ((inv as any).buyerVatNumber || "310000000000003") : undefined,
+        buyerVatNumber: isB2B ? (toSafeText((inv as any)?.buyerVatNumber) || "310000000000003") : undefined,
       };
     });
   }, [invoices]);
@@ -449,14 +502,14 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
   // Filtered invoices (بحث ذكي برقم الفاتورة أو اسم العميل أو المبلغ أو الرقم الضريبي)
   const filteredEInvoices = useMemo(() => {
     return electronicInvoices.filter((inv) => {
-      if (filterType === "B2B" && inv.eInvoiceType !== "B2B") return false;
-      if (filterType === "B2C" && inv.eInvoiceType !== "B2C") return false;
+      if (filterType === "B2B" && inv?.eInvoiceType !== "B2B") return false;
+      if (filterType === "B2C" && inv?.eInvoiceType !== "B2C") return false;
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
-        const matchNum = inv.invoiceNumber?.toLowerCase().includes(q);
-        const matchName = (inv.customerName || inv.partyName)?.toLowerCase().includes(q);
-        const matchVat = inv.buyerVatNumber?.toLowerCase().includes(q);
-        const amountStr = String(inv.calculatedGrandTotal ?? inv.totalAmount ?? inv.grandTotal ?? "");
+        const matchNum = toSafeText(inv?.invoiceNumber).toLowerCase().includes(q);
+        const matchName = toSafeText(inv?.customerName || inv?.partyName).toLowerCase().includes(q);
+        const matchVat = toSafeText(inv?.buyerVatNumber).toLowerCase().includes(q);
+        const amountStr = toSafeText(inv?.calculatedGrandTotal ?? inv?.totalAmount ?? inv?.grandTotal);
         const matchAmount = amountStr.toLowerCase().includes(q);
         return Boolean(matchNum || matchName || matchVat || matchAmount);
       }
@@ -490,7 +543,7 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
     const safeInvoicesList = Array.isArray(invoices) ? invoices : [];
     const nextInvNum = `INV-${new Date().getFullYear()}-${(safeInvoicesList.length + 101).toString().padStart(5, "0")}`;
 
-    const qrData = generateZatcaQr(
+    const qrData = safeGenerateZatcaQr(
       sellerInfo.name,
       sellerInfo.vatNumber,
       `${dateNow}T${timeNow}Z`,
@@ -874,7 +927,7 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
                     <div className="flex justify-between items-center w-full pt-2 border-t border-[#1E3A8A]/40">
                       <span className="text-slate-400 font-bold">المبلغ الشامل للضريبة:</span>
                       <span className="font-mono text-emerald-400 font-black text-base">
-                        {formatMoney(inv.calculatedGrandTotal, inv.currency || "SAR", currencies)}
+                        {formatMoney(toSafeNumber(inv?.calculatedGrandTotal, 0), inv?.currency || "SAR", safeCurrencies)}
                       </span>
                     </div>
                   </div>
@@ -980,17 +1033,17 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
 
                       {/* Subtotal */}
                       <td className="px-4 py-3 font-mono text-slate-200 font-semibold whitespace-nowrap">
-                        {formatMoney(inv.calculatedSubtotal, inv.currency || "SAR", currencies)}
+                        {formatMoney(toSafeNumber(inv?.calculatedSubtotal, 0), inv?.currency || "SAR", safeCurrencies)}
                       </td>
 
                       {/* Tax */}
                       <td className="px-4 py-3 font-mono text-[#C9A227] font-bold whitespace-nowrap">
-                        {formatMoney(inv.calculatedTax, inv.currency || "SAR", currencies)}
+                        {formatMoney(toSafeNumber(inv?.calculatedTax, 0), inv?.currency || "SAR", safeCurrencies)}
                       </td>
 
                       {/* Grand Total */}
                       <td className="px-4 py-3 font-mono text-emerald-400 font-black text-sm whitespace-nowrap">
-                        {formatMoney(inv.calculatedGrandTotal, inv.currency || "SAR", currencies)}
+                        {formatMoney(toSafeNumber(inv?.calculatedGrandTotal, 0), inv?.currency || "SAR", safeCurrencies)}
                       </td>
 
                       {/* Status */}
@@ -1122,7 +1175,7 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
                 </div>
 
                 <div className="divide-y divide-[#1E3A8A]/40 border border-[#1E3A8A]/50 rounded-xl overflow-hidden">
-                  {decodedTlvResult.tags.map((item: any) => (
+                  {(Array.isArray(decodedTlvResult?.tags) ? decodedTlvResult.tags : []).map((item: any) => (
                     <div key={item.tag} className="p-3.5 bg-[#0A192F] hover:bg-[#1E3A8A]/25 transition-colors">
                       <div className="flex items-center justify-between text-xs font-bold text-slate-300 mb-1">
                         <span className="flex items-center gap-1.5">
@@ -1288,9 +1341,9 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
                   onChange={(e) => setBarcodeItem(e.target.value)}
                   className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-xl p-2.5 font-bold text-slate-200 focus:outline-none focus:border-[#C9A227]"
                 >
-                  {inventoryItems.map((item) => (
+                  {safeInventoryItems.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name} ({item.code}) - {item.sellingPrice || item.salePrice || 0} ر.س
+                      {item?.nameAr || item?.name || "صنف"} ({item?.code || item?.sku || "-"}) - {toSafeNumber(item?.sellingPrice ?? item?.salePrice, 0)} ر.س
                     </option>
                   ))}
                 </select>
@@ -1369,11 +1422,11 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
 
             {/* Print Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 p-4 bg-[#0A192F] print:bg-white rounded-xl border border-dashed border-[#1E3A8A]/60 max-h-[500px] overflow-y-auto">
-              {Array.from({ length: Math.min(barcodeCount, 24) }).map((_, idx) => {
-                const currentItem = inventoryItems.find((i) => i.id === barcodeItem) || inventoryItems[0];
-                const itemCode = currentItem?.code || "SKU-9901";
-                const itemName = currentItem?.name || "صنف تجاري عام";
-                const price = currentItem?.sellingPrice || currentItem?.salePrice || 150;
+              {Array.from({ length: Math.max(0, Math.min(toSafeNumber(barcodeCount, 1), 24)) }).map((_, idx) => {
+                const currentItem = safeInventoryItems.find((i) => i?.id === barcodeItem) || safeInventoryItems[0];
+                const itemCode = currentItem?.code || currentItem?.sku || "SKU-9901";
+                const itemName = currentItem?.nameAr || currentItem?.name || "صنف تجاري عام";
+                const price = toSafeNumber(currentItem?.sellingPrice ?? currentItem?.salePrice, 150);
 
                 return (
                   <div
@@ -1443,14 +1496,15 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
               <div className="p-2.5 rounded-xl border border-[#C9A227]/40 shadow-sm bg-[#F8FAFC]">
                 <QRCodeSVG
                   value={
-                    inspectingInvoice.qrCodeData ||
-                    generateZatcaQr(
+                    toSafeText(inspectingInvoice?.qrCodeData) ||
+                    safeGenerateZatcaQr(
                       sellerInfo.name,
                       sellerInfo.vatNumber,
-                      (inspectingInvoice.date || "2026-04-18") + "T14:30:00Z",
-                      (inspectingInvoice.grandTotal || inspectingInvoice.totalAmount || 0).toString(),
-                      (inspectingInvoice.taxTotal || inspectingInvoice.taxAmount || 0).toString()
-                    )
+                      `${toSafeText(inspectingInvoice?.date, "2026-04-18")}T14:30:00Z`,
+                      toSafeNumber(inspectingInvoice?.grandTotal ?? inspectingInvoice?.totalAmount, 0).toString(),
+                      toSafeNumber(inspectingInvoice?.taxTotal ?? inspectingInvoice?.taxAmount, 0).toString()
+                    ) ||
+                    "ZATCA-QR"
                   }
                   size={160}
                   level="M"
@@ -1459,10 +1513,10 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
                 />
               </div>
               <div className="space-y-1.5 text-xs">
-                <div className="font-bold text-white text-sm">{inspectingInvoice.customerName || inspectingInvoice.partyName}</div>
-                <div className="text-slate-400">المبلغ الإجمالي: <span className="font-bold text-emerald-400">{inspectingInvoice.grandTotal || inspectingInvoice.totalAmount} {inspectingInvoice.currency || "SAR"}</span></div>
-                <div className="text-slate-400">ضريبة القيمة المضافة: <span className="font-bold text-[#C9A227]">{inspectingInvoice.taxTotal || inspectingInvoice.taxAmount} {inspectingInvoice.currency || "SAR"}</span></div>
-                <div className="text-slate-400">تاريخ الإصدار: <span className="font-mono text-slate-200">{inspectingInvoice.date} 14:30:00</span></div>
+                <div className="font-bold text-white text-sm">{inspectingInvoice?.customerName || inspectingInvoice?.partyName || "عميل نقدي عام"}</div>
+                <div className="text-slate-400">المبلغ الإجمالي: <span className="font-bold text-emerald-400">{toSafeNumber(inspectingInvoice?.grandTotal ?? inspectingInvoice?.totalAmount, 0)} {inspectingInvoice?.currency || "SAR"}</span></div>
+                <div className="text-slate-400">ضريبة القيمة المضافة: <span className="font-bold text-[#C9A227]">{toSafeNumber(inspectingInvoice?.taxTotal ?? inspectingInvoice?.taxAmount, 0)} {inspectingInvoice?.currency || "SAR"}</span></div>
+                <div className="text-slate-400">تاريخ الإصدار: <span className="font-mono text-slate-200">{inspectingInvoice?.date || "-"} 14:30:00</span></div>
                 <div className="text-emerald-400 font-bold flex items-center gap-1 pt-1">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                   <span>معتمدة من هيئة الزكاة والضريبة (ZATCA Cleared)</span>
@@ -1473,13 +1527,13 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
             <div className="space-y-2">
               <label className="block text-xs font-bold text-slate-300">كود Base64 TLV المستخرج:</label>
               <div className="p-3 bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl font-mono text-xs text-[#C9A227] break-all select-all">
-                {inspectingInvoice.qrCodeData ||
-                  generateZatcaQr(
+                {toSafeText(inspectingInvoice?.qrCodeData) ||
+                  safeGenerateZatcaQr(
                     sellerInfo.name,
                     sellerInfo.vatNumber,
-                    (inspectingInvoice.date || "2026-04-18") + "T14:30:00Z",
-                    (inspectingInvoice.grandTotal || inspectingInvoice.totalAmount || 0).toString(),
-                    (inspectingInvoice.taxTotal || inspectingInvoice.taxAmount || 0).toString()
+                    `${toSafeText(inspectingInvoice?.date, "2026-04-18")}T14:30:00Z`,
+                    toSafeNumber(inspectingInvoice?.grandTotal ?? inspectingInvoice?.totalAmount, 0).toString(),
+                    toSafeNumber(inspectingInvoice?.taxTotal ?? inspectingInvoice?.taxAmount, 0).toString()
                   )}
               </div>
             </div>
@@ -1597,9 +1651,9 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
                 className="w-full bg-[#112240] border border-[#1E3A8A]/60 rounded-xl p-2 font-medium text-slate-200 focus:outline-none focus:border-[#C9A227]"
               >
                 <option value="">-- إدخال مخصص / عميل نقدي --</option>
-                {customers.map((cust) => (
+                {safeCustomers.map((cust) => (
                   <option key={cust.id} value={cust.id}>
-                    {cust.nameAr || cust.name} {cust.taxNumber ? `(ضريبي: ${cust.taxNumber})` : ""}
+                    {cust?.nameAr || cust?.name || "عميل"} {cust?.taxNumber ? `(ضريبي: ${cust.taxNumber})` : ""}
                   </option>
                 ))}
               </select>
@@ -1672,9 +1726,9 @@ export const ElectronicInvoicingModule: React.FC<ElectronicInvoicingModuleProps>
                         className="w-full bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-1.5 text-xs font-medium text-slate-200"
                       >
                         <option value="">-- بند مخصص --</option>
-                        {inventoryItems.map((inv) => (
+                        {safeInventoryItems.map((inv) => (
                           <option key={inv.id} value={inv.id}>
-                            {inv.nameAr || inv.name} ({inv.sellingPrice} ر.س)
+                            {inv?.nameAr || inv?.name || "صنف"} ({toSafeNumber(inv?.sellingPrice, 0)} ر.س)
                           </option>
                         ))}
                       </select>
