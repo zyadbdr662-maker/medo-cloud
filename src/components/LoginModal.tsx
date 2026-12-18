@@ -11,6 +11,44 @@ import { SplashScreen } from "./SplashScreen";
 import { checkSubscriptionStatus } from "../services/pointsService";
 import { verifyTempPasswordOverride, markOverrideUsed } from "../services/passwordService";
 
+const SPLASH_VISIT_KEY = "medo_last_visit_ts";
+const SPLASH_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+const readSplashTimestamp = (): string | null => {
+  try {
+    const fromLocal = localStorage.getItem(SPLASH_VISIT_KEY);
+    if (fromLocal) return fromLocal;
+  } catch {
+    // Fallback to sessionStorage in restricted/private mode
+  }
+  try {
+    return sessionStorage.getItem(SPLASH_VISIT_KEY);
+  } catch {
+    return null;
+  }
+};
+
+const saveSplashTimestamp = (timestamp: number = Date.now()): void => {
+  const value = String(timestamp);
+  try {
+    localStorage.setItem(SPLASH_VISIT_KEY, value);
+  } catch {
+    // Fallback to sessionStorage in restricted/private mode
+  }
+  try {
+    sessionStorage.setItem(SPLASH_VISIT_KEY, value);
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+};
+
+const shouldShowSplashNow = (): boolean => {
+  const lastVisit = readSplashTimestamp();
+  const parsed = Number(lastVisit);
+  const now = Date.now();
+  return !lastVisit || Number.isNaN(parsed) || parsed <= 0 || now - parsed > SPLASH_COOLDOWN_MS;
+};
+
 interface LoginModalProps {
   availableBranches?: { id: string; nameAr: string; city: string; code: string }[];
   onLoginSuccess: (
@@ -36,16 +74,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
-  const [showSplash, setShowSplash] = useState<boolean>(() => {
-    try {
-      const lastVisit = localStorage.getItem("medo_last_visit");
-      const now = Date.now();
-      const oneDay = 24 * 60 * 60 * 1000;
-      return !lastVisit || Number.isNaN(Number(lastVisit)) || now - Number(lastVisit) > oneDay;
-    } catch {
-      return false;
-    }
-  });
+  const [showSplash, setShowSplash] = useState<boolean>(() => shouldShowSplashNow());
   const [linkedBranch, setLinkedBranch] = useState<{
     id: string;
     tenant_slug: string;
@@ -55,22 +84,21 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [isBranchLinkInvalid, setIsBranchLinkInvalid] = useState(false);
   const [isCheckingBranchLink, setIsCheckingBranchLink] = useState(false);
 
+  const handleCloseSplash = () => {
+    saveSplashTimestamp(Date.now());
+    setShowSplash(false);
+  };
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const lastVisit = localStorage.getItem("medo_last_visit");
-      const now = Date.now();
-      const oneDay = 24 * 60 * 60 * 1000;
+      const shouldShow = shouldShowSplashNow();
 
-      if (!lastVisit || Number.isNaN(Number(lastVisit)) || now - Number(lastVisit) > oneDay) {
+      if (shouldShow) {
         setShowSplash(true);
-        // إخفاء الشاشة الترحيبية بعد 9 ثوانٍ وحفظ وقت آخر زيارة
+        // إخفاء الشاشة الترحيبية بعد 9 ثوانٍ وحفظ وقت آخر زيارة في مفتاح مستقل
         timer = setTimeout(() => {
-          try {
-            localStorage.setItem("medo_last_visit", String(Date.now()));
-          } catch {
-            // تجاهل أخطاء التخزين المحلي في الوضع الخاص
-          }
+          saveSplashTimestamp(Date.now());
           setShowSplash(false);
         }, 9000);
       } else {
@@ -655,7 +683,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   ) : "";
 
   if (showSplash) {
-    return <SplashScreen />;
+    return (
+      <div className="relative">
+        <SplashScreen />
+        <button
+          type="button"
+          onClick={handleCloseSplash}
+          className="fixed top-5 left-5 z-[1000] px-3.5 py-2 rounded-xl bg-[#112240]/90 hover:bg-[#1E3A5F] border border-[#C9A227]/60 text-[#C9A227] text-xs font-bold shadow-lg transition cursor-pointer"
+        >
+          تخطي
+        </button>
+      </div>
+    );
   }
 
   return (
