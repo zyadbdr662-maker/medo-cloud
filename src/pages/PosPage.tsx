@@ -46,6 +46,7 @@ export const PosPage: React.FC = () => {
   const [erpState, setErpState] = useState<ERPFullState>(() => loadERPState(activeSlug));
   const [offlineProducts, setOfflineProducts] = useState<InventoryItem[]>([]);
   const [offlineCustomers, setOfflineCustomers] = useState<Customer[]>([]);
+  const [posNotice, setPosNotice] = useState<string | null>(null);
   const savedInvoiceKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -174,10 +175,25 @@ export const PosPage: React.FC = () => {
       savedInvoiceKeysRef.current.has(idKey) ||
       (numKey && savedInvoiceKeysRef.current.has(numKey))
     ) {
+      setPosNotice(`الفاتورة مسجلة مسبقاً${invoice.invoiceNumber ? ` (${invoice.invoiceNumber})` : ""}`);
       return;
     }
+
+    const existsBeforeUpdate = (erpState.invoices || []).some(
+      (inv) =>
+        inv.id === invoice.id ||
+        (invoice.invoiceNumber && inv.invoiceNumber === invoice.invoiceNumber)
+    );
+    if (existsBeforeUpdate) {
+      savedInvoiceKeysRef.current.add(idKey);
+      if (numKey) savedInvoiceKeysRef.current.add(numKey);
+      setPosNotice(`الفاتورة مسجلة مسبقاً${invoice.invoiceNumber ? ` (${invoice.invoiceNumber})` : ""}`);
+      return;
+    }
+
     savedInvoiceKeysRef.current.add(idKey);
     if (numKey) savedInvoiceKeysRef.current.add(numKey);
+    setPosNotice(null);
 
     const isSales = invoice.type === "SALES";
     const isSalesReturn = invoice.type === "SALES_RETURN";
@@ -276,6 +292,19 @@ export const PosPage: React.FC = () => {
             <BackButton fallbackPath="/erp" label="العودة للنظام" />
           </div>
         </div>
+
+        {posNotice && (
+          <div className="bg-[#112240] border border-[#C9A227]/70 text-[#C9A227] rounded-xl px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-2 shadow">
+            <span>{posNotice}</span>
+            <button
+              type="button"
+              onClick={() => setPosNotice(null)}
+              className="text-slate-300 hover:text-white cursor-pointer"
+            >
+              إغلاق
+            </button>
+          </div>
+        )}
 
         <SalesAndReturnsView
           invoices={erpState.invoices || []}

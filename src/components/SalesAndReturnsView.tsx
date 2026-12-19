@@ -1629,10 +1629,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       };
     });
 
-    const finalizeUiAfterSave = (noticeText: string, type: "success" | "warning") => {
+    const finalizeUiAfterSave = (
+      noticeText: string,
+      type: "success" | "warning",
+      docInvoice?: Invoice
+    ) => {
       setPosToastNotice({ type, text: noticeText });
       if (autoPrintOnSave) {
-        onPrintDocument("INVOICE", newInvoice);
+        onPrintDocument("INVOICE", docInvoice || newInvoice);
       }
       setShowAddInvoiceModal(false);
       setShowProfitGuardModal(false);
@@ -1730,9 +1734,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
       if (res.error) {
         if (isDuplicateInvoiceError(res.error)) {
+          setOfflineSyncNotice({
+            type: "success",
+            text: `الفاتورة مسجلة مسبقاً (${nextNum})`,
+          });
           finalizeUiAfterSave(
-            `تم تأكيد حفظ الفاتورة (${nextNum}) مسبقاً دون تكرار.`,
-            "success"
+            `الفاتورة مسجلة مسبقاً (${nextNum})`,
+            "success",
+            effectiveNewInvoice
           );
           return;
         }
@@ -1779,16 +1788,25 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           }
         : effectiveNewInvoice;
 
-      // نجاح صامت عند إعادة الإرسال المكررة: لا نخصم مخزوناً إضافياً ولا نرحّل قيوداً
+      // نجاح صامت عند إعادة الإرسال المكررة: لا نخصم مخزوناً إضافياً ولا نرحّل قيوداً ولا نستدعي onSaveInvoice (تجنب الإدراج المكرر)
       if (res.data?.alreadyExists) {
-        onSaveInvoice(savedInvoice);
+        setCloudInvoices((prev) =>
+          prev.some(
+            (inv) =>
+              inv.id === savedInvoice.id ||
+              (savedInvoice.invoiceNumber && inv.invoiceNumber === savedInvoice.invoiceNumber)
+          )
+            ? prev
+            : [savedInvoice, ...prev]
+        );
         setOfflineSyncNotice({
           type: "success",
-          text: `تم تأكيد الفاتورة (${savedInvoice.invoiceNumber}) مسبقاً دون تكرار أو خصم إضافي.`,
+          text: `الفاتورة مسجلة مسبقاً (${savedInvoice.invoiceNumber}) دون تكرار أو خصم إضافي.`,
         });
         finalizeUiAfterSave(
-          `تم تأكيد الفاتورة (${savedInvoice.invoiceNumber}) مسبقاً.`,
-          "success"
+          `الفاتورة مسجلة مسبقاً (${savedInvoice.invoiceNumber})`,
+          "success",
+          savedInvoice
         );
         return;
       }
@@ -1900,7 +1918,8 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         isQuick
           ? `تم تنفيذ البيع السريع (${nextNum}) بنجاح${loyaltySummaryMsg}`
           : `تم حفظ وترحيل الفاتورة (${nextNum}) بنجاح${loyaltySummaryMsg}`,
-        "success"
+        "success",
+        savedInvoice
       );
     } catch (err: any) {
       console.error("خطأ الحفظ غير المتوقع (SalesAndReturnsView):", err);
@@ -2399,9 +2418,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 <div
                   className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
                     posToastNotice.type === "success"
-                      ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-200"
+                      ? "bg-[#112240] border-[#C9A227]/70 text-[#C9A227]"
                       : posToastNotice.type === "warning"
-                      ? "bg-amber-500/15 border-amber-500/50 text-amber-200"
+                      ? "bg-[#112240] border-amber-500/60 text-amber-200"
                       : "bg-rose-500/15 border-rose-500/50 text-rose-200"
                   }`}
                 >
@@ -3509,9 +3528,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 <div
                   className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
                     posToastNotice.type === "success"
-                      ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-200"
+                      ? "bg-[#112240] border-[#C9A227]/70 text-[#C9A227]"
                       : posToastNotice.type === "warning"
-                      ? "bg-amber-500/15 border-amber-500/50 text-amber-200"
+                      ? "bg-[#112240] border-amber-500/60 text-amber-200"
                       : "bg-rose-500/15 border-rose-500/50 text-rose-200"
                   }`}
                 >
