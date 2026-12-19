@@ -20,6 +20,7 @@ import {
 import {
   createInvoice,
   fetchInvoices,
+  generateNextInvoiceNumber,
   generateUuid,
   isDuplicateInvoiceError,
   isValidUuid,
@@ -1331,8 +1332,20 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
   const nextInvoiceNumberPreview = useMemo(() => {
     const prefix = invType === "SALES" ? "INV-SALES" : "RET-SALES";
-    return `${prefix}-${new Date().getFullYear()}-${(salesAndReturns.length + 1).toString().padStart(4, "0")}`;
-  }, [invType, salesAndReturns.length]);
+    const year = new Date().getFullYear();
+    const basePrefix = `${prefix}-${year}-`;
+    let maxSeq = 0;
+    for (const inv of salesAndReturns) {
+      const rawNum = String(inv?.invoiceNumber || "").trim();
+      if (!rawNum.startsWith(basePrefix)) continue;
+      const match = rawNum.slice(basePrefix.length).match(/^(\d+)/);
+      if (match) {
+        const parsed = parseInt(match[1], 10);
+        if (!Number.isNaN(parsed) && parsed > maxSeq) maxSeq = parsed;
+      }
+    }
+    return `${basePrefix}${String(Math.max(maxSeq, salesAndReturns.length) + 1).padStart(4, "0")}`;
+  }, [invType, salesAndReturns]);
 
   const validateBeforeSave = useCallback(
     async (opts?: { quickWalkIn?: boolean }): Promise<{ ok: boolean; cust?: Customer }> => {
@@ -1466,7 +1479,21 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     }
 
     const prefix = invType === "SALES" ? "INV-SALES" : "RET-SALES";
-    const nextNum = `${prefix}-${new Date().getFullYear()}-${(salesAndReturns.length + 1).toString().padStart(4, "0")}`;
+    const year = new Date().getFullYear();
+    const basePrefix = `${prefix}-${year}-`;
+    let localMaxSeq = 0;
+    for (const inv of salesAndReturns) {
+      const rawNum = String(inv?.invoiceNumber || "").trim();
+      if (!rawNum.startsWith(basePrefix)) continue;
+      const match = rawNum.slice(basePrefix.length).match(/^(\d+)/);
+      if (match) {
+        const parsed = parseInt(match[1], 10);
+        if (!Number.isNaN(parsed) && parsed > localMaxSeq) localMaxSeq = parsed;
+      }
+    }
+    let nextNum = isOnline
+      ? await generateNextInvoiceNumber(tenantSlug, prefix, localMaxSeq)
+      : `${basePrefix}${String(localMaxSeq + 1).padStart(4, "0")}`;
 
     const effectivePaymentMethod: InvoicePaymentMethod = isQuick ? "CASH" : invPaymentMethod;
     const effectivePaymentAccount = isQuick ? (cashVaults[0]?.glAccountId || "110101") : invPaymentAccountId;
@@ -1673,15 +1700,39 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       return;
     }
 
-    // عند الاتصال: الحفظ الصارم في Supabase وانتظار التأكيد قبل الإغلاق أو الترحيل المحلي
+    // عند الاتصال: الحفظ عبر upsert آمن + إعادة محاولة واحدة برقم جديد عند اصطدام فاتورة جديدة برقم قديم
     try {
-      const res = await createInvoice(invoiceData as any, itemsData);
+      let effectiveInvoiceData = { ...invoiceData, invoice_number: nextNum };
+      let effectiveNewInvoice: Invoice = { ...newInvoice, invoiceNumber: nextNum };
+      let res = await createInvoice(effectiveInvoiceData as any, itemsData);
+
+      // إذا عاد تعارض برقم فاتورة قديم يخص فاتورة أخرى (وليس إعادة إرسال لنفس العملية)، ولّد رقماً جديداً وأعد المحاولة مرة واحدة فقط
+      const returnedExistingId = res.data?.invoice?.id;
+      const isSameRetry =
+        res.data?.alreadyExists &&
+        returnedExistingId &&
+        returnedExistingId === generatedInvoiceId;
+
+      if (
+        (res.data?.alreadyExists && !isSameRetry) ||
+        isDuplicateInvoiceError(res.error)
+      ) {
+        const regenerated = await generateNextInvoiceNumber(tenantSlug, prefix, localMaxSeq + 1);
+        const retryInvoiceNumber =
+          regenerated && regenerated !== nextNum
+            ? regenerated
+            : `${prefix}-${year}-${String(localMaxSeq + 2).padStart(4, "0")}-${generateUuid().slice(0, 4).toUpperCase()}`;
+        nextNum = retryInvoiceNumber;
+        effectiveInvoiceData = { ...effectiveInvoiceData, invoice_number: retryInvoiceNumber };
+        effectiveNewInvoice = { ...effectiveNewInvoice, invoiceNumber: retryInvoiceNumber };
+        res = await createInvoice(effectiveInvoiceData as any, itemsData);
+      }
 
       if (res.error) {
         if (isDuplicateInvoiceError(res.error)) {
           finalizeUiAfterSave(
-            `الفاتورة (${nextNum}) مسجلة مسبقاً — تم منع التكرار.`,
-            "warning"
+            `تم تأكيد حفظ الفاتورة (${nextNum}) مسبقاً دون تكرار.`,
+            "success"
           );
           return;
         }
@@ -1691,12 +1742,12 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
           /failed to fetch|networkerror|err_internet_disconnected/i.test(errMsgText);
 
         if (isPureNetworkOutage) {
-          onSaveInvoice(newInvoice);
+          onSaveInvoice(effectiveNewInvoice);
           applyLocalCachedStockUpdate(offlineStockLines);
           const nextQueue = await savePendingSale({
             tenant_slug: tenantSlug,
-            invoice: newInvoice,
-            invoiceData,
+            invoice: effectiveNewInvoice,
+            invoiceData: effectiveInvoiceData,
             itemsData,
           });
           setPendingOfflineInvoices(
@@ -1721,19 +1772,23 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       }
 
       const savedInvoice: Invoice = res.data?.invoice?.id
-        ? { ...newInvoice, id: res.data.invoice.id }
-        : newInvoice;
+        ? {
+            ...effectiveNewInvoice,
+            id: res.data.invoice.id,
+            invoiceNumber: res.data.invoice.invoice_number || nextNum,
+          }
+        : effectiveNewInvoice;
 
-      // منع التكرار: لا تخصم المخزون ولا تنشئ قيوداً إذا كانت الفاتورة موجودة مسبقاً
+      // نجاح صامت عند إعادة الإرسال المكررة: لا نخصم مخزوناً إضافياً ولا نرحّل قيوداً
       if (res.data?.alreadyExists) {
         onSaveInvoice(savedInvoice);
         setOfflineSyncNotice({
-          type: "warning",
-          text: `الفاتورة (${nextNum}) مسجلة مسبقاً — تم منع التكرار وعدم خصم المخزون أو ترحيل القيد مرة أخرى.`,
+          type: "success",
+          text: `تم تأكيد الفاتورة (${savedInvoice.invoiceNumber}) مسبقاً دون تكرار أو خصم إضافي.`,
         });
         finalizeUiAfterSave(
-          `الفاتورة (${nextNum}) مسجلة مسبقاً — تم منع التكرار.`,
-          "warning"
+          `تم تأكيد الفاتورة (${savedInvoice.invoiceNumber}) مسبقاً.`,
+          "success"
         );
         return;
       }

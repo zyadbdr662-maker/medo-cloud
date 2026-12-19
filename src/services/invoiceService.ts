@@ -56,6 +56,55 @@ export function isDuplicateInvoiceError(error: any): boolean {
   );
 }
 
+/**
+ * توليد رقم فاتورة تسلسلي جديد للمنشأة اعتماداً على آخر رقم مسجّل في Supabase
+ * مع الالتزام الصارم بفلتر tenant_slug وعدم إعادة استخدام أي رقم موجود.
+ */
+export async function generateNextInvoiceNumber(
+  tenantSlug: string,
+  prefix = "INV-SALES",
+  fallbackMinSeq = 0
+): Promise<string> {
+  const activeSlug =
+    String(tenantSlug || "").trim().toLowerCase() ||
+    (typeof window !== "undefined"
+      ? localStorage.getItem("medo_active_tenant_slug")?.trim().toLowerCase() || ""
+      : "") ||
+    "medo-tech";
+  const year = new Date().getFullYear();
+  const basePrefix = `${prefix}-${year}-`;
+  let maxSeq = Math.max(0, Number(fallbackMinSeq) || 0);
+
+  try {
+    const { data, error } = await supabase
+      .from("invoices")
+      .select("invoice_number")
+      .eq("tenant_slug", activeSlug)
+      .ilike("invoice_number", `${basePrefix}%`)
+      .order("created_at", { ascending: false })
+      .limit(200);
+
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        const rawNum = String((row as any)?.invoice_number || "").trim();
+        if (!rawNum.startsWith(basePrefix)) continue;
+        const tail = rawNum.slice(basePrefix.length);
+        const match = tail.match(/^(\d+)/);
+        if (match) {
+          const parsed = parseInt(match[1], 10);
+          if (!Number.isNaN(parsed) && parsed > maxSeq) {
+            maxSeq = parsed;
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[invoiceService] generateNextInvoiceNumber fallback:", err);
+  }
+
+  return `${basePrefix}${String(maxSeq + 1).padStart(4, "0")}`;
+}
+
 export interface InvoiceInput {
   id?: string;
   tenant_slug: string;
@@ -184,23 +233,54 @@ export async function createInvoice(
 
     console.log("Payload being sent to Supabase:", invoicePayload);
 
-    // 1. إدراج الفاتورة الأساسية
+    // 1. حفظ الفاتورة الأساسية عبر upsert مع تجاهل التكرار (onConflict: tenant_slug,invoice_number)
     const { data: invoiceData, error: invoiceError } = await supabase
       .from("invoices")
-      .insert([invoicePayload])
+      .upsert(invoicePayload, {
+        onConflict: "tenant_slug,invoice_number",
+        ignoreDuplicates: true,
+      })
       .select()
-      .single();
+      .maybeSingle();
 
     if (invoiceError) {
-      // التقاط خطأ التكرار Postgres 23505 أو uq_invoices_tenant_number وإعادة الفاتورة الموجودة بدون إظهار خطأ
+      // التقاط خطأ التكرار Postgres 23505 أو uq_invoices_tenant_number وإعادة الفاتورة الموجودة بدون رمي خطأ
       if (isDuplicateInvoiceError(invoiceError) && cleanInvoiceNumber) {
         const existingAfterRace = await fetchExistingByNumber(cleanInvoiceNumber);
         if (existingAfterRace) {
           return { data: existingAfterRace, error: null };
         }
       }
-      console.error("خطأ الحفظ (Invoice Insert Error):", invoiceError);
+      console.error("خطأ الحفظ (Invoice Upsert Error):", invoiceError);
       return { data: null, error: invoiceError };
+    }
+
+    // عند ignoreDuplicates: true فإن التعارض يُعيد null — نجلب السجل الموجود ونعيده بـ alreadyExists: true
+    if (!invoiceData || (invoiceData.id && invoiceData.id !== invoicePayload.id)) {
+      if (cleanInvoiceNumber) {
+        const existingAfterConflict = await fetchExistingByNumber(cleanInvoiceNumber);
+        if (existingAfterConflict) {
+          return { data: existingAfterConflict, error: null };
+        }
+      }
+      if (invoiceData) {
+        const { data: existingItems } = await supabase
+          .from("invoice_items")
+          .select("*")
+          .eq("invoice_id", invoiceData.id);
+        return {
+          data: {
+            invoice: invoiceData,
+            items: Array.isArray(existingItems) ? existingItems : [],
+            alreadyExists: true,
+          },
+          error: null,
+        };
+      }
+      return {
+        data: { invoice: invoicePayload, items: [], alreadyExists: true },
+        error: null,
+      };
     }
 
     const invoiceId = invoiceData.id;
@@ -437,7 +517,7 @@ export async function postInvoiceAccountingJournals(params: {
     };
   }
 
-  if (params.isReturn) {
+  if (params.isReturn || (params.invoice as any)?.alreadyExists === true) {
     return { revenueEntry: null, cogsEntry: null, error: null };
   }
 
@@ -658,6 +738,7 @@ export async function fetchInvoiceById(
 // تصدير موحد لخدمة الفواتير
 export const invoiceService = {
   createInvoice,
+  generateNextInvoiceNumber,
   postInvoiceAccountingJournals,
   fetchInvoices,
   fetchInvoiceById,

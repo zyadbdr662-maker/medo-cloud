@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ShoppingBag } from "lucide-react";
 import { BackButton } from "../components/common/BackButton";
 import { OnlineStatusBadge } from "../components/common/OnlineStatusBadge";
@@ -46,6 +46,7 @@ export const PosPage: React.FC = () => {
   const [erpState, setErpState] = useState<ERPFullState>(() => loadERPState(activeSlug));
   const [offlineProducts, setOfflineProducts] = useState<InventoryItem[]>([]);
   const [offlineCustomers, setOfflineCustomers] = useState<Customer[]>([]);
+  const savedInvoiceKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     // تحقق آمن من دعم Service Worker دون تعطيل شاشة الكاشير
@@ -158,13 +159,31 @@ export const PosPage: React.FC = () => {
       : offlineCustomers;
 
   const handleSaveInvoice = (invoice: Invoice) => {
+    if (
+      !invoice.items ||
+      invoice.items.length === 0 ||
+      Number(invoice.totalAmount || invoice.grandTotal || 0) <= 0
+    ) {
+      return;
+    }
+
+    // منع تحديث المخزون أو تكرار الفاتورة محلياً لنفس المعرف أو الرقم خلال التكرار السريع
+    const idKey = `id:${invoice.id}`;
+    const numKey = invoice.invoiceNumber ? `num:${invoice.invoiceNumber}` : "";
+    if (
+      savedInvoiceKeysRef.current.has(idKey) ||
+      (numKey && savedInvoiceKeysRef.current.has(numKey))
+    ) {
+      return;
+    }
+    savedInvoiceKeysRef.current.add(idKey);
+    if (numKey) savedInvoiceKeysRef.current.add(numKey);
+
     const isSales = invoice.type === "SALES";
     const isSalesReturn = invoice.type === "SALES_RETURN";
     const isPurchase = invoice.type === "PURCHASE";
     const isPurchaseReturn = invoice.type === "PURCHASE_RETURN";
 
-    // سيناريوهات حركة المخزون:
-    // شراء 25 ثم بيع 5 => 20 | بيع 3 مرات (5+5+5) => 10 | مرتجع بيع 2 => 12
     const applyStockSign = (itemsList: InventoryItem[]): InventoryItem[] =>
       (itemsList || []).map((invItem) => {
         const matched = (invoice.items || []).find(
@@ -186,12 +205,13 @@ export const PosPage: React.FC = () => {
         return invItem;
       });
 
-    setOfflineProducts((prev) => applyStockSign(prev));
     setErpState((prev) => {
-      if (!invoice.items || invoice.items.length === 0 || Number(invoice.totalAmount || invoice.grandTotal || 0) <= 0) {
-        return prev;
-      }
-      if ((prev.invoices || []).some((inv) => inv.id === invoice.id)) {
+      const existsInState = (prev.invoices || []).some(
+        (inv) =>
+          inv.id === invoice.id ||
+          (invoice.invoiceNumber && inv.invoiceNumber === invoice.invoiceNumber)
+      );
+      if (existsInState) {
         return prev;
       }
       const next: ERPFullState = {
@@ -202,6 +222,7 @@ export const PosPage: React.FC = () => {
       saveERPState(next, activeSlug);
       return next;
     });
+    setOfflineProducts((prev) => applyStockSign(prev));
   };
 
   const { isAuthenticated, isLoadingPermissions, hasModuleAccess } = useAuth();
