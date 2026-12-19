@@ -29,6 +29,7 @@ export interface InvoiceInput {
 export interface InvoiceItemInput {
   id?: string;
   invoice_id?: string;
+  product_id?: string | null;
   description: string;
   quantity: number;
   unit_price: number;
@@ -82,6 +83,14 @@ export async function createInvoice(
       invoicePayload.branchId ||
       getUserDefaultBranchId(invoicePayload.tenant_slug);
 
+    // منع إنشاء صف فارغ في جدول invoices قبل توفر بنود وقيمة أكبر من صفر
+    if (!Array.isArray(items) || items.length === 0 || invoicePayload.total_amount <= 0) {
+      return {
+        data: null,
+        error: new Error("لا يمكن حفظ فاتورة فارغة: يجب إضافة صنف واحد على الأقل وبقيمة إجمالية أكبر من صفر."),
+      };
+    }
+
     console.log("Payload being sent to Supabase:", invoicePayload);
 
     // 1. إدراج الفاتورة الأساسية
@@ -99,12 +108,22 @@ export async function createInvoice(
     const invoiceId = invoiceData.id;
 
     // 2. إذا كانت هناك بنود، نقوم بربطها بالفاتورة وإدراجها
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let insertedItems: any[] = [];
     if (items && items.length > 0) {
-      const itemsToInsert = items.map((item) => ({
-        ...item,
-        invoice_id: invoiceId,
-      }));
+      const itemsToInsert = items.map((item) => {
+        const rawProductId = item.product_id || item.inventoryItemId || item.id || null;
+        const productId =
+          typeof rawProductId === "string" && uuidRegex.test(rawProductId.trim())
+            ? rawProductId.trim()
+            : null;
+        return {
+          ...item,
+          invoice_id: invoiceId,
+          product_id: productId,
+        };
+      });
 
       const { data: itemsData, error: itemsError } = await supabase
         .from("invoice_items")
@@ -164,15 +183,24 @@ export async function fetchInvoices(
  * جلب تفاصيل فاتورة محددة مع جميع بنودها من الجدولين
  */
 export async function fetchInvoiceById(
-  id: string
+  id: string,
+  tenantSlug?: string
 ): Promise<{ data: { invoice: any; items: any[] } | null; error: any }> {
   try {
     // 1. جلب الفاتورة الأساسية
-    const { data: invoiceData, error: invoiceError } = await supabase
+    const activeSlug =
+      String(tenantSlug || "").trim().toLowerCase() ||
+      (typeof window !== "undefined"
+        ? localStorage.getItem("medo_active_tenant_slug")?.trim().toLowerCase() || ""
+        : "");
+    let invoiceQuery = supabase
       .from("invoices")
       .select("*")
-      .eq("id", id)
-      .single();
+      .eq("id", id);
+    if (activeSlug) {
+      invoiceQuery = invoiceQuery.eq("tenant_slug", activeSlug);
+    }
+    const { data: invoiceData, error: invoiceError } = await invoiceQuery.single();
 
     if (invoiceError) {
       console.error(`Error fetching invoice with ID [${id}]:`, invoiceError);
