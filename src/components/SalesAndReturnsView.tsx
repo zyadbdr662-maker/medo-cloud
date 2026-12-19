@@ -17,7 +17,13 @@ import {
   saveProducts,
   syncPendingSalesWithSupabase,
 } from "../utils/offlineStorage";
-import { createInvoice, fetchInvoices } from "../services/invoiceService";
+import {
+  createInvoice,
+  fetchInvoices,
+  generateUuid,
+  isValidUuid,
+  postInvoiceAccountingJournals,
+} from "../services/invoiceService";
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { supabase } from "../lib/supabaseClient";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
@@ -1506,8 +1512,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     const defaultBranchId =
       activeBranchId || fallbackMainBranchId || getUserDefaultBranchId(tenantSlug);
 
+    const generatedInvoiceId = generateUuid();
+
     const newInvoice: Invoice = {
-      id: `inv-${Date.now()}`,
+      id: generatedInvoiceId,
       invoiceNumber: nextNum,
       type: invType,
       date: invDate,
@@ -1555,9 +1563,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
     // تجهيز بيانات الفاتورة وبنودها لـ Supabase
     const invoiceData = {
+      id: generatedInvoiceId,
       tenant_slug: tenantSlug,
       branch_id: defaultBranchId,
-      customer_id: cust.id === "WALK_IN" ? null : cust.id,
+      customer_id: cust.id !== "WALK_IN" && isValidUuid(cust.id) ? cust.id.trim() : null,
       invoice_number: nextNum,
       date: invDate,
       due_date: invDueDate || null,
@@ -1567,13 +1576,31 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       notes: newInvoice.notes || null,
     };
 
-    const itemsData = (normalizedItems || []).map((item) => ({
-      product_id: item.inventoryItemId || (item as any).product_id || null,
-      description: item.description || "بند مبيعات",
-      quantity: Math.abs(Number(item.baseUnitQuantity || item.quantity) || 1),
-      unit_price: Number(item.unitPrice) || 0,
-      total: Number(item.total) || 0,
-    }));
+    const itemsData = (normalizedItems || []).map((item) => {
+      const rawPid = item.inventoryItemId || (item as any).product_id || null;
+      return {
+        product_id: isValidUuid(rawPid) ? rawPid.trim() : null,
+        description: item.description || "بند مبيعات",
+        quantity: Math.abs(Number(item.baseUnitQuantity || item.quantity) || 1),
+        unit_price: Number(item.unitPrice) || 0,
+        total: Number(item.total) || 0,
+      };
+    });
+
+    const journalCostItems = (normalizedItems || []).map((item) => {
+      const matchedInv = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
+      const rawPid = item.inventoryItemId || (item as any).product_id || null;
+      const baseQty = Math.abs(Number(item.baseUnitQuantity || item.quantity) || 0);
+      const baseCostPrice = Number(
+        matchedInv?.costPrice ?? matchedInv?.purchasePrice ?? (item as any).costPrice ?? 0
+      ) || 0;
+      return {
+        product_id: isValidUuid(rawPid) ? rawPid.trim() : null,
+        description: item.description || "بند مبيعات",
+        quantity: baseQty,
+        cost_price: baseCostPrice,
+      };
+    });
 
     const finalizeUiAfterSave = (noticeText: string, type: "success" | "warning") => {
       setPosToastNotice({ type, text: noticeText });
@@ -1690,6 +1717,20 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         ? { ...newInvoice, id: res.data.invoice.id }
         : newInvoice;
 
+      // منع التكرار: إذا كانت الفاتورة موجودة مسبقاً لا نخصم المخزون ولا ننشئ قيوداً مكررة
+      if (res.data?.alreadyExists) {
+        onSaveInvoice(savedInvoice);
+        setOfflineSyncNotice({
+          type: "warning",
+          text: `الفاتورة (${nextNum}) مسجلة مسبقاً — تم منع التكرار وعدم خصم المخزون مرة أخرى.`,
+        });
+        finalizeUiAfterSave(
+          `الفاتورة (${nextNum}) مسجلة مسبقاً — تم منع التكرار.`,
+          "warning"
+        );
+        return;
+      }
+
       onSaveInvoice(savedInvoice);
       setCloudInvoices((prev) => [savedInvoice, ...prev]);
 
@@ -1708,7 +1749,33 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         applyLocalCachedStockUpdate(stockUpdateLines);
       }
 
-      // ✅ 2. معالجة نقاط الولاء (FUE) + سجل النقاط + القيود المحاسبية المتوازنة
+      // ✅ 2. إنشاء القيود المحاسبية تلقائياً بعد إدراج الفاتورة + invoice_items + خصم inventory
+      //    أ) JE-REV-{invoice_number} (مدين 1110 صندوق أو 1120 عملاء / دائن 4110 إيرادات) + حفظ journal_entry_id في invoices
+      //    ب) JE-COGS-{invoice_number} (مدين 5110 تكلفة البضاعة / دائن 1130 المخزون)
+      const journalRes = await postInvoiceAccountingJournals({
+        tenantSlug,
+        invoice: {
+          id: savedInvoice.id,
+          invoice_number: savedInvoice.invoiceNumber,
+          date: invDate,
+          total_amount: baseTotalYER,
+          payment_method: effectivePaymentMethod,
+          currency: invCurrency,
+          branch_id: defaultBranchId,
+        },
+        items: journalCostItems,
+        isReturn: invType === "SALES_RETURN",
+      });
+
+      if (journalRes.error) {
+        console.error("خطأ ترحيل القيود المحاسبية (SalesAndReturnsView):", journalRes.error);
+        setOfflineSyncNotice({
+          type: "warning",
+          text: `تم حفظ الفاتورة (${nextNum}) لكن تعذر ترحيل القيد المحاسبي: ${journalRes.error?.message || "خطأ غير معروف"}`,
+        });
+      }
+
+      // ✅ 3. معالجة نقاط الولاء (FUE) + سجل النقاط
       let loyaltySummaryMsg = "";
       if (cust.id !== "WALK_IN") {
         const loyRes = await processInvoiceLoyaltyPoints({
