@@ -17,7 +17,6 @@ export interface PendingOfflineSaleRecord {
   invoice: Invoice;
   invoiceData: Record<string, any>;
   itemsData: Array<{
-    product_id?: string | null;
     description: string;
     quantity: number;
     unit_price: number;

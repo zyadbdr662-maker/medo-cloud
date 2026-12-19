@@ -188,12 +188,6 @@ export const PosPage: React.FC = () => {
 
     setOfflineProducts((prev) => applyStockSign(prev));
     setErpState((prev) => {
-      if (!invoice.items || invoice.items.length === 0 || Number(invoice.totalAmount || invoice.grandTotal || 0) <= 0) {
-        return prev;
-      }
-      if ((prev.invoices || []).some((inv) => inv.id === invoice.id)) {
-        return prev;
-      }
       const next: ERPFullState = {
         ...prev,
         invoices: [invoice, ...(prev.invoices || [])],
