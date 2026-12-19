@@ -541,16 +541,8 @@ export const QuickAddItemModal: React.FC<QuickAddItemModalProps> = ({
     setSaveError(null);
 
     const activeSlug = TenantIsolationService.getActiveTenant() || "medo-tech";
-    const generatedId =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-            const r = (Math.random() * 16) | 0;
-            const v = c === "x" ? r : (r & 0x3) | 0x8;
-            return v.toString(16);
-          });
     const newItem: InventoryItem = {
-      id: generatedId,
+      id: `item-${Date.now()}`,
       code: code.trim() || `SKU-${Date.now().toString().slice(-4)}`,
       nameAr: nameAr.trim(),
       nameEn: nameAr.trim(),

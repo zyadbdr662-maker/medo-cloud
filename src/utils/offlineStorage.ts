@@ -1,11 +1,6 @@
 import localforage from "localforage";
 import { InventoryItem, Invoice } from "../types/erp";
-import {
-  createInvoice,
-  generateUuid,
-  isValidUuid,
-  postInvoiceAccountingJournals,
-} from "../services/invoiceService";
+import { createInvoice } from "../services/invoiceService";
 import {
   OFFLINE_SALES_UPDATED_EVENT,
   PENDING_OFFLINE_SALES_KEY,
@@ -109,7 +104,7 @@ export async function savePendingSale(
   try {
     const all = await getPendingSales();
     const record: PendingOfflineSaleRecord = {
-      id: sale.id || sale.invoice?.id || generateUuid(),
+      id: sale.id || sale.invoice?.id || `offline-inv-${Date.now()}`,
       tenant_slug: slug,
       invoice: {
         ...sale.invoice,
@@ -201,61 +196,21 @@ export async function syncPendingSalesWithSupabase(tenantSlug: string): Promise<
             )
           );
         } else {
-          if (!res.data?.alreadyExists) {
-            const isReturn = record.invoice?.type === "SALES_RETURN";
-            const stockLines = (record.invoice?.items || [])
-              .map((it) => ({
-                itemId: it.inventoryItemId,
-                itemNameAr: it.description,
-                quantity: Math.abs(Number(it.baseUnitQuantity || it.quantity) || 0),
-              }))
-              .filter((it) => it.quantity > 0);
-            if (stockLines.length > 0) {
-              await syncInventoryStockQuantity({
-                tenantSlug: slug,
-                branchId: record.invoice?.branchId || record.invoiceData?.branch_id,
-                mode: isReturn ? "INCREASE" : "DECREASE",
-                items: stockLines,
-              });
-            }
-
-            if (res.data?.invoice?.id) {
-              await postInvoiceAccountingJournals({
-                tenantSlug: slug,
-                invoice: {
-                  id: res.data.invoice.id,
-                  invoice_number:
-                    res.data.invoice.invoice_number ||
-                    record.invoice?.invoiceNumber,
-                  date: res.data.invoice.date || record.invoice?.date,
-                  total_amount: Number(
-                    res.data.invoice.total_amount ??
-                      record.invoiceData?.total_amount ??
-                      record.invoice?.totalAmount ??
-                      0
-                  ),
-                  payment_method:
-                    res.data.invoice.payment_method ||
-                    record.invoiceData?.payment_method ||
-                    record.invoice?.paymentMethod,
-                  currency: record.invoice?.currency || "YER_SANAA",
-                  branch_id:
-                    res.data.invoice.branch_id ||
-                    record.invoice?.branchId ||
-                    record.invoiceData?.branch_id,
-                },
-                items: (record.invoice?.items || []).map((it) => {
-                  const rawPid = it.inventoryItemId || (it as any).product_id || null;
-                  return {
-                    product_id: isValidUuid(rawPid) ? rawPid.trim() : null,
-                    description: it.description || "بند مبيعات",
-                    quantity: Math.abs(Number(it.baseUnitQuantity || it.quantity) || 0),
-                    cost_price: Number((it as any).costPrice ?? 0) || 0,
-                  };
-                }),
-                isReturn,
-              });
-            }
+          const isReturn = record.invoice?.type === "SALES_RETURN";
+          const stockLines = (record.invoice?.items || [])
+            .map((it) => ({
+              itemId: it.inventoryItemId,
+              itemNameAr: it.description,
+              quantity: Math.abs(Number(it.baseUnitQuantity || it.quantity) || 0),
+            }))
+            .filter((it) => it.quantity > 0);
+          if (stockLines.length > 0) {
+            await syncInventoryStockQuantity({
+              tenantSlug: slug,
+              branchId: record.invoice?.branchId || record.invoiceData?.branch_id,
+              mode: isReturn ? "INCREASE" : "DECREASE",
+              items: stockLines,
+            });
           }
           await clearPendingSale(record.id, slug);
           syncedInvoices.push({

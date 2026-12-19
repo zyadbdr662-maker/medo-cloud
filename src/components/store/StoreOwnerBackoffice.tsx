@@ -254,18 +254,11 @@ export const StoreOwnerBackoffice: React.FC = () => {
     }
 
     try {
-      const newId =
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-              const r = (Math.random() * 16) | 0;
-              const v = c === "x" ? r : (r & 0x3) | 0x8;
-              return v.toString(16);
-            });
+      const newId = `ai-item-${Date.now()}`;
       await upsertInventoryStorePublishState(activeSlug, {
         id: newId,
         name: aiDraftItem.name.trim(),
-        sku: aiDraftItem.barcode || `SKU-${newId.slice(0, 6).toUpperCase()}`,
+        sku: aiDraftItem.barcode || `SKU-${Date.now().toString().slice(-4)}`,
         unit: "حبة",
         selling_price: Number(aiDraftItem.selling_price) || 0,
         quantity: Number(aiDraftItem.quantity) || 0,

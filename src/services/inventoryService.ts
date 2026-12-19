@@ -51,24 +51,10 @@ function setLocalStockCategory(tenantSlug: string, itemId: string, cat: StockCat
   }
 }
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-export function generateValidUuid(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
-
 export async function createItem(item: any): Promise<{ data: any; error: any }> {
   try {
     const tenantSlug = normalizeTenantSlug(item.tenant_slug || item.tenantSlug);
-    const rawId = typeof item.id === "string" ? item.id.trim() : "";
-    const itemId = UUID_REGEX.test(rawId) ? rawId : generateValidUuid();
+    const itemId = item.id || `item-${Date.now()}`;
     const isPublished = Boolean(item.is_published ?? item.isPublished ?? false);
     const stockCategory = normalizeStockCategory(item.stock_category ?? item.stockCategory);
     setLocalStockCategory(tenantSlug, itemId, stockCategory);
@@ -243,21 +229,9 @@ export async function updateItem(
   tenantSlug?: string
 ): Promise<{ data: any; error: any }> {
   try {
-    const activeSlug = normalizeTenantSlug(
-      tenantSlug ||
-        updates?.tenant_slug ||
-        (typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_slug") : "")
-    );
-    const cleanId = typeof id === "string" ? id.trim() : "";
-    if (!UUID_REGEX.test(cleanId)) {
-      return createItem({
-        ...updates,
-        id: undefined,
-        tenant_slug: activeSlug,
-      });
-    }
-    if (updates.stock_category !== undefined || updates.stockCategory !== undefined) {
-      setLocalStockCategory(activeSlug, cleanId, normalizeStockCategory(updates.stock_category ?? updates.stockCategory));
+    const cleanSlug = tenantSlug ? normalizeTenantSlug(tenantSlug) : undefined;
+    if (cleanSlug && (updates.stock_category !== undefined || updates.stockCategory !== undefined)) {
+      setLocalStockCategory(cleanSlug, id, normalizeStockCategory(updates.stock_category ?? updates.stockCategory));
     }
 
     const payload = {
@@ -268,13 +242,12 @@ export async function updateItem(
       updated_at: new Date().toISOString(),
     };
 
-    let { data, error } = await supabase
-      .from("inventory")
-      .update(payload)
-      .eq("id", cleanId)
-      .eq("tenant_slug", activeSlug)
-      .select()
-      .maybeSingle();
+    let query = supabase.from("inventory").update(payload).eq("id", id);
+    if (cleanSlug) {
+      query = query.eq("tenant_slug", cleanSlug);
+    }
+
+    let { data, error } = await query.select().maybeSingle();
 
     if (error && isMissingColumnError(error)) {
       const safeUpdates: Record<string, any> = {};
@@ -286,13 +259,9 @@ export async function updateItem(
       if (updates.quantity !== undefined) safeUpdates.quantity = updates.quantity;
       if (updates.is_published !== undefined) safeUpdates.is_published = Boolean(updates.is_published);
 
-      const retryRes = await supabase
-        .from("inventory")
-        .update(safeUpdates)
-        .eq("id", cleanId)
-        .eq("tenant_slug", activeSlug)
-        .select()
-        .maybeSingle();
+      let retryQuery = supabase.from("inventory").update(safeUpdates).eq("id", id);
+      if (cleanSlug) retryQuery = retryQuery.eq("tenant_slug", cleanSlug);
+      const retryRes = await retryQuery.select().maybeSingle();
       data = retryRes.data;
       error = retryRes.error;
     }
@@ -300,8 +269,8 @@ export async function updateItem(
     // إذا لم يكن الصنف موجوداً في جدول inventory مسبقاً (أُنشئ محلياً)، نقوم بإدراجه عبر upsert
     if (!error && !data) {
       return createItem({
-        id: cleanId,
-        tenant_slug: activeSlug,
+        id,
+        tenant_slug: cleanSlug || updates.tenant_slug || "medo-tech",
         name: updates.name,
         sku: updates.sku,
         unit: updates.unit,
@@ -328,19 +297,11 @@ export async function updateItem(
 
 export async function deleteItem(id: string, tenantSlug?: string): Promise<{ data: any; error: any }> {
   try {
-    const activeSlug = normalizeTenantSlug(
-      tenantSlug ||
-        (typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_slug") : "")
-    );
-    const cleanId = typeof id === "string" ? id.trim() : "";
-    if (!UUID_REGEX.test(cleanId)) {
-      return { data: null, error: null };
+    let query = supabase.from("inventory").delete().eq("id", id);
+    if (tenantSlug) {
+      query = query.eq("tenant_slug", normalizeTenantSlug(tenantSlug));
     }
-    const { data, error } = await supabase
-      .from("inventory")
-      .delete()
-      .eq("id", cleanId)
-      .eq("tenant_slug", activeSlug);
+    const { data, error } = await query;
 
     if (error) {
       console.warn(`Error deleting inventory item [${id}]:`, error);

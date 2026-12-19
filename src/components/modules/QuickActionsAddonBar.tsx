@@ -218,16 +218,8 @@ export const QuickActionsAddonBar: React.FC<QuickActionsAddonBarProps> = ({
       const subFactor = Math.max(1, Number(itemForm.subFactor) || 1);
       const leafFactor = Math.max(1, Number(itemForm.leafFactor) || 1);
 
-      const qaItemId =
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-              const r = (Math.random() * 16) | 0;
-              const v = c === "x" ? r : (r & 0x3) | 0x8;
-              return v.toString(16);
-            });
       const newItem: InventoryItem = {
-        id: qaItemId,
+        id: `item-qa-${Date.now()}`,
         code: itemForm.code.trim(),
         nameAr: itemForm.nameAr.trim(),
         category: itemForm.category.trim() || "عام",

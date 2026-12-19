@@ -163,7 +163,7 @@ export const CameraInvoiceScannerModal: React.FC<CameraInvoiceScannerModalProps>
         const total =
           Number(it.total) > 0 ? Number(it.total) : Number((qty * unitPrice).toFixed(2));
         return {
-          id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === "x" ? r : (r & 0x3) | 0x8).toString(16); }),
+          id: `ocr-item-${Date.now()}-${idx}`,
           description: String(it.description || "صنف").trim(),
           quantity: qty,
           unitPrice,
@@ -220,7 +220,7 @@ export const CameraInvoiceScannerModal: React.FC<CameraInvoiceScannerModalProps>
         items: [
           ...prev.items,
           {
-            id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === "x" ? r : (r & 0x3) | 0x8).toString(16); }),
+            id: `ocr-item-${Date.now()}`,
             description: "",
             quantity: 1,
             unitPrice: 0,

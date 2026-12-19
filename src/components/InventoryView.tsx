@@ -198,16 +198,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       if (Array.isArray(rawRows)) {
         const nextPubMap: Record<string, boolean> = {};
         const fetched: InventoryItem[] = rawRows.map((item: any) => {
-          const id = String(
-            item.id ||
-              (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-                ? crypto.randomUUID()
-                : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-                    const r = (Math.random() * 16) | 0;
-                    const v = c === "x" ? r : (r & 0x3) | 0x8;
-                    return v.toString(16);
-                  }))
-          );
+          const id = String(item.id || `item-${Date.now()}`);
           const isPub = Boolean(item.is_published);
           nextPubMap[id] = isPub;
           return {
@@ -559,11 +550,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         if (isOnline) {
           const res = await createItem({
             ...updated,
-            id:
-              typeof updated.id === "string" &&
-              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(updated.id.trim())
-                ? updated.id.trim()
-                : undefined,
             tenant_slug: activeSlug,
             ...(activeBranchId ? { branch_id: activeBranchId } : {}),
             is_published: isPublishedFlag,
@@ -636,17 +622,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           return;
         }
 
-        const newItemId =
-          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-            ? crypto.randomUUID()
-            : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-                const r = (Math.random() * 16) | 0;
-                const v = c === "x" ? r : (r & 0x3) | 0x8;
-                return v.toString(16);
-              });
-
         const newItem = {
-          id: newItemId, code: itemFormData.code.trim(), nameAr: itemFormData.nameAr.trim(), nameEn: itemFormData.nameEn || "",
+          id: `item-${Date.now()}`, code: itemFormData.code.trim(), nameAr: itemFormData.nameAr.trim(), nameEn: itemFormData.nameEn || "",
           category: itemFormData.category || "عام", unit: itemFormData.unit || "حبة", quantityOnHand: Number(itemFormData.quantityOnHand || 0),
           minStockThreshold: Number(itemFormData.minStockThreshold || 0), costPrice: Number(itemFormData.costPrice || 0),
           sellingPrice: Number(itemFormData.sellingPrice || 0), currency: itemFormData.currency || displayCurrency,
@@ -672,9 +649,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             setItemModalError(msg);
             notifyUser("ERROR", msg);
             return;
-          }
-          if (res.data?.id) {
-            newItem.id = String(res.data.id);
           }
           if (activeBranchId && !isInventoryBranchColumnMissing) {
             try {
@@ -804,15 +778,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     else if (movementFormData.type === "RETURN_CUSTOMER") { newQty += qty; returnsAdd += qty; }
     else if (movementFormData.type === "RETURN_VENDOR") { newQty = Math.max(0, newQty - qty); returnsAdd += qty; }
     const newMovement: StockMovement = {
-      id:
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-              const r = (Math.random() * 16) | 0;
-              const v = c === "x" ? r : (r & 0x3) | 0x8;
-              return v.toString(16);
-            }),
-      itemId: selectedMovementItem.id, itemCode: selectedMovementItem.code, itemNameAr: selectedMovementItem.nameAr,
+      id: `sm-${Date.now()}`, itemId: selectedMovementItem.id, itemCode: selectedMovementItem.code, itemNameAr: selectedMovementItem.nameAr,
       type: movementFormData.type, quantity: qty, unitPrice: Number(movementFormData.unitPrice || 0), totalAmount: qty * Number(movementFormData.unitPrice || 0),
       date: new Date().toISOString().slice(0, 10), referenceNumber: movementFormData.referenceNumber, notes: movementFormData.notes || "حركة ترحيل مخزني", createdBy: "المحاسب الحالي",
     };

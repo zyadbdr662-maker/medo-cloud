@@ -1,6 +1,6 @@
 import localforage from "localforage";
 import { Customer, InventoryItem, Invoice } from "../types/erp";
-import { createInvoice, generateUuid } from "./invoiceService";
+import { createInvoice } from "./invoiceService";
 
 export const PENDING_OFFLINE_SALES_KEY = "pending_offline_sales";
 export const OFFLINE_SALES_UPDATED_EVENT = "medo:offline_sales_updated";
@@ -17,7 +17,6 @@ export interface PendingOfflineSaleRecord {
   invoice: Invoice;
   invoiceData: Record<string, any>;
   itemsData: Array<{
-    product_id?: string | null;
     description: string;
     quantity: number;
     unit_price: number;
@@ -109,7 +108,7 @@ export async function enqueueOfflineSale(
   const slug = normalizeSlug(entry.tenant_slug);
   const existing = await getAllPendingOfflineSales();
   const newEntry: PendingOfflineSaleRecord = {
-    id: entry.invoice?.id || generateUuid(),
+    id: entry.invoice?.id || `offline-inv-${Date.now()}`,
     tenant_slug: slug,
     invoice: {
       ...entry.invoice,

@@ -50,7 +50,6 @@ import { BranchSwitcher } from "./BranchSwitcher";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { usePlan } from "../context/PlanContext";
 import { useAuth, normalizeRoleName, getRoleDisplayNameAr } from "../context/AuthContext";
-import { useSubscriptionInfo } from "../hooks/useSubscriptionInfo";
 import { supabase } from "../lib/supabaseClient";
 import {
   PLANS_CONFIG,
@@ -378,8 +377,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     getMinimumPlanForTab,
     trialDaysRemaining,
   } = usePlan();
-
-  const { info: subscriptionInfo } = useSubscriptionInfo();
 
   const [realPlan, setRealPlan] = React.useState<string | null>(null);
 
@@ -711,16 +708,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     handleCloseDrawer();
   };
 
-  const effectivePlanName =
-    subscriptionInfo?.state === "no_subscription"
-      ? "بدون باقة"
-      : subscriptionInfo?.planName || effectivePlanConfig.nameAr || "بدون باقة";
+  const effectivePlanName = effectivePlanConfig.nameAr;
   const effectivePlanBadge =
-    subscriptionInfo?.state === "no_subscription"
-      ? "لا يوجد اشتراك نشط"
-      : subscriptionInfo?.daysLeft !== null && subscriptionInfo?.daysLeft !== undefined
-      ? `متبقي ${subscriptionInfo.daysLeft} يوم`
-      : activeEffectivePlanKey === "TRIAL"
+    activeEffectivePlanKey === "TRIAL"
       ? `متبقي ${trialDaysRemaining} يوماً`
       : effectivePlanConfig.badge;
 
@@ -805,14 +795,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 text-[#C9A227]">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-xs font-bold truncate">{effectivePlanName}</span>
-                    {subscriptionInfo?.isTrial && (
-                      <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/25 border border-[#C9A227]/50 text-[9px] font-black text-[#C9A227]">
-                        تجريبي
-                      </span>
-                    )}
-                  </div>
+                  <div className="text-xs font-bold truncate">{effectivePlanName}</div>
                   <div className="text-[10px] text-[#C9A227]/80 truncate">
                     {effectivePlanBadge}
                   </div>
