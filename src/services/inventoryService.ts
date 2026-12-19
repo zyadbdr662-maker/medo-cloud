@@ -51,10 +51,24 @@ function setLocalStockCategory(tenantSlug: string, itemId: string, cat: StockCat
   }
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function generateValidUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 export async function createItem(item: any): Promise<{ data: any; error: any }> {
   try {
     const tenantSlug = normalizeTenantSlug(item.tenant_slug || item.tenantSlug);
-    const itemId = item.id || `item-${Date.now()}`;
+    const rawId = typeof item.id === "string" ? item.id.trim() : "";
+    const itemId = UUID_REGEX.test(rawId) ? rawId : generateValidUuid();
     const isPublished = Boolean(item.is_published ?? item.isPublished ?? false);
     const stockCategory = normalizeStockCategory(item.stock_category ?? item.stockCategory);
     setLocalStockCategory(tenantSlug, itemId, stockCategory);

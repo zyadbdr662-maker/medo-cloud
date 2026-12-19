@@ -376,9 +376,17 @@ export async function syncInventoryStockQuantity(params: {
               .eq("id", targetRow.id)
               .eq("tenant_slug", activeSlug);
           } else {
+            const generatedTransferItemId =
+              typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                ? crypto.randomUUID()
+                : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                    const r = (Math.random() * 16) | 0;
+                    const v = c === "x" ? r : (r & 0x3) | 0x8;
+                    return v.toString(16);
+                  });
             await supabase.from("inventory").insert([
               {
-                id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                id: generatedTransferItemId,
                 tenant_slug: activeSlug,
                 name: existingRow.name || line.itemNameAr || "صنف محول",
                 sku: existingRow.sku || line.itemCode || `SKU-${Date.now()}`,

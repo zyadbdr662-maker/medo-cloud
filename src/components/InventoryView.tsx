@@ -198,7 +198,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       if (Array.isArray(rawRows)) {
         const nextPubMap: Record<string, boolean> = {};
         const fetched: InventoryItem[] = rawRows.map((item: any) => {
-          const id = String(item.id || `item-${Date.now()}`);
+          const id = String(
+            item.id ||
+              (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                ? crypto.randomUUID()
+                : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                    const r = (Math.random() * 16) | 0;
+                    const v = c === "x" ? r : (r & 0x3) | 0x8;
+                    return v.toString(16);
+                  }))
+          );
           const isPub = Boolean(item.is_published);
           nextPubMap[id] = isPub;
           return {
@@ -622,8 +631,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           return;
         }
 
+        const newItemId =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                const r = (Math.random() * 16) | 0;
+                const v = c === "x" ? r : (r & 0x3) | 0x8;
+                return v.toString(16);
+              });
+
         const newItem = {
-          id: `item-${Date.now()}`, code: itemFormData.code.trim(), nameAr: itemFormData.nameAr.trim(), nameEn: itemFormData.nameEn || "",
+          id: newItemId, code: itemFormData.code.trim(), nameAr: itemFormData.nameAr.trim(), nameEn: itemFormData.nameEn || "",
           category: itemFormData.category || "عام", unit: itemFormData.unit || "حبة", quantityOnHand: Number(itemFormData.quantityOnHand || 0),
           minStockThreshold: Number(itemFormData.minStockThreshold || 0), costPrice: Number(itemFormData.costPrice || 0),
           sellingPrice: Number(itemFormData.sellingPrice || 0), currency: itemFormData.currency || displayCurrency,
@@ -649,6 +667,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             setItemModalError(msg);
             notifyUser("ERROR", msg);
             return;
+          }
+          if (res.data?.id) {
+            newItem.id = String(res.data.id);
           }
           if (activeBranchId && !isInventoryBranchColumnMissing) {
             try {
