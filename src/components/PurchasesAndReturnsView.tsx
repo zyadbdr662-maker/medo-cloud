@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { BackButton } from "./common/BackButton";
+import { generateUuid, isValidUuid } from "../services/invoiceService";
 import {
   Truck,
   Plus,
@@ -400,7 +401,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
 
         if (Array.isArray(inv.items) && inv.items.length > 0) {
           const mappedItems = inv.items.map((item: any, index: number) => ({
-            id: `item-ocr-${Date.now()}-${index}`,
+            id: generateUuid(),
             description: item.description || "صنف مستورد تلقائياً عبر OCR",
             quantity: Number(item.quantity) || 1,
             unitPrice: Number(item.unitPrice) || 0,
@@ -443,7 +444,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       );
       const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
       return {
-        id: `item-cam-${Date.now()}-${idx}`,
+        id: generateUuid(),
         description: it.description,
         inventoryItemId: matchedInv?.id,
         selectedUnit: baseUnit,
@@ -487,7 +488,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       );
       const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
       return {
-        id: `item-cam-${Date.now()}-${idx}`,
+        id: generateUuid(),
         description: it.description,
         inventoryItemId: matchedInv?.id,
         selectedUnit: baseUnit,
@@ -669,7 +670,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     setPurExchangeRate(getCurrencyToYerRate(defaultCurrency));
     setPurItems([
       {
-        id: `item-${Date.now()}`,
+        id: generateUuid(),
         description: presetType === "PURCHASE" ? "توريد بضائع ومواد للمخازن" : "إرجاع بضائع غير مطابقة للمورد",
         selectedUnit: "حبة",
         unitConversionFactor: 1,
@@ -704,7 +705,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     setPurItems((prev) => [
       ...prev,
       {
-        id: `item-${Date.now()}`,
+        id: generateUuid(),
         description: "",
         selectedUnit: "حبة",
         unitConversionFactor: 1,
@@ -1171,11 +1172,12 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
           const baseQty = Math.abs(Number(normItem.baseUnitQuantity) || Number(normItem.quantity) || 0);
           if (baseQty <= 0) continue;
 
-          // قراءة أحدث رصيد فعلي من Supabase لتجنب الكتابة برصيد محلي قديم
+          if (!isValidUuid(matchedInv.id)) continue;
+          // قراءة أحدث رصيد فعلي من Supabase لتجنب الكتابة برصيد محلي قديم (بدون افتراض وجود branch_id في inventory)
           const { data: freshInvRow } = await supabase
             .from("inventory")
-            .select("id, quantity, branch_id")
-            .eq("id", matchedInv.id)
+            .select("id, quantity")
+            .eq("id", matchedInv.id.trim())
             .eq("tenant_slug", tenantSlug)
             .maybeSingle();
 
@@ -1187,8 +1189,6 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
               : Math.max(0, currentStock - Math.abs(baseQty));
           const baseUnitCostYER = Number(normItem.unitPrice) || 0;
           const nowIso = new Date().toISOString();
-          const rowBranchId = freshInvRow?.branch_id ? String(freshInvRow.branch_id).trim() : "";
-          const shouldFilterBranch = Boolean(effectiveBranchId && rowBranchId && rowBranchId === effectiveBranchId);
 
           const updatePayload: Record<string, any> = {
             quantity: nextStock,
@@ -1199,15 +1199,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             updatePayload.last_purchase_price = baseUnitCostYER;
           }
 
-          let invUpdateQuery = supabase
+          let { error: invErr } = await supabase
             .from("inventory")
             .update(updatePayload)
-            .eq("id", matchedInv.id)
+            .eq("id", matchedInv.id.trim())
             .eq("tenant_slug", tenantSlug);
-          if (shouldFilterBranch) {
-            invUpdateQuery = invUpdateQuery.eq("branch_id", effectiveBranchId);
-          }
-          let { error: invErr } = await invUpdateQuery;
 
           if (invErr && (invErr.code === "42703" || String(invErr.message || "").includes("last_purchase_price"))) {
             const fallbackPayload: Record<string, any> = {
@@ -1217,15 +1213,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             if (purType === "PURCHASE" && baseUnitCostYER > 0) {
               fallbackPayload.cost_price = baseUnitCostYER;
             }
-            let fallbackQuery = supabase
+            const fallbackRes = await supabase
               .from("inventory")
               .update(fallbackPayload)
-              .eq("id", matchedInv.id)
+              .eq("id", matchedInv.id.trim())
               .eq("tenant_slug", tenantSlug);
-            if (shouldFilterBranch) {
-              fallbackQuery = fallbackQuery.eq("branch_id", effectiveBranchId);
-            }
-            const fallbackRes = await fallbackQuery;
             invErr = fallbackRes.error;
           }
 
@@ -1612,7 +1604,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 const matchedInv = inventoryItems?.find((inv) => inv.id === it.product_id);
                 const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
                 return {
-                  id: `item-po-${Date.now()}-${idx}`,
+                  id: generateUuid(),
                   description: it.product_name || it.product_id,
                   selectedUnit: baseUnit,
                   unitConversionFactor: 1,
@@ -3447,7 +3439,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             setPurItems((prev) => [
               ...prev,
               {
-                id: `item-${Date.now()}`,
+                id: generateUuid(),
                 description: newItem.nameAr,
                 selectedUnit: baseUnit,
                 unitConversionFactor: 1,

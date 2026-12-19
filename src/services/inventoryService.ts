@@ -243,9 +243,21 @@ export async function updateItem(
   tenantSlug?: string
 ): Promise<{ data: any; error: any }> {
   try {
-    const cleanSlug = tenantSlug ? normalizeTenantSlug(tenantSlug) : undefined;
-    if (cleanSlug && (updates.stock_category !== undefined || updates.stockCategory !== undefined)) {
-      setLocalStockCategory(cleanSlug, id, normalizeStockCategory(updates.stock_category ?? updates.stockCategory));
+    const activeSlug = normalizeTenantSlug(
+      tenantSlug ||
+        updates?.tenant_slug ||
+        (typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_slug") : "")
+    );
+    const cleanId = typeof id === "string" ? id.trim() : "";
+    if (!UUID_REGEX.test(cleanId)) {
+      return createItem({
+        ...updates,
+        id: undefined,
+        tenant_slug: activeSlug,
+      });
+    }
+    if (updates.stock_category !== undefined || updates.stockCategory !== undefined) {
+      setLocalStockCategory(activeSlug, cleanId, normalizeStockCategory(updates.stock_category ?? updates.stockCategory));
     }
 
     const payload = {
@@ -256,12 +268,13 @@ export async function updateItem(
       updated_at: new Date().toISOString(),
     };
 
-    let query = supabase.from("inventory").update(payload).eq("id", id);
-    if (cleanSlug) {
-      query = query.eq("tenant_slug", cleanSlug);
-    }
-
-    let { data, error } = await query.select().maybeSingle();
+    let { data, error } = await supabase
+      .from("inventory")
+      .update(payload)
+      .eq("id", cleanId)
+      .eq("tenant_slug", activeSlug)
+      .select()
+      .maybeSingle();
 
     if (error && isMissingColumnError(error)) {
       const safeUpdates: Record<string, any> = {};
@@ -273,9 +286,13 @@ export async function updateItem(
       if (updates.quantity !== undefined) safeUpdates.quantity = updates.quantity;
       if (updates.is_published !== undefined) safeUpdates.is_published = Boolean(updates.is_published);
 
-      let retryQuery = supabase.from("inventory").update(safeUpdates).eq("id", id);
-      if (cleanSlug) retryQuery = retryQuery.eq("tenant_slug", cleanSlug);
-      const retryRes = await retryQuery.select().maybeSingle();
+      const retryRes = await supabase
+        .from("inventory")
+        .update(safeUpdates)
+        .eq("id", cleanId)
+        .eq("tenant_slug", activeSlug)
+        .select()
+        .maybeSingle();
       data = retryRes.data;
       error = retryRes.error;
     }
@@ -283,8 +300,8 @@ export async function updateItem(
     // إذا لم يكن الصنف موجوداً في جدول inventory مسبقاً (أُنشئ محلياً)، نقوم بإدراجه عبر upsert
     if (!error && !data) {
       return createItem({
-        id,
-        tenant_slug: cleanSlug || updates.tenant_slug || "medo-tech",
+        id: cleanId,
+        tenant_slug: activeSlug,
         name: updates.name,
         sku: updates.sku,
         unit: updates.unit,
@@ -311,11 +328,19 @@ export async function updateItem(
 
 export async function deleteItem(id: string, tenantSlug?: string): Promise<{ data: any; error: any }> {
   try {
-    let query = supabase.from("inventory").delete().eq("id", id);
-    if (tenantSlug) {
-      query = query.eq("tenant_slug", normalizeTenantSlug(tenantSlug));
+    const activeSlug = normalizeTenantSlug(
+      tenantSlug ||
+        (typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_slug") : "")
+    );
+    const cleanId = typeof id === "string" ? id.trim() : "";
+    if (!UUID_REGEX.test(cleanId)) {
+      return { data: null, error: null };
     }
-    const { data, error } = await query;
+    const { data, error } = await supabase
+      .from("inventory")
+      .delete()
+      .eq("id", cleanId)
+      .eq("tenant_slug", activeSlug);
 
     if (error) {
       console.warn(`Error deleting inventory item [${id}]:`, error);

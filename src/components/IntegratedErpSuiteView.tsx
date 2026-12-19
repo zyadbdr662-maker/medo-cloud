@@ -126,7 +126,7 @@ export const IntegratedErpSuiteView: React.FC<IntegratedErpSuiteViewProps> = ({
         dueDate: new Date().toISOString().split("T")[0],
         items: [
           {
-            id: `item-${Date.now()}`,
+            id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === "x" ? r : (r & 0x3) | 0x8).toString(16); }),
             inventoryItemId: testItem.id,
             description: `اختبار بيع نقدي: ${testItem.nameAr}`,
             quantity: saleQty,
@@ -277,7 +277,7 @@ export const IntegratedErpSuiteView: React.FC<IntegratedErpSuiteViewProps> = ({
         dueDate: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
         items: [
           {
-            id: `item-${Date.now()}`,
+            id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === "x" ? r : (r & 0x3) | 0x8).toString(16); }),
             inventoryItemId: testItem.id,
             description: `اختبار بيع آجل: ${testItem.nameAr}`,
             quantity: saleQty,

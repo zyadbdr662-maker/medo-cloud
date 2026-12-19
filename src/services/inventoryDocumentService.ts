@@ -268,24 +268,20 @@ export async function syncInventoryStockQuantity(params: {
   targetWarehouse?: string;
 }): Promise<void> {
   const activeSlug = String(params.tenantSlug || "medo-tech").trim().toLowerCase() || "medo-tech";
-  const activeBranchId = params.branchId ? String(params.branchId).trim() : "";
   if (!Array.isArray(params.items) || params.items.length === 0) return;
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  // سيناريوهات التحقق المعتمدة لحركة المخزون:
-  // 1) شراء 25 ثم بيع 5 => oldQty (25) - Math.abs(5) = 20
-  // 2) بيع 3 مرات (5 + 5 + 5) => 25 - 5 - 5 - 5 = 10
-  // 3) مرتجع بيع 2 => oldQty (10) + Math.abs(2) = 12
   for (const line of params.items) {
     const qty = Math.abs(Number(line?.quantity) || 0);
     if (qty <= 0) continue;
 
     try {
       let existingRow: any = null;
-      if (line.itemId) {
+      if (line.itemId && uuidRegex.test(String(line.itemId).trim())) {
         const { data } = await supabase
           .from("inventory")
           .select("*")
-          .eq("id", line.itemId)
+          .eq("id", String(line.itemId).trim())
           .eq("tenant_slug", activeSlug)
           .maybeSingle();
         existingRow = data;
@@ -313,45 +309,28 @@ export async function syncInventoryStockQuantity(params: {
 
       const oldQty = Number(existingRow.quantity ?? 0) || 0;
       const nowIso = new Date().toISOString();
-      const rowBranchId = existingRow.branch_id ? String(existingRow.branch_id).trim() : "";
-      const shouldFilterBranch = Boolean(activeBranchId && rowBranchId && rowBranchId === activeBranchId);
 
       if (params.mode === "DECREASE") {
-        // البيع / الصرف / مرتجع المشتريات: خصم صريح (newQty = Math.max(0, oldQty - Math.abs(soldQty)))
         const newQty = Math.max(0, oldQty - Math.abs(qty));
-        let updateQuery = supabase
+        await supabase
           .from("inventory")
           .update({ quantity: newQty, updated_at: nowIso })
           .eq("id", existingRow.id)
           .eq("tenant_slug", activeSlug);
-        if (shouldFilterBranch) {
-          updateQuery = updateQuery.eq("branch_id", activeBranchId);
-        }
-        await updateQuery;
       } else if (params.mode === "INCREASE") {
-        // الشراء / مرتجع المبيعات / التوريد: إضافة صريحة (newQty = oldQty + Math.abs(qty))
         const newQty = oldQty + Math.abs(qty);
-        let updateQuery = supabase
+        await supabase
           .from("inventory")
           .update({ quantity: newQty, updated_at: nowIso })
           .eq("id", existingRow.id)
           .eq("tenant_slug", activeSlug);
-        if (shouldFilterBranch) {
-          updateQuery = updateQuery.eq("branch_id", activeBranchId);
-        }
-        await updateQuery;
       } else if (params.mode === "TRANSFER") {
-        // التحويل المخزني: خصم من المصدر + إضافة إلى الهدف
         const nextSourceQty = Math.max(0, oldQty - Math.abs(qty));
-        let sourceQuery = supabase
+        await supabase
           .from("inventory")
           .update({ quantity: nextSourceQty, updated_at: nowIso })
           .eq("id", existingRow.id)
           .eq("tenant_slug", activeSlug);
-        if (shouldFilterBranch) {
-          sourceQuery = sourceQuery.eq("branch_id", activeBranchId);
-        }
-        await sourceQuery;
 
         const targetWh = String(params.targetWarehouse || "").trim();
         if (targetWh) {
@@ -389,7 +368,10 @@ export async function syncInventoryStockQuantity(params: {
                 id: generatedTransferItemId,
                 tenant_slug: activeSlug,
                 name: existingRow.name || line.itemNameAr || "صنف محول",
-                sku: existingRow.sku || line.itemCode || `SKU-${Date.now()}`,
+                sku:
+                  existingRow.sku ||
+                  line.itemCode ||
+                  `SKU-${generatedTransferItemId.slice(0, 8).toUpperCase()}`,
                 unit: existingRow.unit || line.unit || "حبة",
                 cost_price: Number(existingRow.cost_price ?? line.unitCost ?? 0) || 0,
                 selling_price: Number(existingRow.selling_price ?? 0) || 0,

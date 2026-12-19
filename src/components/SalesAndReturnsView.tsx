@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { FormNavigationBar } from "./FormNavigationBar";
 import { BackButton } from "./common/BackButton";
 import { OnlineStatusBadge } from "./common/OnlineStatusBadge";
@@ -17,7 +17,14 @@ import {
   saveProducts,
   syncPendingSalesWithSupabase,
 } from "../utils/offlineStorage";
-import { createInvoice, fetchInvoices } from "../services/invoiceService";
+import {
+  createInvoice,
+  fetchInvoices,
+  generateUuid,
+  isDuplicateInvoiceError,
+  isValidUuid,
+  postInvoiceAccountingJournals,
+} from "../services/invoiceService";
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { supabase } from "../lib/supabaseClient";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
@@ -216,6 +223,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   const [showAddInvoiceModal, setShowAddInvoiceModal] = useState(false);
   const [invoicePointsError, setInvoicePointsError] = useState<string | null>(null);
   const [isSavingInvoice, setIsSavingInvoice] = useState(false);
+  const submittingRef = useRef(false);
   const [invoiceSaveError, setInvoiceSaveError] = useState<string | null>(null);
   const [creditControlError, setCreditControlError] = useState<string | null>(null);
   const [selectedInvoiceDetails, setSelectedInvoiceDetails] = useState<Invoice | null>(null);
@@ -973,7 +981,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
     setInvItems([
       {
-        id: `item-${Date.now()}`,
+        id: generateUuid(),
         inventoryItemId: firstInv ? firstInv.id : undefined,
         description: firstInv ? firstInv.nameAr : (presetType === "SALES" ? "توريد بضاعة / خدمات تجارية" : "مردود بضاعة مرتجعة من العميل"),
         selectedUnit: firstInv ? baseUnit : undefined,
@@ -1000,7 +1008,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     setInvItems((prev) => [
       ...prev,
       {
-        id: `item-${Date.now()}`,
+        id: generateUuid(),
         description: "",
         quantity: 1,
         unitPrice: 0,
@@ -1105,7 +1113,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         const baseQty = convertToBaseUnit(1, baseUnit, baseUnit, 1);
 
         const newItem: InvoiceItem = {
-          id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: generateUuid(),
           inventoryItemId: matchedItem.id,
           materialNumber: matchedItem.code || matchedItem.sku,
           description: matchedItem.nameAr,
@@ -1393,18 +1401,24 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || isSavingInvoice) return;
     const check = await validateBeforeSave({ quickWalkIn: false });
     if (!check.ok) return;
     await executeSave({ quickWalkIn: false, fromProfitOverride: false });
   };
 
   const handleQuickCashSale = async () => {
+    if (submittingRef.current || isSavingInvoice) return;
     const check = await validateBeforeSave({ quickWalkIn: true });
     if (!check.ok) return;
     await executeSave({ quickWalkIn: true, fromProfitOverride: false });
   };
 
   const executeSave = async (opts?: { quickWalkIn?: boolean; fromProfitOverride?: boolean }) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setIsSavingInvoice(true);
+    try {
     setInvoicePointsError(null);
     setCreditControlError(null);
     setInvoiceSaveError(null);
@@ -1437,6 +1451,11 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         setShowProfitGuardModal(false);
         return;
       }
+    }
+
+    if (!Array.isArray(invItems) || invItems.length === 0 || Number(invGrandTotal || 0) <= 0) {
+      setCreditControlError("يرجى إضافة صنف واحد على الأقل بقيمة إجمالية أكبر من صفر قبل الحفظ.");
+      return;
     }
 
     const tenantSlug = getActiveTenantSlug();
@@ -1494,8 +1513,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     const defaultBranchId =
       activeBranchId || fallbackMainBranchId || getUserDefaultBranchId(tenantSlug);
 
+    const generatedInvoiceId = generateUuid();
+
     const newInvoice: Invoice = {
-      id: `inv-${Date.now()}`,
+      id: generatedInvoiceId,
       invoiceNumber: nextNum,
       type: invType,
       date: invDate,
@@ -1543,9 +1564,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
     // تجهيز بيانات الفاتورة وبنودها لـ Supabase
     const invoiceData = {
+      id: generatedInvoiceId,
       tenant_slug: tenantSlug,
       branch_id: defaultBranchId,
-      customer_id: cust.id === "WALK_IN" ? null : cust.id,
+      customer_id: cust.id !== "WALK_IN" && isValidUuid(cust.id) ? cust.id.trim() : null,
       invoice_number: nextNum,
       date: invDate,
       due_date: invDueDate || null,
@@ -1555,12 +1577,30 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       notes: newInvoice.notes || null,
     };
 
-    const itemsData = (normalizedItems || []).map((item) => ({
-      description: item.description || "بند مبيعات",
-      quantity: Math.abs(Number(item.baseUnitQuantity || item.quantity) || 1),
-      unit_price: Number(item.unitPrice) || 0,
-      total: Number(item.total) || 0,
-    }));
+    const itemsData = (normalizedItems || []).map((item) => {
+      const rawPid = item.inventoryItemId || (item as any).product_id || null;
+      return {
+        product_id: isValidUuid(rawPid) ? rawPid.trim() : null,
+        description: item.description || "بند مبيعات",
+        quantity: Math.abs(Number(item.baseUnitQuantity || item.quantity) || 1),
+        unit_price: Number(item.unitPrice) || 0,
+        total: Number(item.total) || 0,
+      };
+    });
+
+    const journalCostItems = (normalizedItems || []).map((item) => {
+      const matchedInv = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
+      const rawPid = item.inventoryItemId || (item as any).product_id || null;
+      const baseQty = Math.abs(Number(item.baseUnitQuantity || item.quantity) || 0);
+      const baseCostPrice =
+        Number(matchedInv?.costPrice ?? matchedInv?.purchasePrice ?? (item as any).costPrice ?? 0) || 0;
+      return {
+        product_id: isValidUuid(rawPid) ? rawPid.trim() : null,
+        description: item.description || "بند مبيعات",
+        quantity: baseQty,
+        cost_price: baseCostPrice,
+      };
+    });
 
     const finalizeUiAfterSave = (noticeText: string, type: "success" | "warning") => {
       setPosToastNotice({ type, text: noticeText });
@@ -1634,12 +1674,17 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     }
 
     // عند الاتصال: الحفظ الصارم في Supabase وانتظار التأكيد قبل الإغلاق أو الترحيل المحلي
-    if (isSavingInvoice) return;
-    setIsSavingInvoice(true);
     try {
       const res = await createInvoice(invoiceData as any, itemsData);
 
       if (res.error) {
+        if (isDuplicateInvoiceError(res.error)) {
+          finalizeUiAfterSave(
+            `الفاتورة (${nextNum}) مسجلة مسبقاً — تم منع التكرار.`,
+            "warning"
+          );
+          return;
+        }
         const errMsgText = String(res.error?.message || res.error || "");
         const isPureNetworkOutage =
           (typeof navigator !== "undefined" && !navigator.onLine) ||
@@ -1679,11 +1724,24 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         ? { ...newInvoice, id: res.data.invoice.id }
         : newInvoice;
 
+      // منع التكرار: لا تخصم المخزون ولا تنشئ قيوداً إذا كانت الفاتورة موجودة مسبقاً
+      if (res.data?.alreadyExists) {
+        onSaveInvoice(savedInvoice);
+        setOfflineSyncNotice({
+          type: "warning",
+          text: `الفاتورة (${nextNum}) مسجلة مسبقاً — تم منع التكرار وعدم خصم المخزون أو ترحيل القيد مرة أخرى.`,
+        });
+        finalizeUiAfterSave(
+          `الفاتورة (${nextNum}) مسجلة مسبقاً — تم منع التكرار.`,
+          "warning"
+        );
+        return;
+      }
+
       onSaveInvoice(savedInvoice);
       setCloudInvoices((prev) => [savedInvoice, ...prev]);
 
-      // ✅ 1. تحديث أرصدة المخزون في Supabase (البيع يُنقص الكمية newQty = Math.max(0, oldQty - Math.abs(soldQty))، والمرتجع يزيدها)
-      // سيناريوهات الاختبار: شراء 25 -> بيع 5 -> 20 | بيع 3 مرات (5+5+5) -> 10 | مرتجع بيع 2 -> 12
+      // ✅ 1. تحديث أرصدة المخزون في Supabase مرة واحدة فقط بعد نجاح إنشاء الفاتورة
       const stockUpdateLines = offlineStockLines;
 
       if (stockUpdateLines.length > 0) {
@@ -1697,7 +1755,31 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         applyLocalCachedStockUpdate(stockUpdateLines);
       }
 
-      // ✅ 2. معالجة نقاط الولاء (FUE) + سجل النقاط + القيود المحاسبية المتوازنة
+      // ✅ 2. ترحيل القيود المحاسبية (JE-REV و JE-COGS) مرة واحدة فقط بعد نجاح إنشاء الفاتورة وخصم المخزون
+      const journalRes = await postInvoiceAccountingJournals({
+        tenantSlug,
+        invoice: {
+          id: savedInvoice.id,
+          invoice_number: savedInvoice.invoiceNumber,
+          date: invDate,
+          total_amount: baseTotalYER,
+          payment_method: effectivePaymentMethod,
+          currency: invCurrency,
+          branch_id: defaultBranchId,
+        },
+        items: journalCostItems,
+        isReturn: invType === "SALES_RETURN",
+      });
+
+      if (journalRes.error) {
+        console.error("خطأ ترحيل القيود المحاسبية (SalesAndReturnsView):", journalRes.error);
+        setOfflineSyncNotice({
+          type: "warning",
+          text: `تم حفظ الفاتورة (${nextNum}) لكن تعذر ترحيل القيد المحاسبي: ${journalRes.error?.message || "خطأ غير معروف"}`,
+        });
+      }
+
+      // ✅ 3. معالجة نقاط الولاء (FUE) + سجل النقاط
       let loyaltySummaryMsg = "";
       if (cust.id !== "WALK_IN") {
         const loyRes = await processInvoiceLoyaltyPoints({
@@ -1772,6 +1854,11 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       setPosToastNotice({ type: "error", text: strictErrMsg });
       setOfflineSyncNotice({ type: "error", text: strictErrMsg });
     } finally {
+      submittingRef.current = false;
+      setIsSavingInvoice(false);
+    }
+    } finally {
+      submittingRef.current = false;
       setIsSavingInvoice(false);
     }
   };
@@ -2575,25 +2662,28 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
               <button
                 type="button"
+                disabled={isSavingInvoice}
                 onClick={handleQuickCashSale}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border-2 border-[#C9A227] text-[#C9A227] text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border-2 border-[#C9A227] text-[#C9A227] text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Zap className="w-4 h-4" />
-                <span>بيع سريع - بدون فاتورة</span>
+                <span>{isSavingInvoice ? "جاري الحفظ..." : "بيع سريع - بدون فاتورة"}</span>
               </button>
 
               <button
                 type="button"
+                disabled={isSavingInvoice}
                 onClick={async () => {
+                  if (submittingRef.current || isSavingInvoice) return;
                   const check = await validateBeforeSave({ quickWalkIn: false });
                   if (check.ok) {
                     await executeSave({ quickWalkIn: false, fromProfitOverride: false });
                   }
                 }}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs sm:text-sm font-black shadow-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs sm:text-sm font-black shadow-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{invType === "SALES_RETURN" ? "حفظ وترحيل المرتجع" : "حفظ وترحيل الفاتورة"}</span>
+                <span>{isSavingInvoice ? "جاري الحفظ..." : (invType === "SALES_RETURN" ? "حفظ وترحيل المرتجع" : "حفظ وترحيل الفاتورة")}</span>
               </button>
             </div>
           </footer>
@@ -3310,14 +3400,17 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
               title={invType === "SALES" ? "إنشاء فاتورة مبيعات جديدة (Sales Invoice)" : "تسجيل مرتجع مبيعات (Sales Return)"}
               onBack={() => setShowAddInvoiceModal(false)}
               onSave={() => {
+                if (submittingRef.current || isSavingInvoice) return;
                 const formEl = document.getElementById("sales-invoice-form") as HTMLFormElement;
                 if (formEl) formEl.requestSubmit();
               }}
               onSaveAndPrint={() => {
+                if (submittingRef.current || isSavingInvoice) return;
                 const formEl = document.getElementById("sales-invoice-form") as HTMLFormElement;
                 if (formEl) formEl.requestSubmit();
               }}
               onSaveAndNew={() => {
+                if (submittingRef.current || isSavingInvoice) return;
                 const formEl = document.getElementById("sales-invoice-form") as HTMLFormElement;
                 if (formEl) formEl.requestSubmit();
               }}
@@ -4473,10 +4566,11 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black shadow-lg flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                  disabled={isSavingInvoice}
+                  className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black shadow-lg flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>حفظ وترحيل الفاتورة للقيد المحاسبي</span>
+                  <span>{isSavingInvoice ? "جاري الحفظ..." : "حفظ وترحيل الفاتورة للقيد المحاسبي"}</span>
                 </button>
               </div>
             </form>
@@ -4673,7 +4767,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             setInvItems((prev) => [
               ...prev,
               {
-                id: `item-${Date.now()}`,
+                id: generateUuid(),
                 inventoryItemId: newItem.id,
                 materialNumber: newItem.code,
                 description: newItem.nameAr,
@@ -4804,7 +4898,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 updateInvoiceItem(activeRowForItemAdd, "unitPrice", convertedPrice);
               } else {
                 const newLine: InvoiceItem = {
-                  id: `item-${Date.now()}`,
+                  id: generateUuid(),
                   inventoryItemId: newItem.id,
                   materialNumber: newItem.code,
                   description: newItem.nameAr,
@@ -5382,16 +5476,18 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             </button>
             <button
               type="button"
+              disabled={isSavingInvoice}
               onClick={() => {
+                if (submittingRef.current || isSavingInvoice) return;
                 if (managerPasscode === "1234") {
                   executeSave({ quickWalkIn: false, fromProfitOverride: true });
                 } else {
                   setPasscodeError("❌ رمز المرور غير صحيح! يرجى إدخال رمز المدير المعتمد (1234).");
                 }
               }}
-              className="flex-1 min-h-[40px] px-3 py-2.5 bg-gradient-to-r from-rose-700 to-red-600 hover:from-rose-600 hover:to-red-500 text-white rounded-xl text-xs font-extrabold shadow-lg whitespace-nowrap transition-all active:scale-95"
+              className="flex-1 min-h-[40px] px-3 py-2.5 bg-gradient-to-r from-rose-700 to-red-600 hover:from-rose-600 hover:to-red-500 text-white rounded-xl text-xs font-extrabold shadow-lg whitespace-nowrap transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              🔓 اعتماد وتجاوز الأمان
+              {isSavingInvoice ? "جاري الحفظ..." : "🔓 اعتماد وتجاوز الأمان"}
             </button>
           </div>
         }
