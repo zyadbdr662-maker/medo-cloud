@@ -17,10 +17,16 @@ interface FormNavigationBarProps {
   onSave: () => void;
   onSaveAndPrint?: () => void;
   onSaveAndNew?: () => void;
+  onCancel?: () => void;
   hasUnsavedChanges?: boolean;
   onLogout?: () => void;
   onHome?: () => void;
   isSaving?: boolean;
+  isSaved?: boolean;
+  hideCloseButton?: boolean;
+  hideSaveAndNew?: boolean;
+  saveLabel?: string;
+  savedLabel?: string;
   customActions?: React.ReactNode;
 }
 
@@ -30,10 +36,16 @@ export const FormNavigationBar: React.FC<FormNavigationBarProps> = ({
   onSave,
   onSaveAndPrint,
   onSaveAndNew,
+  onCancel,
   hasUnsavedChanges = false,
   onLogout,
   onHome,
   isSaving = false,
+  isSaved = false,
+  hideCloseButton = false,
+  hideSaveAndNew = false,
+  saveLabel,
+  savedLabel,
   customActions,
 }) => {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -108,48 +120,73 @@ export const FormNavigationBar: React.FC<FormNavigationBarProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {customActions}
 
-          {onSaveAndNew && (
+          {onSaveAndNew && !hideSaveAndNew && (
             <button
+              type="button"
               onClick={() => {
                 try { soundService.playSound("CLICK_SOFT" as any); } catch(e) {}
                 onSaveAndNew();
               }}
-              disabled={isSaving}
-              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-600 text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm min-h-[44px]"
+              disabled={isSaving || isSaved}
+              className="px-3 py-2 bg-[#112240] hover:bg-[#1E3A8A]/50 text-slate-300 rounded-xl border border-[#1E3A8A]/60 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm min-h-[40px] disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Plus className="w-4 h-4 text-emerald-400" />
+              <Plus className="w-3.5 h-3.5 text-emerald-400" />
               <span>حفظ وإضافة جديد</span>
             </button>
           )}
 
+          <button
+            type="button"
+            onClick={() => {
+              if (isSaving || isSaved) return;
+              try { soundService.playSound("SUCCESS_CHIME" as any); } catch(e) {}
+              onSave();
+            }}
+            disabled={isSaving || isSaved}
+            className="bg-[#C9A227] text-[#0A192F] font-bold px-6 py-2.5 rounded-xl hover:bg-yellow-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 text-xs sm:text-sm shadow-lg transition-all cursor-pointer min-h-[44px]"
+          >
+            <Save className="w-4 h-4" />
+            <span>
+              {isSaving
+                ? "⏳ جاري الحفظ..."
+                : isSaved
+                ? savedLabel || "✅ تم الحفظ والترحيل"
+                : saveLabel || "💾 حفظ وترحيل الفاتورة"}
+            </span>
+          </button>
+
           {onSaveAndPrint && (
             <button
+              type="button"
               onClick={() => {
                 try { soundService.playSound("CLICK_SOFT" as any); } catch(e) {}
                 onSaveAndPrint();
               }}
               disabled={isSaving}
-              className="px-3.5 py-2 bg-indigo-900 hover:bg-indigo-800 text-indigo-100 rounded-xl border border-indigo-600 text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm min-h-[44px]"
+              className="px-4 py-2.5 bg-[#112240] hover:bg-[#1E3A8A]/60 text-slate-200 rounded-xl border border-[#1E3A8A]/60 text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Printer className="w-4 h-4 text-cyan-300" />
-              <span>حفظ وطباعة</span>
+              <Printer className="w-4 h-4 text-[#C9A227]" />
+              <span>{isSaved ? "🖨️ طباعة" : "🖨️ حفظ وطباعة"}</span>
             </button>
           )}
 
-          <button
-            onClick={() => {
-              try { soundService.playSound("SUCCESS_CHIME" as any); } catch(e) {}
-              onSave();
-            }}
-            disabled={isSaving}
-            className="px-5 py-2 bg-gradient-to-r from-[#d4af37] to-[#f1c40f] hover:brightness-110 text-[#0a2540] rounded-xl text-sm font-black transition-all flex items-center gap-2 cursor-pointer shadow-md border border-amber-300 min-h-[44px]"
-          >
-            <Save className="w-5 h-5" />
-            <span>{isSaving ? "جاري الحفظ..." : "حفظ التغييرات"}</span>
-          </button>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={() => {
+                try { soundService.playSound("CLICK_SOFT" as any); } catch(e) {}
+                onCancel();
+              }}
+              disabled={isSaving}
+              className="px-4 py-2.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 rounded-xl border border-rose-500/40 text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <span>🗑️ {isSaved ? "إلغاء / فاتورة جديدة" : "إلغاء"}</span>
+            </button>
+          )}
 
           {onLogout && (
             <button
+              type="button"
               onClick={handleLogoutAttempt}
               title="تسجيل الخروج"
               className="p-2.5 bg-rose-950/60 hover:bg-rose-900 text-rose-200 rounded-xl border border-rose-700/40 transition-all flex items-center justify-center cursor-pointer min-h-[44px] min-w-[44px]"
@@ -158,14 +195,16 @@ export const FormNavigationBar: React.FC<FormNavigationBarProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={handleBackAttempt}
-            title="إغلاق"
-            className="p-2.5 bg-[#112240] hover:bg-[#1E3A8A]/60 text-slate-400 hover:text-white rounded-xl border border-[#1E3A8A]/50 transition-all flex items-center justify-center cursor-pointer min-h-[40px] min-w-[40px]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!hideCloseButton && (
+            <button
+              type="button"
+              onClick={handleBackAttempt}
+              title="إغلاق"
+              className="p-2.5 bg-[#112240] hover:bg-[#1E3A8A]/60 text-slate-400 hover:text-white rounded-xl border border-[#1E3A8A]/50 transition-all flex items-center justify-center cursor-pointer min-h-[40px] min-w-[40px]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 

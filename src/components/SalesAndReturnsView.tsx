@@ -224,6 +224,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   const [showAddInvoiceModal, setShowAddInvoiceModal] = useState(false);
   const [invoicePointsError, setInvoicePointsError] = useState<string | null>(null);
   const [isSavingInvoice, setIsSavingInvoice] = useState(false);
+  const [isInvoiceSaved, setIsInvoiceSaved] = useState(false);
+  const [savedInvoiceId, setSavedInvoiceId] = useState<string | null>(null);
+  const [lastSavedInvoice, setLastSavedInvoice] = useState<Invoice | null>(null);
+  const [showResetSavedConfirm, setShowResetSavedConfirm] = useState(false);
   const submittingRef = useRef(false);
   const [invoiceSaveError, setInvoiceSaveError] = useState<string | null>(null);
   const [creditControlError, setCreditControlError] = useState<string | null>(null);
@@ -937,6 +941,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     setInvoicePointsError(null);
     setInvRedeemPoints(0);
     setInvDate(new Date().toISOString().split("T")[0]);
+    setIsInvoiceSaved(false);
+    setSavedInvoiceId(null);
+    setLastSavedInvoice(null);
+    setShowResetSavedConfirm(false);
   }, [cashVaults]);
 
   useEffect(() => {
@@ -971,6 +979,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     setCreditControlError(null);
     setInvoicePointsError(null);
     setInvRedeemPoints(0);
+    setIsInvoiceSaved(false);
+    setSavedInvoiceId(null);
+    setLastSavedInvoice(null);
+    setShowResetSavedConfirm(false);
     setIsManualPaidOverride(presetType !== "SALES");
     const firstInv = inventoryItems && inventoryItems.length > 0 ? inventoryItems[0] : null;
     const firstPricing = firstInv ? getItemPricingDetails(firstInv, invCustomerId) : null;
@@ -1434,21 +1446,44 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingRef.current || isSavingInvoice) return;
+    if (submittingRef.current || isSavingInvoice || isInvoiceSaved) return;
     const check = await validateBeforeSave({ quickWalkIn: false });
     if (!check.ok) return;
     await executeSave({ quickWalkIn: false, fromProfitOverride: false });
   };
 
   const handleQuickCashSale = async () => {
-    if (submittingRef.current || isSavingInvoice) return;
+    if (submittingRef.current || isSavingInvoice || isInvoiceSaved) return;
     const check = await validateBeforeSave({ quickWalkIn: true });
     if (!check.ok) return;
     await executeSave({ quickWalkIn: true, fromProfitOverride: false });
   };
 
-  const executeSave = async (opts?: { quickWalkIn?: boolean; fromProfitOverride?: boolean }) => {
-    if (submittingRef.current) return;
+  const handleCancelInvoiceForm = (closeModal = false) => {
+    if (isInvoiceSaved) {
+      setShowResetSavedConfirm(true);
+      return;
+    }
+    handleNewInvoice();
+    if (closeModal) {
+      setShowAddInvoiceModal(false);
+    }
+  };
+
+  const confirmStartNewInvoice = (closeModal = false) => {
+    setShowResetSavedConfirm(false);
+    handleNewInvoice();
+    if (closeModal) {
+      setShowAddInvoiceModal(false);
+    }
+  };
+
+  const executeSave = async (opts?: {
+    quickWalkIn?: boolean;
+    fromProfitOverride?: boolean;
+    printAfterSave?: boolean;
+  }) => {
+    if (submittingRef.current || isInvoiceSaved) return;
     submittingRef.current = true;
     setIsSavingInvoice(true);
     try {
@@ -1656,16 +1691,20 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       type: "success" | "warning",
       docInvoice?: Invoice
     ) => {
+      const resolvedDoc = docInvoice || newInvoice;
       setPosToastNotice({ type, text: noticeText });
-      if (autoPrintOnSave) {
-        onPrintDocument("INVOICE", docInvoice || newInvoice);
+      setIsInvoiceSaved(true);
+      setSavedInvoiceId(resolvedDoc.id);
+      setLastSavedInvoice(resolvedDoc);
+      setShowResetSavedConfirm(false);
+      if (autoPrintOnSave || opts?.printAfterSave) {
+        onPrintDocument("INVOICE", resolvedDoc);
       }
-      setShowAddInvoiceModal(false);
       setShowProfitGuardModal(false);
       setInvoiceSaveError(null);
       setManagerPasscode("");
       setPasscodeError("");
-      if (viewMode === "POS") {
+      if (viewMode === "POS" && !showAddInvoiceModal) {
         handleNewInvoice();
       }
     };
@@ -1726,8 +1765,34 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       return;
     }
 
-    // عند الاتصال: الحفظ عبر upsert آمن + إعادة محاولة واحدة برقم جديد عند اصطدام فاتورة جديدة برقم قديم
+    // عند الاتصال: إن كان هناك savedInvoiceId نُحدّث السجل الحالي بدلاً من INSERT لمنع تكرار uq_invoices_tenant_number
     try {
+      if (savedInvoiceId) {
+        const { error: updErr } = await supabase
+          .from("invoices")
+          .update({
+            customer_name: cust.nameAr || cust.name || "عميل نقدي",
+            total_amount: baseTotalYER,
+            payment_method: effectivePaymentMethod,
+            notes: newInvoice.notes || null,
+          })
+          .eq("id", savedInvoiceId)
+          .eq("tenant_slug", tenantSlug);
+        if (updErr) {
+          throw updErr;
+        }
+        setIsInvoiceSaved(true);
+        const existingDoc = lastSavedInvoice || { ...newInvoice, id: savedInvoiceId };
+        if (opts?.printAfterSave) {
+          onPrintDocument("INVOICE", existingDoc);
+        }
+        setPosToastNotice({
+          type: "success",
+          text: `✅ تم حفظ وتحديث الفاتورة (${existingDoc.invoiceNumber}) بنجاح`,
+        });
+        return;
+      }
+
       let effectiveInvoiceData = { ...invoiceData, invoice_number: nextNum };
       let effectiveNewInvoice: Invoice = { ...newInvoice, invoiceNumber: nextNum };
       let res = await createInvoice(effectiveInvoiceData as any, itemsData);
@@ -2758,39 +2823,83 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={handleNewInvoice}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#112240] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/70 text-slate-100 text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                disabled={isSavingInvoice || isInvoiceSaved}
+                onClick={async () => {
+                  if (submittingRef.current || isSavingInvoice || isInvoiceSaved) return;
+                  const check = await validateBeforeSave({ quickWalkIn: false });
+                  if (check.ok) {
+                    await executeSave({ quickWalkIn: false, fromProfitOverride: false });
+                  }
+                }}
+                className="min-h-[44px] px-6 py-3 rounded-lg bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] text-xs sm:text-sm font-bold shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <RotateCcw className="w-4 h-4 text-[#C9A227]" />
-                <span>فاتورة جديدة</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isSavingInvoice}
-                onClick={handleQuickCashSale}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/40 border-2 border-[#C9A227] text-[#C9A227] text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Zap className="w-4 h-4" />
-                <span>{isSavingInvoice ? "جاري الحفظ..." : "بيع سريع - بدون فاتورة"}</span>
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {isSavingInvoice
+                    ? "⏳ جاري الحفظ..."
+                    : isInvoiceSaved
+                    ? "✅ تم الحفظ والترحيل"
+                    : invType === "SALES_RETURN"
+                    ? "💾 حفظ وترحيل المرتجع"
+                    : "💾 حفظ وترحيل الفاتورة"}
+                </span>
               </button>
 
               <button
                 type="button"
                 disabled={isSavingInvoice}
                 onClick={async () => {
+                  if (isInvoiceSaved && lastSavedInvoice) {
+                    onPrintDocument("INVOICE", lastSavedInvoice);
+                    return;
+                  }
                   if (submittingRef.current || isSavingInvoice) return;
                   const check = await validateBeforeSave({ quickWalkIn: false });
                   if (check.ok) {
-                    await executeSave({ quickWalkIn: false, fromProfitOverride: false });
+                    await executeSave({
+                      quickWalkIn: false,
+                      fromProfitOverride: false,
+                      printAfterSave: true,
+                    });
                   }
                 }}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#d4b038] text-[#0A192F] text-xs sm:text-sm font-black shadow-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="min-h-[44px] px-4 py-2.5 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A]/70 text-slate-200 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{isSavingInvoice ? "جاري الحفظ..." : (invType === "SALES_RETURN" ? "حفظ وترحيل المرتجع" : "حفظ وترحيل الفاتورة")}</span>
+                <Printer className="w-4 h-4 text-[#C9A227]" />
+                <span>{isInvoiceSaved ? "🖨️ طباعة" : "🖨️ حفظ وطباعة"}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSavingInvoice}
+                onClick={() => handleCancelInvoiceForm(false)}
+                className="min-h-[44px] px-4 py-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>🗑️ إلغاء / فاتورة جديدة</span>
               </button>
             </div>
+            {showResetSavedConfirm && (
+              <div className="mt-2 p-3 rounded-xl bg-[#112240] border border-[#C9A227]/60 text-xs font-bold text-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <span>الفاتورة محفوظة. هل تريد بدء فاتورة جديدة؟</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowResetSavedConfirm(false)}
+                    className="px-3 py-1.5 rounded-lg bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => confirmStartNewInvoice(false)}
+                    className="px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#0A192F] font-black cursor-pointer"
+                  >
+                    نعم، فاتورة جديدة
+                  </button>
+                </div>
+              </div>
+            )}
           </footer>
         </div>
       ) : (
@@ -3504,22 +3613,36 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             <FormNavigationBar
               title={invType === "SALES" ? "إنشاء فاتورة مبيعات جديدة (Sales Invoice)" : "تسجيل مرتجع مبيعات (Sales Return)"}
               onBack={() => setShowAddInvoiceModal(false)}
-              onSave={() => {
-                if (submittingRef.current || isSavingInvoice) return;
-                const formEl = document.getElementById("sales-invoice-form") as HTMLFormElement;
-                if (formEl) formEl.requestSubmit();
+              isSaving={isSavingInvoice}
+              isSaved={isInvoiceSaved}
+              hideSaveAndNew={true}
+              hideCloseButton={true}
+              saveLabel="💾 حفظ وترحيل الفاتورة"
+              savedLabel="✅ تم الحفظ والترحيل"
+              onSave={async () => {
+                if (submittingRef.current || isSavingInvoice || isInvoiceSaved) return;
+                const check = await validateBeforeSave({ quickWalkIn: false });
+                if (check.ok) {
+                  await executeSave({ quickWalkIn: false, fromProfitOverride: false });
+                }
               }}
-              onSaveAndPrint={() => {
+              onSaveAndPrint={async () => {
+                if (isInvoiceSaved && lastSavedInvoice) {
+                  onPrintDocument("INVOICE", lastSavedInvoice);
+                  return;
+                }
                 if (submittingRef.current || isSavingInvoice) return;
-                const formEl = document.getElementById("sales-invoice-form") as HTMLFormElement;
-                if (formEl) formEl.requestSubmit();
+                const check = await validateBeforeSave({ quickWalkIn: false });
+                if (check.ok) {
+                  await executeSave({
+                    quickWalkIn: false,
+                    fromProfitOverride: false,
+                    printAfterSave: true,
+                  });
+                }
               }}
-              onSaveAndNew={() => {
-                if (submittingRef.current || isSavingInvoice) return;
-                const formEl = document.getElementById("sales-invoice-form") as HTMLFormElement;
-                if (formEl) formEl.requestSubmit();
-              }}
-              hasUnsavedChanges={Boolean(invItems.length > 0 || invNotes.trim() !== "")}
+              onCancel={() => handleCancelInvoiceForm(true)}
+              hasUnsavedChanges={!isInvoiceSaved && Boolean(invItems.length > 0 || invNotes.trim() !== "")}
               customActions={
                 <div className="flex flex-wrap gap-1.5 p-1 bg-[#0A192F] rounded-xl border border-[#1E3A8A]/50">
                   <button
@@ -4661,21 +4784,72 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
               )}
 
               {/* Modal Actions */}
+              {showResetSavedConfirm && (
+                <div className="p-3 rounded-xl bg-[#112240] border border-[#C9A227]/60 text-xs font-bold text-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <span>الفاتورة محفوظة. هل تريد بدء فاتورة جديدة؟</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowResetSavedConfirm(false)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 cursor-pointer"
+                    >
+                      بقاء
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => confirmStartNewInvoice(false)}
+                      className="px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#0A192F] font-black cursor-pointer"
+                    >
+                      نعم، فاتورة جديدة
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-4 border-t border-[#1E3A8A]/50">
                 <button
                   type="button"
-                  onClick={() => setShowAddInvoiceModal(false)}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 text-slate-200 hover:text-white hover:bg-[#1E3A8A]/50 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                  disabled={isSavingInvoice}
+                  onClick={() => handleCancelInvoiceForm(true)}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  إلغاء
+                  🗑️ {isInvoiceSaved ? "إلغاء / فاتورة جديدة" : "إلغاء"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingInvoice}
+                  onClick={async () => {
+                    if (isInvoiceSaved && lastSavedInvoice) {
+                      onPrintDocument("INVOICE", lastSavedInvoice);
+                      return;
+                    }
+                    if (submittingRef.current || isSavingInvoice) return;
+                    const check = await validateBeforeSave({ quickWalkIn: false });
+                    if (check.ok) {
+                      await executeSave({
+                        quickWalkIn: false,
+                        fromProfitOverride: false,
+                        printAfterSave: true,
+                      });
+                    }
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A]/60 text-slate-200 text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Printer className="w-4 h-4 text-[#C9A227]" />
+                  <span>{isInvoiceSaved ? "🖨️ طباعة" : "🖨️ حفظ وطباعة"}</span>
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingInvoice}
-                  className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black shadow-lg flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={isSavingInvoice || isInvoiceSaved}
+                  className="bg-[#C9A227] text-[#0A192F] font-bold px-6 py-3 rounded-lg hover:bg-yellow-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-xs sm:text-sm shadow-lg whitespace-nowrap transition-colors cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{isSavingInvoice ? "جاري الحفظ..." : "حفظ وترحيل الفاتورة للقيد المحاسبي"}</span>
+                  <span>
+                    {isSavingInvoice
+                      ? "⏳ جاري الحفظ..."
+                      : isInvoiceSaved
+                      ? "✅ تم الحفظ والترحيل"
+                      : "💾 حفظ وترحيل الفاتورة"}
+                  </span>
                 </button>
               </div>
             </form>
