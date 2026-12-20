@@ -3368,7 +3368,7 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const [searchParams] = useSearchParams();
   // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام)
   const [activeMainTab, setActiveMainTab] = useState<
-    "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "users_roles" | "billing" | "finance" | "modules" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
+    "overview" | "registrations" | "private_tenants" | "stores" | "users_roles" | "billing" | "finance" | "modules" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
   >(() => {
     const tab = searchParams.get("tab");
     if (tab === "project-map") return "project_map";
@@ -4739,15 +4739,13 @@ export const SuperAdminSubscriptions: React.FC = () => {
         .select("*")
         .eq("status", "pending")
         .order("created_at", { ascending: false });
-      if (error) {
-        setPublishRequests([]);
-        showToast("error", `تعذر جلب طلبات نشر المتاجر: ${error.message}`);
+      if (!error && Array.isArray(data)) {
+        setPublishRequests(data as StorePublishRequestRecord[]);
       } else {
-        setPublishRequests(Array.isArray(data) ? (data as StorePublishRequestRecord[]) : []);
+        setPublishRequests([]);
       }
-    } catch (err: any) {
+    } catch {
       setPublishRequests([]);
-      showToast("error", err?.message || "حدث خطأ أثناء جلب طلبات نشر المتاجر");
     } finally {
       setLoadingPublishRequests(false);
     }
@@ -4821,8 +4819,6 @@ export const SuperAdminSubscriptions: React.FC = () => {
       fetchRegistrationRequests();
     } else if (activeMainTab === "stores") {
       fetchStores();
-      fetchPublishRequests();
-    } else if (activeMainTab === "store_publish_requests") {
       fetchPublishRequests();
     }
   }, [activeMainTab, fetchPrivatePharmacies, fetchRegistrationRequests, fetchStores, fetchPublishRequests]);
@@ -5758,13 +5754,6 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   badgeClass: "bg-rose-600 text-white",
                 },
                 {
-                  id: "store_publish_requests",
-                  label: "طلبات نشر المتاجر",
-                  icon: <span className="text-sm leading-none shrink-0" aria-hidden="true">🛍️</span>,
-                  badge: publishRequests.length > 0 ? publishRequests.length : undefined,
-                  badgeClass: "bg-red-500 text-white",
-                },
-                {
                   id: "users_roles",
                   label: "المستخدمون والأدوار",
                   icon: <Users className="w-4 h-4 shrink-0" />,
@@ -5933,23 +5922,6 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           <span>إدارة المتاجر</span>
           {publishRequests.length > 0 && (
             <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black tabular-nums">
-              {publishRequests.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          onClick={() => setActiveMainTab("store_publish_requests")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
-            activeMainTab === "store_publish_requests"
-              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
-              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
-          }`}
-        >
-          <span className="text-sm leading-none" aria-hidden="true">🛍️</span>
-          <span>طلبات نشر المتاجر</span>
-          {publishRequests.length > 0 && (
-            <span className="bg-red-500 text-white rounded-full px-2 py-0.5 text-xs font-black tabular-nums">
               {publishRequests.length}
             </span>
           )}
@@ -6903,15 +6875,6 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
             </div>
           </div>
         </div>
-      )}
-
-      {/* ========================================================
-          تبويب 3B-2: طلبات نشر المتاجر المستقل (StorePublishRequestsView)
-          ======================================================== */}
-      {activeMainTab === "store_publish_requests" && (
-        <ModuleErrorBoundary moduleName="طلبات نشر المتاجر">
-          <StorePublishRequestsView />
-        </ModuleErrorBoundary>
       )}
 
       {/* ========================================================

@@ -50,19 +50,11 @@ export const ECommerceView: React.FC<ECommerceViewProps> = ({
         .select("*")
         .eq("tenant_slug", slug)
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .limit(1);
 
-      if (error) {
-        setToastMsg({
-          text: `تعذر التحقق من حالة المتجر: ${error.message}`,
-          type: "error",
-        });
-        return;
-      }
-
-      if (data) {
-        const statusUpper = String(data.status || "").trim().toUpperCase();
+      if (!error && data && data.length > 0) {
+        const latest = data[0];
+        const statusUpper = String(latest.status || "").trim().toUpperCase();
         if (statusUpper === "PENDING") {
           setRequestStatus("PENDING");
         } else if (statusUpper === "APPROVED" || statusUpper === "ACTIVE") {
@@ -72,14 +64,9 @@ export const ECommerceView: React.FC<ECommerceViewProps> = ({
         } else {
           setRequestStatus("NONE");
         }
-      } else {
-        setRequestStatus("NONE");
       }
-    } catch (err: any) {
-      setToastMsg({
-        text: err?.message || "حدث خطأ أثناء تحميل حالة المتجر الإلكتروني.",
-        type: "error",
-      });
+    } catch (err) {
+      console.warn("Failed to fetch store publish status:", err);
     }
   }, [activeSlug]);
 

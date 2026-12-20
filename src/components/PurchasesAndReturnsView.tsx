@@ -1130,14 +1130,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
           notes: combinedNotes || null,
         };
 
-        let { data: insertedPurInv, error: invInsertErr } = await supabase
+        let { error: invInsertErr } = await supabase
           .from("invoices")
-          .upsert(purchaseDbPayload, {
-            onConflict: "tenant_slug,invoice_number",
-            ignoreDuplicates: true,
-          })
+          .insert([purchaseDbPayload])
           .select()
-          .maybeSingle();
+          .single();
 
         if (
           invInsertErr &&
@@ -1156,28 +1153,8 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             payment_method: purPaymentMethod,
             notes: `[${purType}] [${ven?.nameAr || "مورد تجاري"}] ${combinedNotes}`.trim(),
           };
-          const retry = await supabase
-            .from("invoices")
-            .upsert(compatPayload, {
-              onConflict: "tenant_slug,invoice_number",
-              ignoreDuplicates: true,
-            })
-            .select()
-            .maybeSingle();
-          insertedPurInv = retry.data;
+          const retry = await supabase.from("invoices").insert([compatPayload]).select().single();
           invInsertErr = retry.error;
-        }
-
-        const isPurDupErr =
-          invInsertErr &&
-          (String(invInsertErr.code || "") === "23505" ||
-            /uq_invoices_tenant_number|duplicate key/i.test(
-              `${invInsertErr.message || ""} ${invInsertErr.details || ""}`
-            ));
-
-        if (isPurDupErr || (!invInsertErr && !insertedPurInv)) {
-          setPurchaseSaveError(null);
-          return;
         }
 
         if (invInsertErr) {

@@ -46,13 +46,11 @@ export const StorePublishRequestsView: React.FC = () => {
         .order("created_at", { ascending: false });
 
       if (error) throw error;
-      setRequests(Array.isArray(data) ? data : []);
-    } catch (err: any) {
-      setRequests([]);
-      setToastMsg({
-        text: err?.message || "تعذر تحميل طلبات نشر المتاجر المعلقة، يرجى المحاولة مجدداً.",
-        type: "error",
-      });
+      if (data) {
+        setRequests(data);
+      }
+    } catch (err) {
+      console.warn("Failed to fetch pending store publish requests:", err);
     } finally {
       setIsLoading(false);
     }
