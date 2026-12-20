@@ -123,7 +123,13 @@ export const StockIssueModal: React.FC<StockIssueModalProps> = ({
       );
 
       if (res.success) {
-        notifyUser("SUCCESS", `✅ تم إصدار إذن الصرف المخزني (${docNumber}) وإنشاء القيد المحاسبي تلقائياً`);
+        await inventoryDocumentService.syncInventoryStockQuantity({
+          tenantSlug,
+          mode: "DECREASE",
+          items: docRecord.items,
+          sourceWarehouse,
+        });
+        notifyUser("SUCCESS", `✅ تم إصدار إذن الصرف المخزني (${docNumber}) وخصم المخزون وإنشاء القيد المحاسبي تلقائياً`);
         onDocumentSaved();
         onClose();
       } else {

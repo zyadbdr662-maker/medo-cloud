@@ -7,7 +7,7 @@ import {
   FileUp, AlertCircle, CheckCircle2, MessageSquare, Clock, History,
   CalendarClock, StickyNote, Headphones, Filter, ChevronLeft, ChevronRight,
   Pencil, Cloud, ToggleLeft, ToggleRight, ChevronDown, ChevronUp, Trash2,
-  Sparkles, ShieldAlert, FileCheck2
+  Sparkles, ShieldAlert, FileCheck2, Award
 } from "lucide-react";
 import {
   Customer, Invoice, Voucher, CurrencyCode, Account, CurrencyInfo, InventoryItem
@@ -25,6 +25,8 @@ import { WindowModal } from "./ui/WindowModal";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
 import { useActiveBranch } from "../hooks/useActiveBranch";
+import { LoyaltyProgramsView } from "./LoyaltyProgramsView";
+import { fetchCustomerLoyaltyBalances } from "../services/loyaltyPointsService";
 
 type CustomerWithCredit = Customer & {
   creditHold?: boolean;
@@ -187,7 +189,8 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
           status: row.status || "ACTIVE",
           currency: row.currency || "YER_SANAA",
           branchId: row.branch_id || undefined,
-        } as Customer));
+          loyaltyPoints: Number(row.loyalty_points ?? 0) || 0,
+        } as Customer & { loyaltyPoints?: number }));
         setCloudBranchCustomers(mapped);
       } catch (err) {
         console.warn("[CustomersAndARView] خطأ غير متوقع في جلب عملاء الفرع:", err);
@@ -226,7 +229,35 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
   const safeInvoices = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
   const safeVouchers = Array.isArray(vouchers) ? vouchers.filter(Boolean) : [];
 
-  const [activeTab, setActiveTab] = useState<"DIRECTORY" | "STATEMENTS" | "CONTACTS" | "COMMUNICATIONS" | "AR_ANALYTICS">("DIRECTORY");
+  const [activeTab, setActiveTab] = useState<"DIRECTORY" | "STATEMENTS" | "CONTACTS" | "COMMUNICATIONS" | "AR_ANALYTICS" | "LOYALTY">("DIRECTORY");
+  const [loyaltyPointsMap, setLoyaltyPointsMap] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    let mounted = true;
+    const loadPoints = async () => {
+      const slug = (
+        (typeof window !== "undefined" && localStorage.getItem("medo_active_tenant_slug")) ||
+        TenantIsolationService.resolveActiveTenant() ||
+        "medo-tech"
+      )
+        .trim()
+        .toLowerCase();
+      const rows = await fetchCustomerLoyaltyBalances(slug, activeBranchId || null);
+      if (!mounted) return;
+      const nextMap: Record<string, number> = {};
+      rows.forEach((r) => {
+        nextMap[r.id] = r.loyalty_points;
+      });
+      setLoyaltyPointsMap(nextMap);
+    };
+    void loadPoints();
+    const onUpdated = () => void loadPoints();
+    window.addEventListener("medo:loyalty_points_updated", onUpdated);
+    return () => {
+      mounted = false;
+      window.removeEventListener("medo:loyalty_points_updated", onUpdated);
+    };
+  }, [activeBranchId]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [attestationCustomer, setAttestationCustomer] = useState<Customer | null>(null);
@@ -1326,6 +1357,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
             { id: "CONTACTS", label: "جهات الاتصال", icon: Contact },
             { id: "COMMUNICATIONS", label: "سجل التواصل", icon: MessageSquare },
             { id: "AR_ANALYTICS", label: "أعمار الديون والائتمان", icon: CalendarClock },
+            { id: "LOYALTY", label: "نقاط الولاء والسجل", icon: Award },
           ].map((tab) => {
             const TabIcon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1434,10 +1466,14 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
                             {customer.nameAr || "عميل"}
                             <span title="محفوظ سحابياً"><Cloud className="w-3.5 h-3.5 text-emerald-400" /></span>
                           </span>
-                          <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-2">
+                          <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-2 flex-wrap">
                             <span dir="ltr">{customer.phone || "بدون هاتف"}</span>
                             <span aria-hidden="true">·</span>
                             <span>{customer.code || customer.id}</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#C9A227]/15 text-[#C9A227] border border-[#C9A227]/30 font-bold">
+                              <Award className="w-3 h-3" />
+                              {(loyaltyPointsMap[customer.id] ?? (customer as any).loyaltyPoints ?? (customer as any).loyalty_points ?? 0).toLocaleString()} نقطة
+                            </span>
                           </div>
                         </button>
                       </td>
@@ -1794,6 +1830,15 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
               onSaveInvoice={onSaveInvoice}
               onSaveVoucher={onSaveVoucher}
               onUpdateErpState={onUpdateErpState}
+            />
+          </div>
+        )}
+
+        {activeTab === "LOYALTY" && (
+          <div className="p-4">
+            <LoyaltyProgramsView
+              customers={safeCustomers}
+              defaultSubTab="BALANCES"
             />
           </div>
         )}

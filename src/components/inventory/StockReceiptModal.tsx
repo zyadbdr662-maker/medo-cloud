@@ -112,7 +112,13 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({
       );
 
       if (res.success) {
-        notifyUser("SUCCESS", `✅ تم إصدار إذن الإضافة المخزني (${docNumber}) وإنشاء قيد المورد/المخزون تلقائياً`);
+        await inventoryDocumentService.syncInventoryStockQuantity({
+          tenantSlug,
+          mode: "INCREASE",
+          items: docRecord.items,
+          targetWarehouse,
+        });
+        notifyUser("SUCCESS", `✅ تم إصدار إذن الإضافة المخزني (${docNumber}) وتوريد الكمية وإنشاء القيد تلقائياً`);
         onDocumentSaved();
         onClose();
       } else {
