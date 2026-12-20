@@ -658,8 +658,8 @@ export const TenantLoginPage: React.FC = () => {
             </form>
           )}
 
-          <div className="mt-6 pt-4 border-t border-[#1E3A8A]/50 flex flex-wrap items-center justify-end gap-2 text-xs text-slate-400">
-            {/* // Owner Portal button removed from tenant login (direct URL only) */}
+          <div className="mt-6 pt-4 border-t border-[#1E3A8A]/50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <Link to="/admin" className="text-[#C9A227] hover:text-amber-300 font-bold transition flex items-center gap-1 whitespace-nowrap"><Building2 className="w-3.5 h-3.5" /><span>بوابة مالك المنصة</span></Link>
             <Link to="/" className="hover:text-white transition flex items-center gap-1 whitespace-nowrap"><span>الرئيسية</span><ArrowRight className="w-3.5 h-3.5" /></Link>
           </div>
         </div>

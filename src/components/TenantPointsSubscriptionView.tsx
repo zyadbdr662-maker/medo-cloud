@@ -448,7 +448,7 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
               >
                 <div className="min-w-0">
                   <div className="font-bold truncate">{mod.name_ar}</div>
-                  <div className="text-[10px] font-mono text-slate-400">{mod.module_key}</div>
+                  <div className="text-[10px] font-mono text-slate-400">{mod.code}</div>
                 </div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${

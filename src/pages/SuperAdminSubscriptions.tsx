@@ -53,7 +53,6 @@ import {
   Edit3,
   Network,
   Coins,
-  KeyRound,
 } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { SystemBackupPanel } from "../components/modules/SystemBackupPanel";
@@ -68,7 +67,6 @@ import {
 import { StorePublishRequestsView } from "../components/owner/StorePublishRequestsView";
 import { ModulesPointsTab } from "../components/owner/ModulesPointsTab";
 import { TenantPointsBalanceTab } from "../components/owner/TenantPointsBalanceTab";
-import { PasswordManagementView } from "../components/owner/PasswordManagementView";
 import {
   listSystemModules,
   fetchPlanModules,
@@ -1572,7 +1570,7 @@ export const PlanPoliciesTab: React.FC<{
                       />
                       <div className="min-w-0">
                         <div className="text-xs font-bold truncate">{mod.name_ar}</div>
-                        <div className="text-[10px] font-mono text-slate-400">{mod.module_key}</div>
+                        <div className="text-[10px] font-mono text-slate-400">{mod.code}</div>
                       </div>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-[#112240] border border-[#C9A227]/30 text-[#C9A227] text-[11px] font-mono font-bold shrink-0">
@@ -3368,7 +3366,7 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const [searchParams] = useSearchParams();
   // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام)
   const [activeMainTab, setActiveMainTab] = useState<
-    "overview" | "registrations" | "private_tenants" | "stores" | "users_roles" | "billing" | "finance" | "modules" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
+    "overview" | "registrations" | "private_tenants" | "stores" | "users_roles" | "billing" | "finance" | "modules" | "modules_points" | "points_balance" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
   >(() => {
     const tab = searchParams.get("tab");
     if (tab === "project-map") return "project_map";
@@ -5784,11 +5782,6 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   icon: <Coins className="w-4 h-4 shrink-0 text-[#C9A227]" />,
                 },
                 {
-                  id: "passwords",
-                  label: "كلمات المرور",
-                  icon: <KeyRound className="w-4 h-4 shrink-0 text-[#C9A227]" />,
-                },
-                {
                   id: "plan_policies",
                   label: "إدارة الباقات والشروط",
                   icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
@@ -5997,18 +5990,6 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         >
           <Coins className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
           <span>رصيد النقاط</span>
-        </button>
-
-        <button
-          onClick={() => setActiveMainTab("passwords")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
-            activeMainTab === "passwords"
-              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
-              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
-          }`}
-        >
-          <KeyRound className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
-          <span>كلمات المرور</span>
         </button>
 
         <button
@@ -7258,17 +7239,6 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           ======================================================== */}
       {activeMainTab === "points_balance" && (
         <TenantPointsBalanceTab
-          tenants={subscriptions}
-          onToast={showToast}
-          onAudit={logAudit}
-        />
-      )}
-
-      {/* ========================================================
-          تبويب 5A-3: إدارة كلمات المرور المؤقتة (portal_password_overrides)
-          ======================================================== */}
-      {activeMainTab === "passwords" && (
-        <PasswordManagementView
           tenants={subscriptions}
           onToast={showToast}
           onAudit={logAudit}
