@@ -13,6 +13,7 @@ import { ContactPage } from "./pages/marketing/ContactPage";
 import { PrivacyPage, TermsPage, DisclaimerPage } from "./pages/marketing/LegalPages";
 import { SignupPage } from "./pages/SignupPage";
 import { PricingPage } from "./pages/marketing/PricingPage";
+import { DownloadPage } from "./pages/marketing/DownloadPage";
 import { LanguageProvider } from "./context/LanguageContext";
 import { AuthProvider } from "./context/AuthContext";
 import "./index.css";
@@ -218,6 +219,7 @@ root.render(
             <Route path="/resources/*" element={<SaaSMarketingPortal />} />
             <Route path="/articles" element={<SaaSMarketingPortal />} />
             <Route path="/articles/*" element={<SaaSMarketingPortal />} />
+            <Route path="/download" element={<DownloadPage />} />
 
             {/* الصفحات القانونية */}
             <Route path="/privacy" element={<PrivacyPage />} />

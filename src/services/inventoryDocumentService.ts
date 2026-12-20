@@ -252,7 +252,144 @@ export async function fetchInventoryDocuments(tenantSlug: string): Promise<Inven
   return [];
 }
 
+export async function syncInventoryStockQuantity(params: {
+  tenantSlug: string;
+  branchId?: string;
+  mode: "DECREASE" | "INCREASE" | "TRANSFER";
+  items: Array<{
+    itemId?: string;
+    itemCode?: string;
+    itemNameAr?: string;
+    quantity: number;
+    unitCost?: number;
+    unit?: string;
+  }>;
+  sourceWarehouse?: string;
+  targetWarehouse?: string;
+}): Promise<void> {
+  const activeSlug = String(params.tenantSlug || "medo-tech").trim().toLowerCase() || "medo-tech";
+  if (!Array.isArray(params.items) || params.items.length === 0) return;
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  for (const line of params.items) {
+    const qty = Math.abs(Number(line?.quantity) || 0);
+    if (qty <= 0) continue;
+
+    try {
+      let existingRow: any = null;
+      if (line.itemId && uuidRegex.test(String(line.itemId).trim())) {
+        const { data } = await supabase
+          .from("inventory")
+          .select("*")
+          .eq("id", String(line.itemId).trim())
+          .eq("tenant_slug", activeSlug)
+          .maybeSingle();
+        existingRow = data;
+      }
+
+      if (!existingRow && (line.itemCode || line.itemNameAr)) {
+        const { data } = await supabase
+          .from("inventory")
+          .select("*")
+          .eq("tenant_slug", activeSlug)
+          .or(
+            [
+              line.itemCode ? `sku.eq.${line.itemCode}` : "",
+              line.itemNameAr ? `name.eq.${line.itemNameAr}` : "",
+            ]
+              .filter(Boolean)
+              .join(",")
+          )
+          .limit(1)
+          .maybeSingle();
+        existingRow = data;
+      }
+
+      if (!existingRow) continue;
+
+      const oldQty = Number(existingRow.quantity ?? 0) || 0;
+      const nowIso = new Date().toISOString();
+
+      if (params.mode === "DECREASE") {
+        const newQty = Math.max(0, oldQty - Math.abs(qty));
+        await supabase
+          .from("inventory")
+          .update({ quantity: newQty, updated_at: nowIso })
+          .eq("id", existingRow.id)
+          .eq("tenant_slug", activeSlug);
+      } else if (params.mode === "INCREASE") {
+        const newQty = oldQty + Math.abs(qty);
+        await supabase
+          .from("inventory")
+          .update({ quantity: newQty, updated_at: nowIso })
+          .eq("id", existingRow.id)
+          .eq("tenant_slug", activeSlug);
+      } else if (params.mode === "TRANSFER") {
+        const nextSourceQty = Math.max(0, oldQty - Math.abs(qty));
+        await supabase
+          .from("inventory")
+          .update({ quantity: nextSourceQty, updated_at: nowIso })
+          .eq("id", existingRow.id)
+          .eq("tenant_slug", activeSlug);
+
+        const targetWh = String(params.targetWarehouse || "").trim();
+        if (targetWh) {
+          const { data: allMatching } = await supabase
+            .from("inventory")
+            .select("*")
+            .eq("tenant_slug", activeSlug)
+            .eq("sku", existingRow.sku || line.itemCode || "");
+
+          const targetRow = (Array.isArray(allMatching) ? allMatching : []).find(
+            (r: any) =>
+              r.id !== existingRow.id &&
+              String(r.warehouse_location || "").trim() === targetWh
+          );
+
+          if (targetRow) {
+            const targetOldQty = Number(targetRow.quantity ?? 0) || 0;
+            const nextTargetQty = targetOldQty + Math.abs(qty);
+            await supabase
+              .from("inventory")
+              .update({ quantity: nextTargetQty, updated_at: nowIso })
+              .eq("id", targetRow.id)
+              .eq("tenant_slug", activeSlug);
+          } else {
+            const generatedTransferItemId =
+              typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                ? crypto.randomUUID()
+                : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                    const r = (Math.random() * 16) | 0;
+                    const v = c === "x" ? r : (r & 0x3) | 0x8;
+                    return v.toString(16);
+                  });
+            await supabase.from("inventory").insert([
+              {
+                id: generatedTransferItemId,
+                tenant_slug: activeSlug,
+                name: existingRow.name || line.itemNameAr || "صنف محول",
+                sku:
+                  existingRow.sku ||
+                  line.itemCode ||
+                  `SKU-${generatedTransferItemId.slice(0, 8).toUpperCase()}`,
+                unit: existingRow.unit || line.unit || "حبة",
+                cost_price: Number(existingRow.cost_price ?? line.unitCost ?? 0) || 0,
+                selling_price: Number(existingRow.selling_price ?? 0) || 0,
+                quantity: Math.abs(qty),
+                updated_at: nowIso,
+              },
+            ]);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("[inventoryDocumentService] syncInventoryStockQuantity warning:", err);
+    }
+  }
+}
+
 export const inventoryDocumentService = {
   saveInventoryDocument,
   fetchInventoryDocuments,
+  syncInventoryStockQuantity,
 };

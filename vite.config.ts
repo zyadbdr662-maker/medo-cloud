@@ -12,6 +12,10 @@ export default defineConfig({
         'favicon.ico',
         'apple-touch-icon.png',
         'icon.svg',
+        'manifest.webmanifest',
+        'icons/icon-192.png',
+        'icons/icon-512.png',
+        'icons/icon-512-maskable.png',
         'pwa-192x192.png',
         'pwa-512x512.png',
         'pwa-maskable-512x512.png',
@@ -20,8 +24,10 @@ export default defineConfig({
       ],
       workbox: {
         maximumFileSizeToCacheInBytes: 20 * 1024 * 1024, // 20MB
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webmanifest}'],
         globIgnores: ['**/*.map'],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -53,37 +59,7 @@ export default defineConfig({
           },
         ],
       },
-      manifest: {
-        id: '/',
-        name: "MeDo Cloud Badr",
-        short_name: "MeDo Cloud",
-        description: "منظومة إدارة الموارد المؤسسية والمحاسبة ونقاط البيع مع دعم العمل دون اتصال.",
-        start_url: "/erp?source=pwa",
-        scope: "/",
-        display: "standalone",
-        background_color: "#0A192F",
-        theme_color: "#0A192F",
-        icons: [
-          {
-            src: "/pwa-192x192.png",
-            sizes: "192x192",
-            type: "image/png",
-            purpose: "any",
-          },
-          {
-            src: "/pwa-512x512.png",
-            sizes: "512x512",
-            type: "image/png",
-            purpose: "any",
-          },
-          {
-            src: "/pwa-maskable-512x512.png",
-            sizes: "512x512",
-            type: "image/png",
-            purpose: "maskable",
-          },
-        ],
-      },
+      manifest: false,
       devOptions: {
         enabled: true,
         type: 'module',

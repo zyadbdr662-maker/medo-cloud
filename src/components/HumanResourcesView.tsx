@@ -28,6 +28,7 @@ import {
   ChevronLeft,
   Trash2,
   Edit,
+  FolderOpen,
 } from "lucide-react";
 import {
   HREmployee,
@@ -43,6 +44,7 @@ import {
 import { convertCurrency } from "../services/erpStorage";
 import { PrintPortal, triggerPortalPrint } from "./common/PrintPortal";
 import { WindowModal } from "./ui/WindowModal";
+import { EmployeeDocumentsView } from "./hr/EmployeeDocumentsView";
 
 interface HumanResourcesViewProps {
   employees: HREmployee[];
@@ -81,7 +83,12 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
 }) => {
   // Main Sub-Tab State
   const [activeSubTab, setActiveSubTab] = useState<
-    "MONTHLY_PAYROLL" | "PERSONNEL_AFFAIRS" | "SALARIES_AND_BONUSES" | "ATTENDANCE_AND_SHIFTS" | "LOANS_AND_ADVANCES"
+    | "MONTHLY_PAYROLL"
+    | "PERSONNEL_AFFAIRS"
+    | "SALARIES_AND_BONUSES"
+    | "ATTENDANCE_AND_SHIFTS"
+    | "LOANS_AND_ADVANCES"
+    | "EMPLOYEE_DOCUMENTS"
   >("MONTHLY_PAYROLL");
 
   // Filter States
@@ -772,6 +779,7 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
           { id: "SALARIES_AND_BONUSES", label: "إدارة الرواتب والمكافآت والبدلات", icon: DollarSign },
           { id: "ATTENDANCE_AND_SHIFTS", label: "الإنضباط وآلية الدوام", icon: Clock },
           { id: "LOANS_AND_ADVANCES", label: "السلف والخصومات", icon: CreditCard },
+          { id: "EMPLOYEE_DOCUMENTS", label: "📁 وثائق الموظفين", icon: FolderOpen },
         ].map((tab) => {
           const TabIcon = tab.icon;
           const isActive = activeSubTab === tab.id;
@@ -1536,6 +1544,11 @@ export const HumanResourcesView: React.FC<HumanResourcesViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ==================== SUB TAB 6: EMPLOYEE DOCUMENTS ==================== */}
+      {activeSubTab === "EMPLOYEE_DOCUMENTS" && (
+        <EmployeeDocumentsView employees={employees} />
       )}
 
       {/* ==================== MODAL: PAY SLIP PRINT VIEW ==================== */}

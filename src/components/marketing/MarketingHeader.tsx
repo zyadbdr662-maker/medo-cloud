@@ -286,6 +286,16 @@ export const MarketingHeader: React.FC = () => {
                 }`}
               />
             </button>
+            <Link
+              to="/download"
+              className={`min-h-[44px] px-3 inline-flex items-center text-sm font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                isPathActive("/download")
+                  ? "text-[#C9A227] bg-[#112240]"
+                  : "text-slate-200 hover:text-[#C9A227] hover:bg-[#112240]/60"
+              }`}
+            >
+              تحميل التطبيق
+            </Link>
           </nav>
 
           {/* Left Zone (CTAs) */}
@@ -673,6 +683,14 @@ export const MarketingHeader: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              <Link
+                to="/download"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[44px] px-4 rounded-xl bg-[#112240] border border-[#C9A227]/40 flex items-center text-sm font-bold text-[#C9A227] hover:border-[#C9A227]"
+              >
+                تحميل التطبيق
+              </Link>
             </nav>
 
             <div className="p-4 border-t border-[#1E3A8A]/50 bg-[#112240]/60 space-y-2.5 shrink-0">

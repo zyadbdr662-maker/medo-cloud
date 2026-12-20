@@ -2357,7 +2357,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
             const { baseQtyNeeded } = getCartLinePricing(line);
             return {
               id: line.medicine.id,
-              quantity: Math.max(0, Math.round(line.medicine.quantity - baseQtyNeeded)),
+              quantity: Math.max(0, Math.round(Number(line.medicine.quantity || 0) - Math.abs(baseQtyNeeded))),
             };
           }),
           customerBalanceUpdate:
@@ -2400,7 +2400,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           const soldLine = cart.find((c) => c.medicine.id === m.id);
           if (!soldLine) return m;
           const { baseQtyNeeded } = getCartLinePricing(soldLine);
-          return { ...m, quantity: Math.max(0, Math.round(m.quantity - baseQtyNeeded)) };
+          return { ...m, quantity: Math.max(0, Math.round(Number(m.quantity || 0) - Math.abs(baseQtyNeeded))) };
         })
       );
       if (nextCustomerBalance !== null && selectedCustomer) {
@@ -2473,7 +2473,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       await Promise.all(
         cart.map(async (line) => {
           const { baseQtyNeeded } = getCartLinePricing(line);
-          const nextQty = Math.max(0, Math.round(line.medicine.quantity - baseQtyNeeded));
+          const nextQty = Math.max(0, Math.round(Number(line.medicine.quantity || 0) - Math.abs(baseQtyNeeded)));
           const { error: stockErr } = await supabase
             .from("pharmacy_medicines")
             .update({ quantity: nextQty })
@@ -2584,7 +2584,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           const soldLine = cart.find((c) => c.medicine.id === m.id);
           if (!soldLine) return m;
           const { baseQtyNeeded } = getCartLinePricing(soldLine);
-          return { ...m, quantity: Math.max(0, Math.round(m.quantity - baseQtyNeeded)) };
+          return { ...m, quantity: Math.max(0, Math.round(Number(m.quantity || 0) - Math.abs(baseQtyNeeded))) };
         })
       );
       const nextSaleBranches = { ...saleBranchMap, [completedSale.id]: effectiveActiveBranchId };

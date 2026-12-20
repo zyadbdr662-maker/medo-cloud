@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { BackButton } from "./common/BackButton";
+import { generateUuid, isValidUuid } from "../services/invoiceService";
 import {
   Truck,
   Plus,
@@ -102,7 +103,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
   onShareDocument,
 }) => {
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
-  const { activeBranchId, isHQ } = useActiveBranch();
+  const { activeBranchId, isHQ, refreshTick } = useActiveBranch();
   const [fallbackMainBranchId, setFallbackMainBranchId] = useState<string>("");
   const [cloudPurchaseInvoices, setCloudPurchaseInvoices] = useState<Invoice[]>([]);
   const [activeTab, setActiveTab] = useState<
@@ -400,7 +401,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
 
         if (Array.isArray(inv.items) && inv.items.length > 0) {
           const mappedItems = inv.items.map((item: any, index: number) => ({
-            id: `item-ocr-${Date.now()}-${index}`,
+            id: generateUuid(),
             description: item.description || "صنف مستورد تلقائياً عبر OCR",
             quantity: Number(item.quantity) || 1,
             unitPrice: Number(item.unitPrice) || 0,
@@ -443,7 +444,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       );
       const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
       return {
-        id: `item-cam-${Date.now()}-${idx}`,
+        id: generateUuid(),
         description: it.description,
         inventoryItemId: matchedInv?.id,
         selectedUnit: baseUnit,
@@ -487,7 +488,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
       );
       const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
       return {
-        id: `item-cam-${Date.now()}-${idx}`,
+        id: generateUuid(),
         description: it.description,
         inventoryItemId: matchedInv?.id,
         selectedUnit: baseUnit,
@@ -669,7 +670,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     setPurExchangeRate(getCurrencyToYerRate(defaultCurrency));
     setPurItems([
       {
-        id: `item-${Date.now()}`,
+        id: generateUuid(),
         description: presetType === "PURCHASE" ? "توريد بضائع ومواد للمخازن" : "إرجاع بضائع غير مطابقة للمورد",
         selectedUnit: "حبة",
         unitConversionFactor: 1,
@@ -704,7 +705,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     setPurItems((prev) => [
       ...prev,
       {
-        id: `item-${Date.now()}`,
+        id: generateUuid(),
         description: "",
         selectedUnit: "حبة",
         unitConversionFactor: 1,
@@ -929,7 +930,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
     return () => {
       mounted = false;
     };
-  }, [activeBranchId, isHQ, displayCurrency]);
+  }, [activeBranchId, isHQ, displayCurrency, refreshTick]);
 
   // Filter purchases & returns (combining local + cloud with active branch isolation)
   const mergedPurchasesList = useMemo(() => {
@@ -1130,11 +1131,14 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
           notes: combinedNotes || null,
         };
 
-        let { error: invInsertErr } = await supabase
+        let { data: insertedPurInv, error: invInsertErr } = await supabase
           .from("invoices")
-          .insert([purchaseDbPayload])
+          .upsert(purchaseDbPayload, {
+            onConflict: "tenant_slug,invoice_number",
+            ignoreDuplicates: true,
+          })
           .select()
-          .single();
+          .maybeSingle();
 
         if (
           invInsertErr &&
@@ -1153,8 +1157,28 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             payment_method: purPaymentMethod,
             notes: `[${purType}] [${ven?.nameAr || "مورد تجاري"}] ${combinedNotes}`.trim(),
           };
-          const retry = await supabase.from("invoices").insert([compatPayload]).select().single();
+          const retry = await supabase
+            .from("invoices")
+            .upsert(compatPayload, {
+              onConflict: "tenant_slug,invoice_number",
+              ignoreDuplicates: true,
+            })
+            .select()
+            .maybeSingle();
+          insertedPurInv = retry.data;
           invInsertErr = retry.error;
+        }
+
+        const isPurDupErr =
+          invInsertErr &&
+          (String(invInsertErr.code || "") === "23505" ||
+            /uq_invoices_tenant_number|duplicate key/i.test(
+              `${invInsertErr.message || ""} ${invInsertErr.details || ""}`
+            ));
+
+        if (isPurDupErr || (!invInsertErr && !insertedPurInv)) {
+          setPurchaseSaveError(null);
+          return;
         }
 
         if (invInsertErr) {
@@ -1168,10 +1192,24 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
           if (!normItem.inventoryItemId) continue;
           const matchedInv = inventoryItems?.find((inv) => inv.id === normItem.inventoryItemId);
           if (!matchedInv) continue;
-          const baseQty = Number(normItem.baseUnitQuantity) || Number(normItem.quantity) || 0;
-          const currentStock = Number(matchedInv.quantityOnHand) || 0;
+          const baseQty = Math.abs(Number(normItem.baseUnitQuantity) || Number(normItem.quantity) || 0);
+          if (baseQty <= 0) continue;
+
+          if (!isValidUuid(matchedInv.id)) continue;
+          // قراءة أحدث رصيد فعلي من Supabase لتجنب الكتابة برصيد محلي قديم (بدون افتراض وجود branch_id في inventory)
+          const { data: freshInvRow } = await supabase
+            .from("inventory")
+            .select("id, quantity")
+            .eq("id", matchedInv.id.trim())
+            .eq("tenant_slug", tenantSlug)
+            .maybeSingle();
+
+          const currentStock = Number(freshInvRow?.quantity ?? matchedInv.quantityOnHand ?? 0) || 0;
+          // الشراء يزيد المخزون (oldQty + qty) ومرتجع الشراء ينقصه (Math.max(0, oldQty - Math.abs(qty)))
           const nextStock =
-            purType === "PURCHASE" ? currentStock + baseQty : Math.max(0, currentStock - baseQty);
+            purType === "PURCHASE"
+              ? currentStock + Math.abs(baseQty)
+              : Math.max(0, currentStock - Math.abs(baseQty));
           const baseUnitCostYER = Number(normItem.unitPrice) || 0;
           const nowIso = new Date().toISOString();
 
@@ -1187,7 +1225,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
           let { error: invErr } = await supabase
             .from("inventory")
             .update(updatePayload)
-            .eq("id", matchedInv.id)
+            .eq("id", matchedInv.id.trim())
             .eq("tenant_slug", tenantSlug);
 
           if (invErr && (invErr.code === "42703" || String(invErr.message || "").includes("last_purchase_price"))) {
@@ -1201,7 +1239,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             const fallbackRes = await supabase
               .from("inventory")
               .update(fallbackPayload)
-              .eq("id", matchedInv.id)
+              .eq("id", matchedInv.id.trim())
               .eq("tenant_slug", tenantSlug);
             invErr = fallbackRes.error;
           }
@@ -1589,7 +1627,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
                 const matchedInv = inventoryItems?.find((inv) => inv.id === it.product_id);
                 const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
                 return {
-                  id: `item-po-${Date.now()}-${idx}`,
+                  id: generateUuid(),
                   description: it.product_name || it.product_id,
                   selectedUnit: baseUnit,
                   unitConversionFactor: 1,
@@ -3424,7 +3462,7 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             setPurItems((prev) => [
               ...prev,
               {
-                id: `item-${Date.now()}`,
+                id: generateUuid(),
                 description: newItem.nameAr,
                 selectedUnit: baseUnit,
                 unitConversionFactor: 1,

@@ -86,6 +86,8 @@ import { usePlan } from "../context/PlanContext";
 import { WindowModal } from "./ui/WindowModal";
 import { ModuleErrorBoundary } from "./common/ModuleErrorBoundary";
 import { QuickActionsAddonBar } from "./modules/QuickActionsAddonBar";
+import { useActiveBranch } from "../hooks/useActiveBranch";
+import { useSubscriptionInfo } from "../hooks/useSubscriptionInfo";
 
 interface DashboardProps {
   accounts: Account[];
@@ -120,9 +122,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenAi,
   companyName,
 }) => {
-  // Trial Countdown & Plan State
+  // Trial Countdown & Plan State (موحد مع Sidebar عبر useSubscriptionInfo)
   const planContext = usePlan();
-  const isPaidPlan = planContext?.plan && planContext.plan !== "TRIAL" && (planContext.status === "ACTIVE" || planContext.subscriptionStatus === "ACTIVE");
+  const { refreshTick } = useActiveBranch();
+  const { info: subscriptionInfo, loading: subscriptionLoading } = useSubscriptionInfo();
+  const isPaidPlan =
+    subscriptionInfo?.state === "active" ||
+    (!subscriptionInfo &&
+      planContext?.plan &&
+      planContext.plan !== "TRIAL" &&
+      (planContext.status === "ACTIVE" || planContext.subscriptionStatus === "ACTIVE"));
 
   const storedTenantName = typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_name") : null;
   const isSlug = (val?: string) => !val || val.startsWith("tenant-") || val.startsWith("demo-") || val.includes("_") || val.length < 2;
@@ -141,10 +150,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
   });
 
   useEffect(() => {
+    if (subscriptionInfo?.daysLeft !== null && subscriptionInfo?.daysLeft !== undefined) {
+      setTrialDaysRemaining(subscriptionInfo.daysLeft);
+      return;
+    }
     if (planContext?.trialDaysRemaining !== undefined && planContext?.plan === "TRIAL") {
       setTrialDaysRemaining(planContext.trialDaysRemaining);
     }
-  }, [planContext?.trialDaysRemaining, planContext?.plan]);
+  }, [subscriptionInfo?.daysLeft, planContext?.trialDaysRemaining, planContext?.plan]);
 
   const [showNotificationModal, setShowNotificationModal] = useState<boolean>(false);
   const [notificationType, setNotificationType] = useState<"INTERNAL_ALERT" | "EMAIL_ALERT" | "WHATSAPP_ALERT">("INTERNAL_ALERT");
@@ -201,7 +214,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   useEffect(() => {
     void fetchQuickActionsData();
-  }, [fetchQuickActionsData]);
+  }, [fetchQuickActionsData, refreshTick]);
 
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -572,7 +585,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   useEffect(() => {
     refreshMiniDashboardStats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSlug]);
+  }, [activeSlug, refreshTick]);
 
   // Local baselines for immediate Mini Dashboard rendering
   const localErpSnapshot = loadERPState(activeSlug);
@@ -652,33 +665,87 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="min-h-screen bg-[#0A192F] text-slate-100 space-y-6 pb-12 p-1 sm:p-2 animate-in fade-in" style={{ fontFamily: "'Noto Naskh Arabic', 'Amiri', 'Droid Arabic Naskh', 'Traditional Arabic', sans-serif" }}>
-      {/* 0. SAP Cloud Subscription / Trial Banner */}
-      {isPaidPlan ? (
-        <div className="rounded-3xl bg-[#112240] border border-[#1E3A8A]/50 p-5 shadow-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      {/* 0. SAP Cloud Subscription / Trial Banner (Unified via useSubscriptionInfo) */}
+      {subscriptionInfo?.state === "no_subscription" ? (
+        <div className="rounded-3xl bg-[#112240] border border-[#C9A227]/40 p-5 shadow-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl flex items-center justify-center border shadow-lg bg-emerald-500/10 text-emerald-400 border-emerald-500/30 shrink-0">
-              <ShieldCheck className="w-6 h-6 text-emerald-400" />
+            <div className="w-12 h-12 rounded-2xl flex items-center justify-center border shadow-lg bg-[#0A192F] text-[#C9A227] border-[#C9A227]/40 shrink-0">
+              <AlertTriangle className="w-6 h-6 text-[#C9A227]" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-base sm:text-lg font-black text-white">
-                  منظومة MeDo ERP السحابية — {effectiveCompanyName}
+                  لا يوجد اشتراك نشط — {effectiveCompanyName}
                 </span>
-                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-bold">
-                  {planContext?.currentPlanConfig?.nameAr || "الباقة الاحترافية"} • اشتراك نشط
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/40 font-bold">
+                  بدون باقة
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                اشتراك سحابي دائم وموثق بنجاح مع عزل تام للبيانات ومزامنة مشفرة وفق معايير SAP S/4HANA
+                اشترك الآن باستخدام رصيد النقاط لتفعيل باقتك ومزايا النظام السحابي بالكامل
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-mono text-emerald-400 bg-[#0A192F] px-3.5 py-2 rounded-xl border border-emerald-500/30 font-bold flex items-center gap-2 whitespace-nowrap">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              <span>ترخيص مفعل 100%</span>
-            </span>
+          <button
+            type="button"
+            onClick={() => setActiveTab("SUBSCRIPTION_BILLING" as any)}
+            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition cursor-pointer whitespace-nowrap shadow-lg"
+          >
+            اشترك بالنقاط
+          </button>
+        </div>
+      ) : isPaidPlan ? (
+        <div className="rounded-3xl bg-[#112240] border border-[#1E3A8A]/50 p-5 shadow-2xl space-y-4">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center border shadow-lg bg-emerald-500/10 text-emerald-400 border-emerald-500/30 shrink-0">
+                <ShieldCheck className="w-6 h-6 text-emerald-400" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base sm:text-lg font-black text-white">
+                    {subscriptionInfo?.planName || planContext?.currentPlanConfig?.nameAr || "—"} — {effectiveCompanyName}
+                  </span>
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-bold">
+                    اشتراك مدفوع • نشط
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  اشتراك سحابي موثق ومقرون بباقة بوابة المالك مع عزل تام للبيانات ومزامنة مشفرة
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {subscriptionInfo?.daysLeft !== null && subscriptionInfo?.daysLeft !== undefined ? (
+                <span className="text-xs font-mono text-[#C9A227] bg-[#0A192F] px-3.5 py-2 rounded-xl border border-[#C9A227]/40 font-bold flex items-center gap-2 whitespace-nowrap">
+                  <Clock3 className="w-4 h-4 text-[#C9A227]" />
+                  <span>متبقي {subscriptionInfo.daysLeft} يوم</span>
+                </span>
+              ) : (
+                <span className="text-xs font-mono text-emerald-400 bg-[#0A192F] px-3.5 py-2 rounded-xl border border-emerald-500/30 font-bold flex items-center gap-2 whitespace-nowrap">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <span>ترخيص مفعل 100%</span>
+                </span>
+              )}
+            </div>
           </div>
+
+          {subscriptionInfo?.daysLeft !== null && subscriptionInfo?.daysLeft !== undefined && (
+            <div className="w-full sm:w-1/2 space-y-1 text-xs text-slate-400">
+              <div className="flex justify-between text-[11px]">
+                <span>معدل استهلاك مدة الاشتراك ({subscriptionInfo.totalDays} يوماً)</span>
+                <span className="font-bold text-white">
+                  مستهلك {Math.max(0, subscriptionInfo.totalDays - subscriptionInfo.daysLeft)} من {subscriptionInfo.totalDays} يوماً
+                </span>
+              </div>
+              <div className="w-full bg-[#0A192F] rounded-full h-2 overflow-hidden border border-[#1E3A8A]/60">
+                <div
+                  className="h-full transition-all duration-500 rounded-full bg-emerald-400"
+                  style={{ width: `${subscriptionInfo.progressPercent}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="rounded-3xl bg-[#112240] border border-[#1E3A8A]/50 p-5 shadow-2xl space-y-4">
@@ -694,14 +761,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-base sm:text-lg font-black text-white">
-                    النسخة التجريبية السحابية — {effectiveCompanyName}
+                    {subscriptionLoading
+                      ? "جاري التحقق من الباقة..."
+                      : subscriptionInfo?.state === "error"
+                      ? `غير معروف — ${effectiveCompanyName}`
+                      : `${subscriptionInfo?.planName || planContext?.currentPlanConfig?.nameAr || "النسخة التجريبية"} — ${effectiveCompanyName}`}
                   </span>
-                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#0A192F] text-[#C9A227] border border-[#C9A227]/40 font-bold">
-                    مستخدمين غير محدودين
-                  </span>
+                  {subscriptionInfo?.isTrial !== false && (
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#0A192F] text-[#C9A227] border border-[#C9A227]/40 font-bold">
+                      تجريبي
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  فترة تجريبية 30 يوماً لمنشأة ({effectiveCompanyName}) مع عزل تام للبيانات وقاعدة بيانات هجينة مشفرة
+                  {subscriptionInfo?.state === "error"
+                    ? "تعذر تحميل بيانات الاشتراك من الخادم حالياً"
+                    : `اشتراك ${subscriptionInfo?.isTrial ? "تجريبي" : "نشط"} لمنشأة (${effectiveCompanyName}) — متبقي ${subscriptionInfo?.daysLeft ?? trialDaysRemaining} يوم`}
                 </p>
               </div>
             </div>
@@ -752,14 +827,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-amber-400 text-sm">
-                      ⚠️ إشعار اقتراب انتهاء النسخة التجريبية ({trialDaysRemaining} {trialDaysRemaining === 1 ? 'يوم متبقي' : 'أيام متبقية'})
+                      ⚠️ إشعار اقتراب انتهاء الفترة التجريبية ({trialDaysRemaining} {trialDaysRemaining === 1 ? 'يوم متبقي' : 'أيام متبقية'})
                     </span>
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">
                       إشعار قبل 5 أيام
                     </span>
                   </div>
                   <p className="text-xs text-slate-200 mt-1 leading-relaxed">
-                    عزيزنا العميل في {effectiveCompanyName}، نود تذكيركم بأنه متبقي <strong>{trialDaysRemaining} أيام</strong> على انتهاء الفترة التجريبية لنظام MeDo ERP. يرجى تفعيل الترخيص أو التواصل مع الدعم لتفادي توقف المزامنة السحابية.
+                    عزيزنا العميل في {effectiveCompanyName}، نود تذكيركم بأنه متبقي <strong>{trialDaysRemaining} أيام</strong> على انتهاء باقة <strong>{subscriptionInfo?.planName || "التجربة"}</strong>. يرجى تفعيل الاشتراك الدائم أو التواصل مع الدعم لتفادي توقف المزامنة السحابية.
                   </p>
                 </div>
               </div>
@@ -785,19 +860,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           )}
 
-          {/* Trial Days Progress Bar and Simulation Switcher */}
+          {/* Subscription Days Progress Bar and Simulation Switcher */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1 text-xs text-slate-400">
             <div className="w-full sm:w-1/2 space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span>معدل استهلاك فترة التجربة (30 يوماً)</span>
-                <span className="font-bold text-white">مستهلك {Math.max(0, 30 - trialDaysRemaining)} من 30 يوماً</span>
+                <span>معدل استهلاك مدة الباقة ({subscriptionInfo?.totalDays || 30} يوماً)</span>
+                <span className="font-bold text-white">
+                  مستهلك {Math.max(0, (subscriptionInfo?.totalDays || 30) - trialDaysRemaining)} من {subscriptionInfo?.totalDays || 30} يوماً
+                </span>
               </div>
               <div className="w-full bg-[#0A192F] rounded-full h-2 overflow-hidden border border-[#1E3A8A]/60">
                 <div 
                   className={`h-full transition-all duration-500 rounded-full ${
                     trialDaysRemaining <= 5 ? "bg-amber-400" : "bg-[#C9A227]"
                   }`}
-                  style={{ width: `${Math.min(100, Math.max(5, ((30 - trialDaysRemaining) / 30) * 100))}%` }}
+                  style={{ width: `${Math.min(100, Math.max(5, (((subscriptionInfo?.totalDays || 30) - trialDaysRemaining) / (subscriptionInfo?.totalDays || 30)) * 100))}%` }}
                 ></div>
               </div>
             </div>

@@ -8,6 +8,46 @@ import { resolveAndSyncTenantUserOnLogin } from "../services/registrationRequest
 import { hashPassword, isHashedPassword, verifyPassword } from "../utils/encryption";
 import { fetchAndStoreRolePermissions } from "../context/AuthContext";
 import { SplashScreen } from "./SplashScreen";
+import { checkSubscriptionStatus } from "../services/pointsService";
+import { verifyTempPasswordOverride, markOverrideUsed } from "../services/passwordService";
+
+const SPLASH_VISIT_KEY = "medo_last_visit_ts";
+const SPLASH_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+const readSplashTimestamp = (): string | null => {
+  try {
+    const fromLocal = localStorage.getItem(SPLASH_VISIT_KEY);
+    if (fromLocal) return fromLocal;
+  } catch {
+    // Fallback to sessionStorage in restricted/private mode
+  }
+  try {
+    return sessionStorage.getItem(SPLASH_VISIT_KEY);
+  } catch {
+    return null;
+  }
+};
+
+const saveSplashTimestamp = (timestamp: number = Date.now()): void => {
+  const value = String(timestamp);
+  try {
+    localStorage.setItem(SPLASH_VISIT_KEY, value);
+  } catch {
+    // Fallback to sessionStorage in restricted/private mode
+  }
+  try {
+    sessionStorage.setItem(SPLASH_VISIT_KEY, value);
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+};
+
+const shouldShowSplashNow = (): boolean => {
+  const lastVisit = readSplashTimestamp();
+  const parsed = Number(lastVisit);
+  const now = Date.now();
+  return !lastVisit || Number.isNaN(parsed) || parsed <= 0 || now - parsed > SPLASH_COOLDOWN_MS;
+};
 
 interface LoginModalProps {
   availableBranches?: { id: string; nameAr: string; city: string; code: string }[];
@@ -34,16 +74,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
-  const [showSplash, setShowSplash] = useState<boolean>(() => {
-    try {
-      const lastVisit = localStorage.getItem("medo_last_visit");
-      const now = Date.now();
-      const oneDay = 24 * 60 * 60 * 1000;
-      return !lastVisit || Number.isNaN(Number(lastVisit)) || now - Number(lastVisit) > oneDay;
-    } catch {
-      return false;
-    }
-  });
+  const [showSplash, setShowSplash] = useState<boolean>(() => shouldShowSplashNow());
   const [linkedBranch, setLinkedBranch] = useState<{
     id: string;
     tenant_slug: string;
@@ -53,22 +84,21 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [isBranchLinkInvalid, setIsBranchLinkInvalid] = useState(false);
   const [isCheckingBranchLink, setIsCheckingBranchLink] = useState(false);
 
+  const handleCloseSplash = () => {
+    saveSplashTimestamp(Date.now());
+    setShowSplash(false);
+  };
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const lastVisit = localStorage.getItem("medo_last_visit");
-      const now = Date.now();
-      const oneDay = 24 * 60 * 60 * 1000;
+      const shouldShow = shouldShowSplashNow();
 
-      if (!lastVisit || Number.isNaN(Number(lastVisit)) || now - Number(lastVisit) > oneDay) {
+      if (shouldShow) {
         setShowSplash(true);
-        // إخفاء الشاشة الترحيبية بعد 9 ثوانٍ وحفظ وقت آخر زيارة
+        // إخفاء الشاشة الترحيبية بعد 9 ثوانٍ وحفظ وقت آخر زيارة في مفتاح مستقل
         timer = setTimeout(() => {
-          try {
-            localStorage.setItem("medo_last_visit", String(Date.now()));
-          } catch {
-            // تجاهل أخطاء التخزين المحلي في الوضع الخاص
-          }
+          saveSplashTimestamp(Date.now());
           setShowSplash(false);
         }, 9000);
       } else {
@@ -239,71 +269,79 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         if (userRecord && isVerifiedByHash) {
           verifiedViaTenantRecord = true;
           try {
+            sessionStorage.removeItem("medo_used_temp_password");
+          } catch {}
+          try {
             await supabase.auth.signUp({ email: cleanEmail, password: cleanPasswordInput });
           } catch {
             // Non-blocking: tenant_users / registration_requests already verified password
           }
-        } else if (userRecord && !resolvedPassword && cleanPasswordInput.length >= 6) {
-          const { error: syncSignUpErr } = await supabase.auth.signUp({
-            email: cleanEmail,
-            password: cleanPasswordInput,
-          });
-          if (!syncSignUpErr) {
+        } else if (userRecord && cleanPasswordInput) {
+          const overrideCheck = await verifyTempPasswordOverride(
+            cleanSlug,
+            cleanEmail,
+            cleanPasswordInput
+          );
+
+          if (overrideCheck.matched && overrideCheck.record) {
             verifiedViaTenantRecord = true;
             try {
-              await supabase
-                .from("tenant_users")
-                .update({ password: hashPassword(cleanPasswordInput) })
-                .eq("tenant_slug", cleanSlug)
-                .ilike("email", cleanEmail);
+              sessionStorage.setItem("medo_used_temp_password", "true");
             } catch {}
+            void markOverrideUsed(overrideCheck.record.id, cleanSlug);
+          } else if (!resolvedPassword && cleanPasswordInput.length >= 6) {
+            const { error: syncSignUpErr } = await supabase.auth.signUp({
+              email: cleanEmail,
+              password: cleanPasswordInput,
+            });
+            if (!syncSignUpErr) {
+              verifiedViaTenantRecord = true;
+              try {
+                await supabase
+                  .from("tenant_users")
+                  .update({ password: hashPassword(cleanPasswordInput) })
+                  .eq("tenant_slug", cleanSlug)
+                  .ilike("email", cleanEmail);
+              } catch {}
+            } else {
+              throw new Error("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+            }
           } else {
             throw new Error("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
           }
         } else {
           throw new Error("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
         }
-      } else if (
-        userRecord &&
-        cleanPasswordInput &&
-        (!userRecord.password || !isHashedPassword(userRecord.password))
-      ) {
+      } else {
         try {
-          await supabase
-            .from("tenant_users")
-            .update({ password: hashPassword(cleanPasswordInput) })
-            .eq("tenant_slug", cleanSlug)
-            .ilike("email", cleanEmail);
+          sessionStorage.removeItem("medo_used_temp_password");
         } catch {}
+        if (
+          userRecord &&
+          cleanPasswordInput &&
+          (!userRecord.password || !isHashedPassword(userRecord.password))
+        ) {
+          try {
+            await supabase
+              .from("tenant_users")
+              .update({ password: hashPassword(cleanPasswordInput) })
+              .eq("tenant_slug", cleanSlug)
+              .ilike("email", cleanEmail);
+          } catch {}
+        }
       }
 
-      // 🛡️ 4. حارس الاشتراكات (Subscription Guard)
-      const { data: subData } = await supabase
-        .from("subscriptions")
-        .select("expires_at, trial_ends_at, status")
-        .eq("tenant_slug", cleanSlug)
-        .maybeSingle();
-
-      if (subData) {
-        // التحقق من حالة الاشتراك
-        if (subData.status !== "ACTIVE" && subData.status !== "TRIAL") {
-          const errorMsg = "عذراً، اشتراك هذه المنشأة غير نشط حالياً. يرجى التواصل مع الإدارة.";
-          sessionStorage.setItem("medo_login_error", errorMsg);
-          await supabase.auth.signOut();
-          throw new Error(errorMsg);
-        }
-
-        const effectiveExpiry = subData.expires_at || subData.trial_ends_at;
-        if (effectiveExpiry) {
-          const expiryDate = new Date(effectiveExpiry);
-          const today = new Date();
-          if (expiryDate < today) {
-            const errorMsg = `عذراً، انتهى اشتراك المنشأة بتاريخ ${expiryDate.toLocaleDateString("ar-EG")}. يرجى التجديد للتمكن من الدخول.`;
-            sessionStorage.setItem("medo_login_error", errorMsg);
-            await supabase.auth.signOut();
-            throw new Error(errorMsg);
-          }
-        }
+      // 🛡️ 4. قراءة بيانات الاشتراك (دون منع الدخول — يتم عرض شريط تنبيه أعلى الشاشة عند الانتهاء)
+      try {
+        await supabase
+          .from("subscriptions")
+          .select("end_date, expires_at, trial_ends_at, status")
+          .eq("tenant_slug", cleanSlug)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+      } catch {
+        // non-blocking
       }
 
       // 5. إذا لم يوجد السجل في هذه الشركة
@@ -450,6 +488,23 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         localStorage.setItem("medo_tenant_role", mappedRole || "MANAGER");
       }
       await fetchAndStoreRolePermissions(cleanSlug, mappedRole || "MANAGER");
+
+      // فحص الاشتراك بالنقاط وتخزين النتيجة في localStorage بمفتاح medo_subscription_status (دون منع الدخول)
+      try {
+        const subCheck = await checkSubscriptionStatus(cleanSlug);
+        if (typeof window !== "undefined") {
+          const payload = {
+            active: subCheck.active,
+            planId: subCheck.planId,
+            endDate: subCheck.endDate || null,
+            daysLeft: subCheck.daysLeft ?? 0,
+          };
+          localStorage.setItem("medo_subscription_status", JSON.stringify(payload));
+          window.dispatchEvent(new CustomEvent("medo:subscription_updated", { detail: payload }));
+        }
+      } catch {
+        // non-blocking subscription check
+      }
 
       setIsLoading(false);
       onLoginSuccess(authenticatedUser, resolvedBranchId);
@@ -628,7 +683,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   ) : "";
 
   if (showSplash) {
-    return <SplashScreen />;
+    return (
+      <div className="relative">
+        <SplashScreen />
+        <button
+          type="button"
+          onClick={handleCloseSplash}
+          className="fixed top-5 left-5 z-[1000] px-3.5 py-2 rounded-xl bg-[#112240]/90 hover:bg-[#1E3A5F] border border-[#C9A227]/60 text-[#C9A227] text-xs font-bold shadow-lg transition cursor-pointer"
+        >
+          تخطي
+        </button>
+      </div>
+    );
   }
 
   return (

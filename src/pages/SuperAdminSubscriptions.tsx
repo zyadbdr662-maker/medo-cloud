@@ -52,10 +52,13 @@ import {
   Store,
   Edit3,
   Network,
+  Coins,
+  KeyRound,
 } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { SystemBackupPanel } from "../components/modules/SystemBackupPanel";
 import { MarketingAdminView } from "../components/MarketingAdminView";
+import { UnifiedUsersRolesView } from "../components/UnifiedUsersRolesView";
 import {
   StorePublishRequestRecord,
   approveStorePublishRequest,
@@ -63,6 +66,16 @@ import {
   rejectStorePublishRequest,
 } from "../services/storefrontService";
 import { StorePublishRequestsView } from "../components/owner/StorePublishRequestsView";
+import { ModulesPointsTab } from "../components/owner/ModulesPointsTab";
+import { TenantPointsBalanceTab } from "../components/owner/TenantPointsBalanceTab";
+import { PasswordManagementView } from "../components/owner/PasswordManagementView";
+import {
+  listSystemModules,
+  fetchPlanModules,
+  savePlanModules,
+  type SystemModuleRecord,
+  type PlanModuleRecord,
+} from "../services/pointsService";
 import { ModuleErrorBoundary } from "../components/common/ModuleErrorBoundary";
 import { WindowModal } from "../components/ui/WindowModal";
 
@@ -1123,25 +1136,37 @@ export const PlanPoliciesTab: React.FC<{
   const [termsText, setTermsText] = useState<string>(() =>
     getEffectivePlanConfig("SHOP").terms
   );
+  const [planDbRows, setPlanDbRows] = useState<Record<string, any>>({});
+  const [systemModules, setSystemModules] = useState<SystemModuleRecord[]>([]);
+  const [planModulesRows, setPlanModulesRows] = useState<PlanModuleRecord[]>([]);
+  const [includedSystemModuleIds, setIncludedSystemModuleIds] = useState<string[]>([]);
+  const [discountPercent, setDiscountPercent] = useState<number>(0);
+  const [billingCycle, setBillingCycle] = useState<string>("MONTHLY");
+  const [planError, setPlanError] = useState<string | null>(null);
   const [loadingRemote, setLoadingRemote] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
 
   const loadPlanConfigurations = useCallback(async () => {
     setLoadingRemote(true);
+    setPlanError(null);
     try {
-      const { data, error } = await supabase
-        .from("plan_configurations")
-        .select("plan_type, allowed_modules, terms, updated_at");
+      const [planRes, sysRes, pmRes] = await Promise.all([
+        supabase.from("plan_configurations").select("*"),
+        listSystemModules(),
+        fetchPlanModules(),
+      ]);
 
-      if (error) {
-        if (error.code !== "42P01") {
-          console.warn("plan_configurations load error:", error.message);
+      if (planRes.error) {
+        if (planRes.error.code !== "42P01") {
+          setPlanError(`تعذر جلب إعدادات الباقات: ${planRes.error.message}`);
         }
-      } else if (Array.isArray(data) && data.length > 0) {
+      } else if (Array.isArray(planRes.data)) {
         const nextMap: Record<string, PlanDynamicOverride> = { ...getPlanOverridesFromStorage() };
-        data.forEach((row: any) => {
-          const key = (row.plan_type || "").toUpperCase();
+        const rowsByPlan: Record<string, any> = {};
+        planRes.data.forEach((row: any) => {
+          const key = String(row.plan_type || "").toUpperCase();
           if (key) {
+            rowsByPlan[key] = row;
             nextMap[key] = {
               plan_type: key,
               allowed_modules: Array.isArray(row.allowed_modules) ? row.allowed_modules : undefined,
@@ -1150,25 +1175,74 @@ export const PlanPoliciesTab: React.FC<{
             };
           }
         });
+        setPlanDbRows(rowsByPlan);
         setOverridesMap(nextMap);
         savePlanOverridesToStorage(nextMap);
       }
-    } catch (err) {
-      console.warn("plan_configurations fetch exception:", err);
+
+      if (sysRes.error) {
+        setPlanError((prev) => prev || `تعذر جلب system_modules: ${sysRes.error}`);
+      }
+      setSystemModules(sysRes.data || []);
+
+      if (pmRes.error) {
+        setPlanError((prev) => prev || `تعذر جلب plan_modules: ${pmRes.error}`);
+      }
+      setPlanModulesRows(pmRes.data || []);
+    } catch (err: any) {
+      setPlanError(err?.message || "خطأ غير متوقع أثناء تحميل الباقات");
     } finally {
       setLoadingRemote(false);
     }
   }, []);
 
   useEffect(() => {
-    loadPlanConfigurations();
+    void loadPlanConfigurations();
   }, [loadPlanConfigurations]);
 
   useEffect(() => {
     const cfg = getEffectivePlanConfig(selectedPlan, overridesMap);
     setSelectedModules(cfg.allowedModules);
     setTermsText(cfg.terms);
-  }, [selectedPlan, overridesMap]);
+
+    const dbRow = planDbRows[selectedPlan];
+    const planKeyAsText = String(dbRow?.id || selectedPlan);
+    const matchedPm = planModulesRows.filter(
+      (pm) =>
+        pm.included &&
+        (pm.plan_id === planKeyAsText || pm.plan_id.toUpperCase() === selectedPlan)
+    );
+    setIncludedSystemModuleIds(matchedPm.map((pm) => pm.module_id));
+    setDiscountPercent(
+      dbRow?.discount_percent !== undefined && dbRow?.discount_percent !== null
+        ? Math.min(100, Math.max(0, Number(dbRow.discount_percent) || 0))
+        : 0
+    );
+    setBillingCycle(String(dbRow?.billing_cycle || "MONTHLY"));
+  }, [selectedPlan, overridesMap, planDbRows, planModulesRows]);
+
+  const activeSystemModules = useMemo(
+    () => systemModules.filter((m) => m.is_active),
+    [systemModules]
+  );
+
+  const baseModulesPointsTotal = useMemo(() => {
+    const selectedSet = new Set(includedSystemModuleIds);
+    return systemModules
+      .filter((m) => selectedSet.has(m.id))
+      .reduce((sum, m) => sum + (Number(m.points_cost) || 0), 0);
+  }, [systemModules, includedSystemModuleIds]);
+
+  const computedPointsPrice = useMemo(() => {
+    const disc = Math.min(100, Math.max(0, Number(discountPercent) || 0));
+    return Math.max(0, Math.round(baseModulesPointsTotal * (1 - disc / 100)));
+  }, [baseModulesPointsTotal, discountPercent]);
+
+  const toggleSystemModuleForPlan = (moduleId: string) => {
+    setIncludedSystemModuleIds((prev) =>
+      prev.includes(moduleId) ? prev.filter((id) => id !== moduleId) : [...prev, moduleId]
+    );
+  };
 
   const moduleSections = useMemo(() => {
     const map = new Map<string, typeof ERP_MODULES_CATALOG>();
@@ -1199,8 +1273,10 @@ export const PlanPoliciesTab: React.FC<{
 
   const handleSavePlanPolicy = async () => {
     setSaving(true);
+    setPlanError(null);
     const sanitizedModules = Array.from(new Set(["DASHBOARD", ...selectedModules]));
     const updatedAt = new Date().toISOString();
+    const cleanDiscount = Math.min(100, Math.max(0, Number(discountPercent) || 0));
 
     const nextOverrides: Record<string, PlanDynamicOverride> = {
       ...overridesMap,
@@ -1221,39 +1297,62 @@ export const PlanPoliciesTab: React.FC<{
     );
 
     try {
-      const { error } = await supabase.from("plan_configurations").upsert(
-        [
-          {
-            plan_type: selectedPlan,
-            allowed_modules: sanitizedModules,
-            terms: termsText.trim() || PLANS_CONFIG[selectedPlan].terms,
-            updated_at: updatedAt,
-          },
-        ],
-        { onConflict: "plan_type" }
-      );
+      const { data: savedPlanRow, error } = await supabase
+        .from("plan_configurations")
+        .upsert(
+          [
+            {
+              plan_type: selectedPlan,
+              allowed_modules: sanitizedModules,
+              terms: termsText.trim() || PLANS_CONFIG[selectedPlan].terms,
+              points_price: computedPointsPrice,
+              discount_percent: cleanDiscount,
+              billing_cycle: billingCycle || "MONTHLY",
+              updated_at: updatedAt,
+            },
+          ],
+          { onConflict: "plan_type" }
+        )
+        .select("*")
+        .maybeSingle();
 
       if (error) {
-        if (error.code === "42P01") {
-          onToast(
-            "error",
-            "تم حفظ التعديلات محلياً، يرجى تنفيذ كود SQL لجدول plan_configurations لحفظها في السحابة."
-          );
-        } else {
-          onToast("error", `تعذر الحفظ في Supabase: ${error.message}`);
-        }
-      } else {
-        await logAudit(
-          "update_plan_policy",
-          `تحديث وحدات وشروط باقة (${PLANS_CONFIG[selectedPlan].nameAr}) - (${sanitizedModules.length}) وحدة`
-        );
-        onToast(
-          "success",
-          `تم حفظ وحدات وشروط "${PLANS_CONFIG[selectedPlan].nameAr}" وتحديث القائمة الجانبية بنجاح`
-        );
+        const msg =
+          error.code === "42P01"
+            ? "تم حفظ التعديلات محلياً، يرجى التحقق من جدول plan_configurations في Supabase."
+            : `تعذر الحفظ في plan_configurations: ${error.message}`;
+        setPlanError(msg);
+        onToast("error", msg);
+        return;
       }
+
+      const planIdAsText = String(savedPlanRow?.id || planDbRows[selectedPlan]?.id || selectedPlan);
+      const pmSaveRes = await savePlanModules(
+        planIdAsText,
+        includedSystemModuleIds,
+        systemModules.map((m) => m.id)
+      );
+
+      if (!pmSaveRes.success) {
+        const errMsg = pmSaveRes.error || "تعذر حفظ وحدات الباقة في plan_modules";
+        setPlanError(errMsg);
+        onToast("error", errMsg);
+        return;
+      }
+
+      await loadPlanConfigurations();
+      await logAudit(
+        "update_plan_policy",
+        `تحديث باقة (${PLANS_CONFIG[selectedPlan].nameAr}) - سعر النقاط: ${computedPointsPrice} (خصم ${cleanDiscount}% - ${billingCycle}) - (${includedSystemModuleIds.length}) وحدة نقاط`
+      );
+      onToast(
+        "success",
+        `تم حفظ إعدادات وسعر "${PLANS_CONFIG[selectedPlan].nameAr}" (${computedPointsPrice.toLocaleString()} نقطة) بنجاح`
+      );
     } catch (err: any) {
-      onToast("error", `خطأ أثناء الحفظ: ${err?.message || "غير معروف"}`);
+      const errMsg = `خطأ أثناء الحفظ: ${err?.message || "غير معروف"}`;
+      setPlanError(errMsg);
+      onToast("error", errMsg);
     } finally {
       setSaving(false);
     }
@@ -1270,9 +1369,9 @@ export const PlanPoliciesTab: React.FC<{
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-base font-black text-white">إدارة الباقات والوحدات والشروط والأحكام</h3>
+            <h3 className="text-base font-black text-white">إدارة الباقات والوحدات والتسعير بالنقاط</h3>
             <p className="text-xs text-slate-400">
-              اربط الوحدات المسموح بها لكل باقة وحدد سياساتها لتختفي الوحدات غير المشمولة تلقائياً من القائمة الجانبية للمشتركين
+              ربط وحدات system_modules في plan_modules وحساب points_price تلقائياً مع نسبة الخصم ودورة الفوترة
             </p>
           </div>
         </div>
@@ -1303,12 +1402,27 @@ export const PlanPoliciesTab: React.FC<{
         </div>
       </div>
 
-      {/* شريط اختيار الباقة */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      {planError && (
+        <div className="bg-rose-950/70 border border-rose-500/40 text-rose-200 px-4 py-3 rounded-xl text-xs font-bold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+          <span>{planError}</span>
+        </div>
+      )}
+
+      {/* شريط اختيار الباقة (يعرض السعر بالدولار وبجانبه السعر بالنقاط) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {PLAN_TABS_ORDER.map((tierKey) => {
           const meta = PLANS_CONFIG[tierKey];
           const isSelected = selectedPlan === tierKey;
           const count = getEffectivePlanConfig(tierKey, overridesMap).allowedModules.length;
+          const dbRow = planDbRows[tierKey];
+          const tierUsdPrice =
+            dbRow?.price !== undefined && dbRow?.price !== null
+              ? Number(dbRow.price)
+              : meta.priceMonthlyUSD;
+          const tierPointsPrice = isSelected
+            ? computedPointsPrice
+            : Number(dbRow?.points_price ?? 0) || 0;
           return (
             <button
               key={tierKey}
@@ -1320,10 +1434,15 @@ export const PlanPoliciesTab: React.FC<{
                   : "bg-[#112240] border-[#1E3A5F] hover:border-blue-500/50"
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs font-black text-white">{meta.nameAr}</span>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-black text-white">{dbRow?.name_ar || meta.nameAr}</span>
+              </div>
+              <div className="flex items-center flex-wrap gap-1.5 mb-2">
                 <span className={`text-[10px] px-2 py-0.5 rounded-full border font-mono ${meta.badgeColor}`}>
-                  ${meta.priceMonthlyUSD}
+                  ${tierUsdPrice}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full border bg-[#0A192F] border-[#C9A227]/40 text-[#C9A227] font-mono font-bold">
+                  {tierPointsPrice.toLocaleString()} نقطة
                 </span>
               </div>
               <div className="text-[11px] text-slate-400">
@@ -1332,6 +1451,139 @@ export const PlanPoliciesTab: React.FC<{
             </button>
           );
         })}
+      </div>
+
+      {/* تسعير الباقة بالنقاط (plan_modules + discount_percent + billing_cycle) */}
+      <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-5 shadow-lg space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#1E3A5F] pb-4">
+          <div>
+            <h4 className="text-sm font-black text-white flex items-center gap-2">
+              <Coins className="w-4 h-4 text-[#C9A227]" />
+              <span>تسعير باقة ({currentPlanMeta.nameAr}) بالنقاط ووحدات system_modules</span>
+            </h4>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              المعادلة: points_price = مجموع points_cost للوحدات المشمولة × (1 - discount_percent / 100)
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-3 py-1.5 rounded-xl bg-[#0A192F] border border-[#1E3A5F] text-slate-300 font-mono">
+              دولار: <strong className="text-white">${currentPlanMeta.priceMonthlyUSD}</strong>
+            </span>
+            <span className="px-3 py-1.5 rounded-xl bg-[#0A192F] border border-[#1E3A5F] text-slate-300 font-mono">
+              مجموع الوحدات: <strong className="text-emerald-400">{baseModulesPointsTotal.toLocaleString()}</strong>
+            </span>
+            <span className="px-3.5 py-1.5 rounded-xl bg-[#C9A227]/15 border border-[#C9A227]/50 text-[#C9A227] font-black font-mono">
+              points_price: {computedPointsPrice.toLocaleString()} نقطة
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-[#0A192F] border border-[#1E3A5F] rounded-xl p-3.5">
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              نسبة الخصم % (discount_percent)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step="1"
+              value={discountPercent}
+              onChange={(e) =>
+                setDiscountPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)))
+              }
+              className="w-full bg-[#112240] border border-[#1E3A5F] focus:border-[#C9A227] rounded-lg px-3 py-2 text-sm font-black font-mono text-[#C9A227] focus:outline-none"
+            />
+          </div>
+
+          <div className="bg-[#0A192F] border border-[#1E3A5F] rounded-xl p-3.5">
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              دورة الفوترة (billing_cycle)
+            </label>
+            <select
+              value={billingCycle}
+              onChange={(e) => setBillingCycle(e.target.value)}
+              className="w-full bg-[#112240] border border-[#1E3A5F] focus:border-[#C9A227] rounded-lg px-3 py-2 text-xs font-bold text-white focus:outline-none"
+            >
+              <option value="MONTHLY">شهري (MONTHLY)</option>
+              <option value="QUARTERLY">ربع سنوي (QUARTERLY)</option>
+              <option value="YEARLY">سنوي (YEARLY)</option>
+            </select>
+          </div>
+
+          <div className="bg-[#0A192F] border border-[#C9A227]/40 rounded-xl p-3.5 flex flex-col justify-center">
+            <div className="text-xs text-slate-400">السعر النهائي المحسوب بالنقاط</div>
+            <div className="text-lg font-black font-mono text-[#C9A227] mt-1">
+              {computedPointsPrice.toLocaleString()} نقطة
+              <span className="text-xs text-slate-400 font-normal mr-2">
+                / ${planDbRows[selectedPlan]?.price ?? currentPlanMeta.priceMonthlyUSD}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Checkboxes لوحدات system_modules -> plan_modules */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-300">
+              اختر وحدات system_modules المشمولة في هذه الباقة ({includedSystemModuleIds.length} / {activeSystemModules.length}):
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIncludedSystemModuleIds(activeSystemModules.map((m) => m.id))}
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold cursor-pointer"
+              >
+                تحديد الكل
+              </button>
+              <button
+                type="button"
+                onClick={() => setIncludedSystemModuleIds([])}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold cursor-pointer"
+              >
+                إلغاء الكل
+              </button>
+            </div>
+          </div>
+
+          {activeSystemModules.length === 0 ? (
+            <div className="bg-[#0A192F] border border-[#1E3A5F] rounded-xl p-4 text-xs text-slate-400 text-center">
+              لا توجد وحدات نشطة في system_modules بعد. يمكنك إضافتها من تبويب "الوحدات والنقاط".
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {activeSystemModules.map((mod) => {
+                const checked = includedSystemModuleIds.includes(mod.id);
+                return (
+                  <label
+                    key={mod.id}
+                    className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition ${
+                      checked
+                        ? "bg-[#0A192F] border-[#C9A227]/60 text-white"
+                        : "bg-[#071324]/70 border-[#1E3A5F]/60 text-slate-400 hover:border-[#1E3A5F]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSystemModuleForPlan(mod.id)}
+                        className="w-4 h-4 accent-[#C9A227] shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{mod.name_ar}</div>
+                        <div className="text-[10px] font-mono text-slate-400">{mod.module_key}</div>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-[#112240] border border-[#C9A227]/30 text-[#C9A227] text-[11px] font-mono font-bold shrink-0">
+                      {mod.points_cost} ن
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* محرر السياسات والشروط */}
@@ -3116,7 +3368,7 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const [searchParams] = useSearchParams();
   // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام)
   const [activeMainTab, setActiveMainTab] = useState<
-    "overview" | "registrations" | "private_tenants" | "stores" | "billing" | "finance" | "modules" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
+    "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "users_roles" | "billing" | "finance" | "modules" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
   >(() => {
     const tab = searchParams.get("tab");
     if (tab === "project-map") return "project_map";
@@ -4487,13 +4739,15 @@ export const SuperAdminSubscriptions: React.FC = () => {
         .select("*")
         .eq("status", "pending")
         .order("created_at", { ascending: false });
-      if (!error && Array.isArray(data)) {
-        setPublishRequests(data as StorePublishRequestRecord[]);
-      } else {
+      if (error) {
         setPublishRequests([]);
+        showToast("error", `تعذر جلب طلبات نشر المتاجر: ${error.message}`);
+      } else {
+        setPublishRequests(Array.isArray(data) ? (data as StorePublishRequestRecord[]) : []);
       }
-    } catch {
+    } catch (err: any) {
       setPublishRequests([]);
+      showToast("error", err?.message || "حدث خطأ أثناء جلب طلبات نشر المتاجر");
     } finally {
       setLoadingPublishRequests(false);
     }
@@ -4567,6 +4821,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
       fetchRegistrationRequests();
     } else if (activeMainTab === "stores") {
       fetchStores();
+      fetchPublishRequests();
+    } else if (activeMainTab === "store_publish_requests") {
       fetchPublishRequests();
     }
   }, [activeMainTab, fetchPrivatePharmacies, fetchRegistrationRequests, fetchStores, fetchPublishRequests]);
@@ -5502,6 +5758,18 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   badgeClass: "bg-rose-600 text-white",
                 },
                 {
+                  id: "store_publish_requests",
+                  label: "طلبات نشر المتاجر",
+                  icon: <span className="text-sm leading-none shrink-0" aria-hidden="true">🛍️</span>,
+                  badge: publishRequests.length > 0 ? publishRequests.length : undefined,
+                  badgeClass: "bg-red-500 text-white",
+                },
+                {
+                  id: "users_roles",
+                  label: "المستخدمون والأدوار",
+                  icon: <Users className="w-4 h-4 shrink-0" />,
+                },
+                {
                   id: "billing",
                   label: `الفواتير والمدفوعات (${payments.length})`,
                   icon: <Receipt className="w-4 h-4 shrink-0" />,
@@ -5515,6 +5783,21 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   id: "modules",
                   label: "وحدات النظام",
                   icon: <Layers className="w-4 h-4 shrink-0" />,
+                },
+                {
+                  id: "modules_points",
+                  label: "الوحدات والنقاط",
+                  icon: <Layers className="w-4 h-4 shrink-0 text-[#C9A227]" />,
+                },
+                {
+                  id: "points_balance",
+                  label: "رصيد النقاط",
+                  icon: <Coins className="w-4 h-4 shrink-0 text-[#C9A227]" />,
+                },
+                {
+                  id: "passwords",
+                  label: "كلمات المرور",
+                  icon: <KeyRound className="w-4 h-4 shrink-0 text-[#C9A227]" />,
                 },
                 {
                   id: "plan_policies",
@@ -5656,6 +5939,35 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          onClick={() => setActiveMainTab("store_publish_requests")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "store_publish_requests"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <span className="text-sm leading-none" aria-hidden="true">🛍️</span>
+          <span>طلبات نشر المتاجر</span>
+          {publishRequests.length > 0 && (
+            <span className="bg-red-500 text-white rounded-full px-2 py-0.5 text-xs font-black tabular-nums">
+              {publishRequests.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActiveMainTab("users_roles")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "users_roles"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <Users className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
+          <span>المستخدمون والأدوار</span>
+        </button>
+
+        <button
           onClick={() => setActiveMainTab("billing")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
             activeMainTab === "billing"
@@ -5689,6 +6001,42 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         >
           <Layers className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
           <span>وحدات النظام</span>
+        </button>
+
+        <button
+          onClick={() => setActiveMainTab("modules_points")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "modules_points"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <Layers className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
+          <span>الوحدات والنقاط</span>
+        </button>
+
+        <button
+          onClick={() => setActiveMainTab("points_balance")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "points_balance"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <Coins className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
+          <span>رصيد النقاط</span>
+        </button>
+
+        <button
+          onClick={() => setActiveMainTab("passwords")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "passwords"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <KeyRound className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
+          <span>كلمات المرور</span>
         </button>
 
         <button
@@ -6558,6 +6906,15 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       )}
 
       {/* ========================================================
+          تبويب 3B-2: طلبات نشر المتاجر المستقل (StorePublishRequestsView)
+          ======================================================== */}
+      {activeMainTab === "store_publish_requests" && (
+        <ModuleErrorBoundary moduleName="طلبات نشر المتاجر">
+          <StorePublishRequestsView />
+        </ModuleErrorBoundary>
+      )}
+
+      {/* ========================================================
           تبويب 3B: إدارة المتاجر الإلكترونية (Storefronts)
           ======================================================== */}
       {activeMainTab === "stores" && (
@@ -6927,6 +7284,35 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       )}
 
       {/* ========================================================
+          تبويب 5A: الوحدات والنقاط (system_modules)
+          ======================================================== */}
+      {activeMainTab === "modules_points" && (
+        <ModulesPointsTab onToast={showToast} onAudit={logAudit} />
+      )}
+
+      {/* ========================================================
+          تبويب 5A-2: رصيد النقاط للمنشآت (tenant_points_balance)
+          ======================================================== */}
+      {activeMainTab === "points_balance" && (
+        <TenantPointsBalanceTab
+          tenants={subscriptions}
+          onToast={showToast}
+          onAudit={logAudit}
+        />
+      )}
+
+      {/* ========================================================
+          تبويب 5A-3: إدارة كلمات المرور المؤقتة (portal_password_overrides)
+          ======================================================== */}
+      {activeMainTab === "passwords" && (
+        <PasswordManagementView
+          tenants={subscriptions}
+          onToast={showToast}
+          onAudit={logAudit}
+        />
+      )}
+
+      {/* ========================================================
           تبويب 5B: إدارة الباقات والشروط والأحكام (Plan Policies)
           ======================================================== */}
       {activeMainTab === "plan_policies" && (
@@ -6991,6 +7377,33 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           تبويب إدارة الموقع التسويقي (Marketing CMS)
           ======================================================== */}
       {activeMainTab === "marketing" && <MarketingAdminView />}
+
+      {/* ========================================================
+          تبويب إدارة المستخدمين والأدوار والصلاحيات الموحدة للمنشآت
+          ======================================================== */}
+      {activeMainTab === "users_roles" && (
+        <UnifiedUsersRolesView
+          isOwnerMode
+          tenantOptions={Array.from(
+            [
+              ...subscriptions.map((s) => ({
+                slug: String(s.tenant_slug || "").trim().toLowerCase(),
+                name: String(s.tenant_name || s.tenant_slug || "").trim(),
+              })),
+              ...privatePharmacies.map((ph) => ({
+                slug: String(ph.tenant_slug || "").trim().toLowerCase(),
+                name: String(ph.pharmacy_name || ph.tenant_slug || "").trim(),
+              })),
+            ]
+              .filter((item) => Boolean(item.slug))
+              .reduce((map, item) => {
+                if (!map.has(item.slug)) map.set(item.slug, item);
+                return map;
+              }, new Map<string, { slug: string; name: string }>())
+              .values()
+          )}
+        />
+      )}
 
       {/* ========================================================
           تبويب 1B: طلبات التسجيل الواردة من الموقع (Registration Requests)

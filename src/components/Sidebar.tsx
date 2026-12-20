@@ -43,11 +43,14 @@ import {
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { PWAInstallButton } from "./PWAInstallButton";
+import { EdgeSwipeHandler } from "./EdgeSwipeHandler";
+import { EdgeHandle } from "./EdgeHandle";
 import { MeDoLogo } from "./MeDoLogo";
 import { BranchSwitcher } from "./BranchSwitcher";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { usePlan } from "../context/PlanContext";
 import { useAuth, normalizeRoleName, getRoleDisplayNameAr } from "../context/AuthContext";
+import { useSubscriptionInfo } from "../hooks/useSubscriptionInfo";
 import { supabase } from "../lib/supabaseClient";
 import {
   PLANS_CONFIG,
@@ -281,6 +284,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (onCloseMobile) onCloseMobile();
   }, [onCloseMobile]);
 
+  const [refreshing, setRefreshing] = React.useState(false);
+  const [refreshNotice, setRefreshNotice] = React.useState(false);
+
+  const handleSmartRefresh = React.useCallback(() => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshNotice(true);
+    try {
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: { _refresh: Date.now() },
+      });
+    } catch {
+      // تجاهل أي خطأ في التنقل
+    }
+    setTimeout(() => setRefreshing(false), 800);
+    setTimeout(() => setRefreshNotice(false), 2000);
+  }, [refreshing, navigate, location.pathname, location.search]);
+
+  React.useEffect(() => {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("medo-sidebar-state", {
+          detail: { isOpen: isDrawerOpen },
+        })
+      );
+    } catch {
+      // تجاهل أي خطأ في بث حالة القائمة
+    }
+  }, [isDrawerOpen]);
+
   React.useEffect(() => {
     const onOpen = () => setIsFloatingDrawerOpen(true);
     const onClose = () => handleCloseDrawer();
@@ -298,15 +332,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
     };
 
-    window.addEventListener("open_sidebar_drawer", onOpen);
-    window.addEventListener("close_sidebar_drawer", onClose);
-    window.addEventListener("toggle_sidebar_drawer", onToggle);
-    window.addEventListener("keydown", onKeyDown);
+    try {
+      window.addEventListener("open_sidebar_drawer", onOpen);
+      window.addEventListener("medo-sidebar-open", onOpen);
+      window.addEventListener("close_sidebar_drawer", onClose);
+      window.addEventListener("toggle_sidebar_drawer", onToggle);
+      window.addEventListener("keydown", onKeyDown);
+    } catch {
+      return;
+    }
     return () => {
-      window.removeEventListener("open_sidebar_drawer", onOpen);
-      window.removeEventListener("close_sidebar_drawer", onClose);
-      window.removeEventListener("toggle_sidebar_drawer", onToggle);
-      window.removeEventListener("keydown", onKeyDown);
+      try {
+        window.removeEventListener("open_sidebar_drawer", onOpen);
+        window.removeEventListener("medo-sidebar-open", onOpen);
+        window.removeEventListener("close_sidebar_drawer", onClose);
+        window.removeEventListener("toggle_sidebar_drawer", onToggle);
+        window.removeEventListener("keydown", onKeyDown);
+      } catch {
+        // ignore cleanup errors
+      }
     };
   }, [handleCloseDrawer, isFloatingDrawerOpen, isMobileOpen, onCloseMobile]);
 
@@ -334,6 +378,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     getMinimumPlanForTab,
     trialDaysRemaining,
   } = usePlan();
+
+  const { info: subscriptionInfo } = useSubscriptionInfo();
 
   const [realPlan, setRealPlan] = React.useState<string | null>(null);
 
@@ -665,9 +711,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     handleCloseDrawer();
   };
 
-  const effectivePlanName = effectivePlanConfig.nameAr;
+  const effectivePlanName =
+    subscriptionInfo?.state === "no_subscription"
+      ? "بدون باقة"
+      : subscriptionInfo?.planName || effectivePlanConfig.nameAr || "بدون باقة";
   const effectivePlanBadge =
-    activeEffectivePlanKey === "TRIAL"
+    subscriptionInfo?.state === "no_subscription"
+      ? "لا يوجد اشتراك نشط"
+      : subscriptionInfo?.daysLeft !== null && subscriptionInfo?.daysLeft !== undefined
+      ? `متبقي ${subscriptionInfo.daysLeft} يوم`
+      : activeEffectivePlanKey === "TRIAL"
       ? `متبقي ${trialDaysRemaining} يوماً`
       : effectivePlanConfig.badge;
 
@@ -752,7 +805,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 text-[#C9A227]">
-                  <div className="text-xs font-bold truncate">{effectivePlanName}</div>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-bold truncate">{effectivePlanName}</span>
+                    {subscriptionInfo?.isTrial && (
+                      <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/25 border border-[#C9A227]/50 text-[9px] font-black text-[#C9A227]">
+                        تجريبي
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[10px] text-[#C9A227]/80 truncate">
                     {effectivePlanBadge}
                   </div>
@@ -887,7 +947,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               : undefined
                           }
                           className={`group w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all min-h-[44px] cursor-pointer ${
-                            isActive
+                            item.id === "ECOMMERCE"
+                              ? isActive
+                                ? "bg-[#C9A227] text-[#0A192F] font-bold"
+                                : "bg-[#112240] text-[#C9A227] hover:bg-[#C9A227] hover:text-[#0A192F]"
+                              : isActive
                               ? "bg-[#1E3A8A] text-[#C9A227] border-r-2 border-[#C9A227]"
                               : !isUnlocked
                               ? "opacity-60 text-slate-500 hover:bg-[#1E3A8A]/20 hover:text-slate-300"
@@ -931,6 +995,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Footer */}
         <div className="p-3 border-t border-[#1E3A8A]/50 space-y-2 bg-[#071324]/80 shrink-0">
           <PWAInstallButton variant="sidebar" />
+
+          <div className="border-t border-[#C9A227]/20 my-2 pt-2">
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={handleSmartRefresh}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#112240] text-[#C9A227] hover:bg-[#C9A227] hover:text-[#0A192F] disabled:opacity-60 disabled:cursor-not-allowed border border-[#C9A227]/30 rounded-lg py-2 px-3 text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
+              title="تحديث البيانات"
+            >
+              <span aria-hidden="true" className={refreshing ? "inline-block animate-spin" : ""}>
+                🔄
+              </span>
+              {!isActuallyCollapsed && (
+                <span>{refreshing ? "جاري التحديث..." : "تحديث البيانات"}</span>
+              )}
+            </button>
+            {refreshNotice && !isActuallyCollapsed && (
+              <div className="mt-1.5 text-center text-[11px] font-bold text-[#C9A227]">
+                ✅ جاري التحديث...
+              </div>
+            )}
+          </div>
 
           {onRefreshSystem && (
             <button
@@ -994,6 +1080,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
+      <EdgeSwipeHandler />
+      <EdgeHandle />
       {/* زر فتح القائمة العائمة من يمين الشاشة */}
       {!isDrawerOpen && (
         <button
