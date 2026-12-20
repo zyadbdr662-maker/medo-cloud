@@ -46,7 +46,6 @@ import { CustomersPage } from "../components/marketing/CustomersPage";
 import { ComparePage } from "../components/marketing/ComparePage";
 import { ResourcesPage } from "../components/marketing/ResourcesPage";
 import { ArticleDetailPage } from "../components/marketing/ArticleDetailPage";
-import { DownloadAppSection } from "../components/marketing/DownloadAppSection";
 
 const PLAN_ORDER: PlanType[] = ["SHOP", "TRIAL", "BASIC", "PRO", "ENTERPRISE"];
 
@@ -135,18 +134,6 @@ export const SaaSMarketingPortal: React.FC = () => {
   }
   if (pathname.startsWith("/resources/") || pathname.startsWith("/articles/")) {
     return <ArticleDetailPage />;
-  }
-  if (pathname === "/download" || pathname.startsWith("/download/")) {
-    return (
-      <div
-        dir="rtl"
-        className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans"
-      >
-        <MarketingHeader />
-        <DownloadAppSection />
-        <MarketingFooter />
-      </div>
-    );
   }
 
   return <HomePage />;
@@ -803,9 +790,6 @@ const HomePage: React.FC = () => {
           </div>
         </div>
       </section>
-
-      {/* Download Mobile App Section (APK + QR Code) */}
-      <DownloadAppSection />
 
       {/* Section 10: Pricing Preview (5 Dynamic Plans) */}
       <section id="pricing" className="py-16 md:py-20 bg-[#071322] border-b border-[#1E3A8A]/40">
