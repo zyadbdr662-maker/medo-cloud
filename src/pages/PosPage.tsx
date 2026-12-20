@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ShoppingBag } from "lucide-react";
 import { BackButton } from "../components/common/BackButton";
 import { OnlineStatusBadge } from "../components/common/OnlineStatusBadge";
@@ -46,6 +46,8 @@ export const PosPage: React.FC = () => {
   const [erpState, setErpState] = useState<ERPFullState>(() => loadERPState(activeSlug));
   const [offlineProducts, setOfflineProducts] = useState<InventoryItem[]>([]);
   const [offlineCustomers, setOfflineCustomers] = useState<Customer[]>([]);
+  const [posNotice, setPosNotice] = useState<string | null>(null);
+  const savedInvoiceKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     // تحقق آمن من دعم Service Worker دون تعطيل شاشة الكاشير
@@ -158,13 +160,45 @@ export const PosPage: React.FC = () => {
       : offlineCustomers;
 
   const handleSaveInvoice = (invoice: Invoice) => {
+    if (
+      !invoice.items ||
+      invoice.items.length === 0 ||
+      Number(invoice.totalAmount || invoice.grandTotal || 0) <= 0
+    ) {
+      return;
+    }
+
+    const idKey = `id:${invoice.id}`;
+    const numKey = invoice.invoiceNumber ? `num:${invoice.invoiceNumber}` : "";
+    if (
+      savedInvoiceKeysRef.current.has(idKey) ||
+      (numKey && savedInvoiceKeysRef.current.has(numKey))
+    ) {
+      setPosNotice(`الفاتورة مسجلة مسبقاً${invoice.invoiceNumber ? ` (${invoice.invoiceNumber})` : ""}`);
+      return;
+    }
+
+    const existsBeforeUpdate = (erpState.invoices || []).some(
+      (inv) =>
+        inv.id === invoice.id ||
+        (invoice.invoiceNumber && inv.invoiceNumber === invoice.invoiceNumber)
+    );
+    if (existsBeforeUpdate) {
+      savedInvoiceKeysRef.current.add(idKey);
+      if (numKey) savedInvoiceKeysRef.current.add(numKey);
+      setPosNotice(`الفاتورة مسجلة مسبقاً${invoice.invoiceNumber ? ` (${invoice.invoiceNumber})` : ""}`);
+      return;
+    }
+
+    savedInvoiceKeysRef.current.add(idKey);
+    if (numKey) savedInvoiceKeysRef.current.add(numKey);
+    setPosNotice(null);
+
     const isSales = invoice.type === "SALES";
     const isSalesReturn = invoice.type === "SALES_RETURN";
     const isPurchase = invoice.type === "PURCHASE";
     const isPurchaseReturn = invoice.type === "PURCHASE_RETURN";
 
-    // سيناريوهات حركة المخزون:
-    // شراء 25 ثم بيع 5 => 20 | بيع 3 مرات (5+5+5) => 10 | مرتجع بيع 2 => 12
     const applyStockSign = (itemsList: InventoryItem[]): InventoryItem[] =>
       (itemsList || []).map((invItem) => {
         const matched = (invoice.items || []).find(
@@ -186,8 +220,15 @@ export const PosPage: React.FC = () => {
         return invItem;
       });
 
-    setOfflineProducts((prev) => applyStockSign(prev));
     setErpState((prev) => {
+      const existsInState = (prev.invoices || []).some(
+        (inv) =>
+          inv.id === invoice.id ||
+          (invoice.invoiceNumber && inv.invoiceNumber === invoice.invoiceNumber)
+      );
+      if (existsInState) {
+        return prev;
+      }
       const next: ERPFullState = {
         ...prev,
         invoices: [invoice, ...(prev.invoices || [])],
@@ -196,6 +237,7 @@ export const PosPage: React.FC = () => {
       saveERPState(next, activeSlug);
       return next;
     });
+    setOfflineProducts((prev) => applyStockSign(prev));
   };
 
   const { isAuthenticated, isLoadingPermissions, hasModuleAccess } = useAuth();
@@ -249,6 +291,19 @@ export const PosPage: React.FC = () => {
             <BackButton fallbackPath="/erp" label="العودة للنظام" />
           </div>
         </div>
+
+        {posNotice && (
+          <div className="bg-[#112240] border border-[#C9A227]/70 text-[#C9A227] rounded-xl px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-2 shadow">
+            <span>{posNotice}</span>
+            <button
+              type="button"
+              onClick={() => setPosNotice(null)}
+              className="text-slate-300 hover:text-white cursor-pointer"
+            >
+              إغلاق
+            </button>
+          </div>
+        )}
 
         <SalesAndReturnsView
           invoices={erpState.invoices || []}
