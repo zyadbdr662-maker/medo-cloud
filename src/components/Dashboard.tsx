@@ -86,7 +86,6 @@ import { usePlan } from "../context/PlanContext";
 import { WindowModal } from "./ui/WindowModal";
 import { ModuleErrorBoundary } from "./common/ModuleErrorBoundary";
 import { QuickActionsAddonBar } from "./modules/QuickActionsAddonBar";
-import { useActiveBranch } from "../hooks/useActiveBranch";
 
 interface DashboardProps {
   accounts: Account[];
@@ -123,7 +122,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
 }) => {
   // Trial Countdown & Plan State
   const planContext = usePlan();
-  const { refreshTick } = useActiveBranch();
   const isPaidPlan = planContext?.plan && planContext.plan !== "TRIAL" && (planContext.status === "ACTIVE" || planContext.subscriptionStatus === "ACTIVE");
 
   const storedTenantName = typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_name") : null;
@@ -203,7 +201,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   useEffect(() => {
     void fetchQuickActionsData();
-  }, [fetchQuickActionsData, refreshTick]);
+  }, [fetchQuickActionsData]);
 
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -574,7 +572,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   useEffect(() => {
     refreshMiniDashboardStats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSlug, refreshTick]);
+  }, [activeSlug]);
 
   // Local baselines for immediate Mini Dashboard rendering
   const localErpSnapshot = loadERPState(activeSlug);

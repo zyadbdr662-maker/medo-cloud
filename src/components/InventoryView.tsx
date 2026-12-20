@@ -71,7 +71,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onAddInventoryItem, onUpdateInventoryItem, onDeleteInventoryItem, onBulkDeleteInventoryItems, onClearAllInventoryItems, onImportInventoryItems, onAddStockMovement, onSaveJournalEntry,
 }) => {
   const { hasModuleAccess, isAuthenticated, isLoadingPermissions, userRole } = useAuth();
-  const { activeBranchId, refreshTick } = useActiveBranch();
+  const { activeBranchId } = useActiveBranch();
   const [isInventoryBranchColumnMissing, setIsInventoryBranchColumnMissing] = useState(false);
   const propInventoryItems = useMemo(
     () => (Array.isArray(rawInventoryItems) ? rawInventoryItems.filter(Boolean) : []),
@@ -247,7 +247,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   useEffect(() => {
     void loadInventory();
-  }, [loadInventory, refreshTick]);
+  }, [loadInventory]);
 
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [selectedWarehouse, setSelectedWarehouse] = useState<string>("ALL");
