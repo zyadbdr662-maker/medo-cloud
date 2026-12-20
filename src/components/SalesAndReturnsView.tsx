@@ -1330,6 +1330,8 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     return true;
   }, [invType, getActiveTenantSlug, invPaymentMethod, invRemainingAmount, invGrandTotal]);
 
+  const [liveNextInvoiceNumber, setLiveNextInvoiceNumber] = useState<string>("");
+
   const nextInvoiceNumberPreview = useMemo(() => {
     const prefix = invType === "SALES" ? "INV-SALES" : "RET-SALES";
     const year = new Date().getFullYear();
@@ -1344,8 +1346,26 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         if (!Number.isNaN(parsed) && parsed > maxSeq) maxSeq = parsed;
       }
     }
-    return `${basePrefix}${String(Math.max(maxSeq, salesAndReturns.length) + 1).padStart(4, "0")}`;
+    return `${basePrefix}${String(maxSeq + 1).padStart(4, "0")}`;
   }, [invType, salesAndReturns]);
+
+  useEffect(() => {
+    let active = true;
+    const prefix = invType === "SALES" ? "INV-SALES" : "RET-SALES";
+    if (!isOnline) {
+      setLiveNextInvoiceNumber(nextInvoiceNumberPreview);
+      return;
+    }
+    const tenantSlug = getActiveTenantSlug();
+    void generateNextInvoiceNumber(tenantSlug, prefix, 0).then((num) => {
+      if (active && num) {
+        setLiveNextInvoiceNumber(num);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [invType, isOnline, salesAndReturns.length, refreshTick, getActiveTenantSlug, nextInvoiceNumberPreview]);
 
   const validateBeforeSave = useCallback(
     async (opts?: { quickWalkIn?: boolean }): Promise<{ ok: boolean; cust?: Customer }> => {
@@ -2158,7 +2178,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                 <div className="px-3 py-1.5 rounded-xl bg-[#0A192F] border border-[#1E3A8A]/60 flex items-center gap-2 min-h-[40px]">
                   <span className="text-[11px] text-slate-400 font-bold">رقم الفاتورة:</span>
                   <span className="text-xs sm:text-sm font-mono tabular-nums font-black text-[#C9A227]">
-                    {nextInvoiceNumberPreview}
+                    {liveNextInvoiceNumber || nextInvoiceNumberPreview}
                   </span>
                 </div>
 

@@ -75,7 +75,8 @@ function isMissingRpcError(error: any): boolean {
 export async function generateNextInvoiceNumber(
   tenantSlug: string,
   prefix = "INV-SALES",
-  fallbackMinSeq = 0
+  fallbackMinSeq = 0,
+  year: number = new Date().getFullYear()
 ): Promise<string> {
   const activeSlug =
     String(tenantSlug || "").trim().toLowerCase() ||
@@ -83,7 +84,6 @@ export async function generateNextInvoiceNumber(
       ? localStorage.getItem("medo_active_tenant_slug")?.trim().toLowerCase() || ""
       : "") ||
     "medo-tech";
-  const year = new Date().getFullYear();
   const basePrefix = `${prefix}-${year}-`;
   let maxSeq = Math.max(0, Number(fallbackMinSeq) || 0);
 
@@ -92,11 +92,16 @@ export async function generateNextInvoiceNumber(
       .from("invoices")
       .select("invoice_number")
       .eq("tenant_slug", activeSlug)
-      .ilike("invoice_number", `${basePrefix}%`)
-      .order("created_at", { ascending: false })
-      .limit(200);
+      .like("invoice_number", `${basePrefix}%`)
+      .order("invoice_number", { ascending: false })
+      .limit(500);
 
-    if (!error && Array.isArray(data)) {
+    if (error) {
+      console.error("Error fetching last invoice number:", error);
+      return `${basePrefix}${Date.now()}`;
+    }
+
+    if (Array.isArray(data) && data.length > 0) {
       for (const row of data) {
         const rawNum = String((row as any)?.invoice_number || "").trim();
         if (!rawNum.startsWith(basePrefix)) continue;
@@ -111,7 +116,8 @@ export async function generateNextInvoiceNumber(
       }
     }
   } catch (err) {
-    console.warn("[invoiceService] generateNextInvoiceNumber fallback:", err);
+    console.error("Error fetching last invoice number:", err);
+    return `${basePrefix}${Date.now()}`;
   }
 
   return `${basePrefix}${String(maxSeq + 1).padStart(4, "0")}`;
