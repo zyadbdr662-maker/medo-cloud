@@ -8,7 +8,6 @@ import { resolveAndSyncTenantUserOnLogin } from "../services/registrationRequest
 import { hashPassword, isHashedPassword, verifyPassword } from "../utils/encryption";
 import { fetchAndStoreRolePermissions } from "../context/AuthContext";
 import { SplashScreen } from "./SplashScreen";
-import { checkSubscriptionStatus } from "../services/pointsService";
 
 interface LoginModalProps {
   availableBranches?: { id: string; nameAr: string; city: string; code: string }[];
@@ -278,17 +277,33 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         } catch {}
       }
 
-      // 🛡️ 4. قراءة بيانات الاشتراك (دون منع الدخول — يتم عرض شريط تنبيه أعلى الشاشة عند الانتهاء)
-      try {
-        await supabase
-          .from("subscriptions")
-          .select("end_date, expires_at, trial_ends_at, status")
-          .eq("tenant_slug", cleanSlug)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-      } catch {
-        // non-blocking
+      // 🛡️ 4. حارس الاشتراكات (Subscription Guard)
+      const { data: subData } = await supabase
+        .from("subscriptions")
+        .select("expires_at, trial_ends_at, status")
+        .eq("tenant_slug", cleanSlug)
+        .maybeSingle();
+
+      if (subData) {
+        // التحقق من حالة الاشتراك
+        if (subData.status !== "ACTIVE" && subData.status !== "TRIAL") {
+          const errorMsg = "عذراً، اشتراك هذه المنشأة غير نشط حالياً. يرجى التواصل مع الإدارة.";
+          sessionStorage.setItem("medo_login_error", errorMsg);
+          await supabase.auth.signOut();
+          throw new Error(errorMsg);
+        }
+
+        const effectiveExpiry = subData.expires_at || subData.trial_ends_at;
+        if (effectiveExpiry) {
+          const expiryDate = new Date(effectiveExpiry);
+          const today = new Date();
+          if (expiryDate < today) {
+            const errorMsg = `عذراً، انتهى اشتراك المنشأة بتاريخ ${expiryDate.toLocaleDateString("ar-EG")}. يرجى التجديد للتمكن من الدخول.`;
+            sessionStorage.setItem("medo_login_error", errorMsg);
+            await supabase.auth.signOut();
+            throw new Error(errorMsg);
+          }
+        }
       }
 
       // 5. إذا لم يوجد السجل في هذه الشركة
@@ -435,23 +450,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         localStorage.setItem("medo_tenant_role", mappedRole || "MANAGER");
       }
       await fetchAndStoreRolePermissions(cleanSlug, mappedRole || "MANAGER");
-
-      // فحص الاشتراك بالنقاط وتخزين النتيجة في localStorage بمفتاح medo_subscription_status (دون منع الدخول)
-      try {
-        const subCheck = await checkSubscriptionStatus(cleanSlug);
-        if (typeof window !== "undefined") {
-          const payload = {
-            active: subCheck.active,
-            planId: subCheck.planId,
-            endDate: subCheck.endDate || null,
-            daysLeft: subCheck.daysLeft ?? 0,
-          };
-          localStorage.setItem("medo_subscription_status", JSON.stringify(payload));
-          window.dispatchEvent(new CustomEvent("medo:subscription_updated", { detail: payload }));
-        }
-      } catch {
-        // non-blocking subscription check
-      }
 
       setIsLoading(false);
       onLoginSuccess(authenticatedUser, resolvedBranchId);

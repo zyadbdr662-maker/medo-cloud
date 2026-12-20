@@ -1168,27 +1168,12 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
           if (!normItem.inventoryItemId) continue;
           const matchedInv = inventoryItems?.find((inv) => inv.id === normItem.inventoryItemId);
           if (!matchedInv) continue;
-          const baseQty = Math.abs(Number(normItem.baseUnitQuantity) || Number(normItem.quantity) || 0);
-          if (baseQty <= 0) continue;
-
-          // قراءة أحدث رصيد فعلي من Supabase لتجنب الكتابة برصيد محلي قديم
-          const { data: freshInvRow } = await supabase
-            .from("inventory")
-            .select("id, quantity, branch_id")
-            .eq("id", matchedInv.id)
-            .eq("tenant_slug", tenantSlug)
-            .maybeSingle();
-
-          const currentStock = Number(freshInvRow?.quantity ?? matchedInv.quantityOnHand ?? 0) || 0;
-          // الشراء يزيد المخزون (oldQty + qty) ومرتجع الشراء ينقصه (Math.max(0, oldQty - Math.abs(qty)))
+          const baseQty = Number(normItem.baseUnitQuantity) || Number(normItem.quantity) || 0;
+          const currentStock = Number(matchedInv.quantityOnHand) || 0;
           const nextStock =
-            purType === "PURCHASE"
-              ? currentStock + Math.abs(baseQty)
-              : Math.max(0, currentStock - Math.abs(baseQty));
+            purType === "PURCHASE" ? currentStock + baseQty : Math.max(0, currentStock - baseQty);
           const baseUnitCostYER = Number(normItem.unitPrice) || 0;
           const nowIso = new Date().toISOString();
-          const rowBranchId = freshInvRow?.branch_id ? String(freshInvRow.branch_id).trim() : "";
-          const shouldFilterBranch = Boolean(effectiveBranchId && rowBranchId && rowBranchId === effectiveBranchId);
 
           const updatePayload: Record<string, any> = {
             quantity: nextStock,
@@ -1199,15 +1184,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             updatePayload.last_purchase_price = baseUnitCostYER;
           }
 
-          let invUpdateQuery = supabase
+          let { error: invErr } = await supabase
             .from("inventory")
             .update(updatePayload)
             .eq("id", matchedInv.id)
             .eq("tenant_slug", tenantSlug);
-          if (shouldFilterBranch) {
-            invUpdateQuery = invUpdateQuery.eq("branch_id", effectiveBranchId);
-          }
-          let { error: invErr } = await invUpdateQuery;
 
           if (invErr && (invErr.code === "42703" || String(invErr.message || "").includes("last_purchase_price"))) {
             const fallbackPayload: Record<string, any> = {
@@ -1217,15 +1198,11 @@ export const PurchasesAndReturnsView: React.FC<PurchasesAndReturnsViewProps> = (
             if (purType === "PURCHASE" && baseUnitCostYER > 0) {
               fallbackPayload.cost_price = baseUnitCostYER;
             }
-            let fallbackQuery = supabase
+            const fallbackRes = await supabase
               .from("inventory")
               .update(fallbackPayload)
               .eq("id", matchedInv.id)
               .eq("tenant_slug", tenantSlug);
-            if (shouldFilterBranch) {
-              fallbackQuery = fallbackQuery.eq("branch_id", effectiveBranchId);
-            }
-            const fallbackRes = await fallbackQuery;
             invErr = fallbackRes.error;
           }
 

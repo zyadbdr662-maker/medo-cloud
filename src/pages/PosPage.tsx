@@ -100,24 +100,6 @@ export const PosPage: React.FC = () => {
             await saveProducts(mapped, activeSlug);
             if (mounted) {
               setOfflineProducts(mapped);
-              setErpState((prev) => {
-                const existing = prev.inventoryItems || [];
-                if (existing.length === 0) return prev;
-                const cloudMap = new Map(mapped.map((m) => [m.id, m]));
-                let changed = false;
-                const syncedItems = existing.map((it) => {
-                  const cloudMatch = cloudMap.get(it.id);
-                  if (cloudMatch && cloudMatch.quantityOnHand !== it.quantityOnHand) {
-                    changed = true;
-                    return { ...it, quantityOnHand: cloudMatch.quantityOnHand };
-                  }
-                  return it;
-                });
-                if (!changed) return prev;
-                const next = { ...prev, inventoryItems: syncedItems };
-                saveERPState(next, activeSlug);
-                return next;
-              });
             }
           } else if (
             erpState.inventoryItems &&
@@ -143,12 +125,12 @@ export const PosPage: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [activeSlug, isOnline]);
+  }, [activeSlug, isOnline, erpState.inventoryItems]);
 
   const effectiveProducts = isOnline
-    ? offlineProducts.length > 0
-      ? offlineProducts
-      : erpState.inventoryItems || []
+    ? erpState.inventoryItems && erpState.inventoryItems.length > 0
+      ? erpState.inventoryItems
+      : offlineProducts
     : offlineProducts.length > 0
     ? offlineProducts
     : erpState.inventoryItems || [];
@@ -158,40 +140,10 @@ export const PosPage: React.FC = () => {
       : offlineCustomers;
 
   const handleSaveInvoice = (invoice: Invoice) => {
-    const isSales = invoice.type === "SALES";
-    const isSalesReturn = invoice.type === "SALES_RETURN";
-    const isPurchase = invoice.type === "PURCHASE";
-    const isPurchaseReturn = invoice.type === "PURCHASE_RETURN";
-
-    // سيناريوهات حركة المخزون:
-    // شراء 25 ثم بيع 5 => 20 | بيع 3 مرات (5+5+5) => 10 | مرتجع بيع 2 => 12
-    const applyStockSign = (itemsList: InventoryItem[]): InventoryItem[] =>
-      (itemsList || []).map((invItem) => {
-        const matched = (invoice.items || []).find(
-          (i) =>
-            i.inventoryItemId === invItem.id ||
-            (i.description && i.description.trim() === (invItem.nameAr || "").trim())
-        );
-        if (!matched) return invItem;
-        const oldQty = Number(invItem.quantityOnHand || 0);
-        const qty = Math.abs(Number(matched.baseUnitQuantity || matched.quantity) || 0);
-        if (qty <= 0) return invItem;
-
-        if (isSales || isPurchaseReturn) {
-          return { ...invItem, quantityOnHand: Math.max(0, oldQty - Math.abs(qty)) };
-        }
-        if (isSalesReturn || isPurchase) {
-          return { ...invItem, quantityOnHand: oldQty + Math.abs(qty) };
-        }
-        return invItem;
-      });
-
-    setOfflineProducts((prev) => applyStockSign(prev));
     setErpState((prev) => {
       const next: ERPFullState = {
         ...prev,
         invoices: [invoice, ...(prev.invoices || [])],
-        inventoryItems: applyStockSign(prev.inventoryItems || []),
       };
       saveERPState(next, activeSlug);
       return next;

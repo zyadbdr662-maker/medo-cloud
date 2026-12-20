@@ -44,7 +44,6 @@ import {
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
-import { UnifiedUsersRolesView } from "./UnifiedUsersRolesView";
 
 export interface RolePermissionConfig {
   id: string; // e.g. "MANAGER", "ACCOUNTANT", "CASHIER", "PURCHASER", "AUDITOR"
@@ -554,7 +553,6 @@ export const RolesAndPermissionsManagementView: React.FC<RolesAndPermissionsMana
     );
   }
 
-  return <UnifiedUsersRolesView initialTab="ROLES" showBackButton />;
   return (
     <div className="space-y-6 animate-fadeIn pb-12" dir="rtl">
       {/* 👑 Top Sovereign Header Banner */}

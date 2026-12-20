@@ -30,7 +30,6 @@ import { ALL_SYSTEM_PERMISSIONS, INITIAL_ROLES } from "../data/initialERPData";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { WindowModal } from "./ui/WindowModal";
-import { UnifiedUsersRolesView } from "./UnifiedUsersRolesView";
 
 interface RoleAndPermissionsManagerProps {
   roles: ERPRole[];
@@ -49,7 +48,6 @@ export const RoleAndPermissionsManager: React.FC<RoleAndPermissionsManagerProps>
   onUpdateUsersList,
   onSwitchUser,
 }) => {
-  return <UnifiedUsersRolesView initialTab="USERS" />;
   const [activeSubTab, setActiveSubTab] = useState<"MATRIX" | "USERS" | "SIMULATOR">("MATRIX");
 
   // Search filter

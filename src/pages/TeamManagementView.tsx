@@ -2,10 +2,8 @@ import React, { useState, useEffect } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { UserPlus, Users, Mail, Shield, X, AlertCircle, CheckCircle2 } from "lucide-react";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
-import { UnifiedUsersRolesView } from "../components/UnifiedUsersRolesView";
 
 export const TeamManagementView: React.FC = () => {
-  return <UnifiedUsersRolesView initialTab="USERS" />;
   const [users, setUsers] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   

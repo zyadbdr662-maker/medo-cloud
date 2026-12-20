@@ -116,14 +116,7 @@ export const StockTransferModal: React.FC<StockTransferModalProps> = ({
       );
 
       if (res.success) {
-        await inventoryDocumentService.syncInventoryStockQuantity({
-          tenantSlug,
-          mode: "TRANSFER",
-          items: docRecord.items,
-          sourceWarehouse,
-          targetWarehouse,
-        });
-        notifyUser("SUCCESS", `✅ تم إتمام إذن التحويل المخزني (${docNumber}) وتحديث الأرصدة وترحيل القيد بنجاح`);
+        notifyUser("SUCCESS", `✅ تم إتمام إذن التحويل المخزني (${docNumber}) وترحيل القيد بنجاح`);
         onDocumentSaved();
         onClose();
       } else {
