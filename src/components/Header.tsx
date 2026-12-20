@@ -16,7 +16,6 @@ import { usePlan } from "../context/PlanContext";
 import { supabase } from "../lib/supabaseClient";
 import { MeDoLogo } from "./MeDoLogo";
 import { OnlineStatusBadge } from "./common/OnlineStatusBadge";
-import { checkSubscriptionStatus } from "../services/pointsService";
 
 const isValidArabicTenantDisplay = (name: string | null | undefined, slug: string): boolean => {
   const clean = (name || "").trim();
@@ -74,80 +73,6 @@ export const Header: React.FC<HeaderProps> = ({
 
   const { calendarType, setCalendarType } = useCalendar();
   const { currentPoints, fueMaxPoints, isLowPoints, openUpgradeModal } = usePlan();
-  const [subExpiredBanner, setSubExpiredBanner] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      const raw = localStorage.getItem("medo_subscription_status");
-      if (!raw) return false;
-      if (raw.trim().startsWith("{")) {
-        const parsed = JSON.parse(raw);
-        return parsed?.active === false;
-      }
-      return raw === "EXPIRED" || raw === "CANCELLED";
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    let mounted = true;
-    const syncSubBannerFromStorageOrCloud = async (explicitSlug?: string) => {
-      try {
-        const raw = localStorage.getItem("medo_subscription_status");
-        if (raw && raw.trim().startsWith("{")) {
-          const parsed = JSON.parse(raw);
-          if (mounted) setSubExpiredBanner(parsed?.active === false);
-        }
-        const slug = (
-          explicitSlug ||
-          TenantIsolationService.resolveActiveTenant() ||
-          localStorage.getItem("medo_active_tenant_slug") ||
-          ""
-        )
-          .trim()
-          .toLowerCase();
-        if (slug) {
-          const check = await checkSubscriptionStatus(slug);
-          if (mounted) {
-            setSubExpiredBanner(!check.active);
-          }
-          localStorage.setItem(
-            "medo_subscription_status",
-            JSON.stringify({
-              active: check.active,
-              planId: check.planId,
-              endDate: check.endDate || null,
-              daysLeft: check.daysLeft ?? 0,
-            })
-          );
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    void syncSubBannerFromStorageOrCloud();
-    const onSubUpdated = (e: any) => {
-      if (e?.detail && typeof e.detail.active === "boolean") {
-        setSubExpiredBanner(!e.detail.active);
-      } else {
-        void syncSubBannerFromStorageOrCloud();
-      }
-    };
-    const onTenantSwitch = (e: any) => {
-      const nextSlug = e?.detail?.tenantId || e?.detail?.slug;
-      void syncSubBannerFromStorageOrCloud(nextSlug);
-    };
-    window.addEventListener("medo:subscription_updated", onSubUpdated);
-    window.addEventListener("tenant_switched", onTenantSwitch);
-    window.addEventListener("storage", onSubUpdated);
-    return () => {
-      mounted = false;
-      window.removeEventListener("medo:subscription_updated", onSubUpdated);
-      window.removeEventListener("tenant_switched", onTenantSwitch);
-      window.removeEventListener("storage", onSubUpdated);
-    };
-  }, []);
   const [resolvedTenantName, setResolvedTenantName] = useState<string>(() => {
     if (typeof window === "undefined") return "";
     const slug =
@@ -235,32 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
   })();
 
   return (
-    <>
-      {subExpiredBanner && (
-        <div
-          dir="rtl"
-          className="w-full bg-[#EF4444]/15 border-b border-[#EF4444]/50 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0 z-50"
-        >
-          <div className="flex items-center gap-2 text-rose-200">
-            <AlertTriangle className="w-4 h-4 text-[#EF4444] shrink-0" />
-            <span>اشتراكك انتهى - اشترك بالنقاط لإعادة التفعيل</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                sessionStorage.setItem("medo_open_settings_subtab", "SUBSCRIPTION");
-              } catch {}
-              setActiveTab("SETTINGS");
-              window.dispatchEvent(new CustomEvent("medo:open_subscription_tab"));
-            }}
-            className="px-3.5 py-1.5 rounded-lg bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-black text-[11px] transition cursor-pointer shrink-0"
-          >
-            اشترك بالنقاط
-          </button>
-        </div>
-      )}
-      <header className="min-h-[64px] bg-[#112240] border-b border-[#1E3A8A]/50 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 lg:px-6 py-2 shrink-0 shadow-sm relative z-50" dir="rtl">
+    <header className="min-h-[64px] bg-[#112240] border-b border-[#1E3A8A]/50 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 lg:px-6 py-2 shrink-0 shadow-sm relative z-50" dir="rtl">
       
       {/* 1. الجزء الأيمن: زر القائمة العائمة، الشعار واسم المنشأة */}
       <div className="flex items-center gap-3 sm:gap-4 min-w-0">
@@ -427,7 +327,6 @@ export const Header: React.FC<HeaderProps> = ({
 
       </div>
     </header>
-    </>
   );
 };
 

@@ -22,16 +22,6 @@ import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { supabase } from "../lib/supabaseClient";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { normalizeStockCategory } from "../services/inventoryService";
-import { syncInventoryStockQuantity } from "../services/inventoryDocumentService";
-import {
-  fetchLoyaltySettings,
-  fetchCustomerSingleBalance,
-  calculateEarnedPoints,
-  calculateRedeemValue,
-  processInvoiceLoyaltyPoints,
-  getDefaultLoyaltySettings,
-  type LoyaltySettings,
-} from "../services/loyaltyPointsService";
 import {
   ShoppingBag,
   Plus,
@@ -69,7 +59,6 @@ import {
   Zap,
   X,
   UserPlus,
-  Award,
 } from "lucide-react";
 import { exportInvoiceToPdf } from "../services/pdfExporter";
 import {
@@ -240,9 +229,6 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   const [invCustomerId, setInvCustomerId] = useState("");
   const [invOriginalNumber, setInvOriginalNumber] = useState("");
   const [invReturnReason, setInvReturnReason] = useState("عيوب مصنعية / عدم مطابقة للمواصفات");
-  const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings>(() => getDefaultLoyaltySettings("medo-tech"));
-  const [selectedCustomerLoyaltyPoints, setSelectedCustomerLoyaltyPoints] = useState<number>(0);
-  const [invRedeemPoints, setInvRedeemPoints] = useState<number>(0);
   const [invDate, setInvDate] = useState(new Date().toISOString().split("T")[0]);
   const [invDueDate, setInvDueDate] = useState(
     new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
@@ -802,17 +788,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
   // Calculations for POS & Modal
   const invSubtotal = invItems.reduce((sum, item) => sum + (Number(item.total) || 0), 0);
   const invTaxAmount = (invSubtotal * (invTaxRate || 0)) / 100;
-  const loyaltyRedeemValue =
-    invType === "SALES" && loyaltySettings.is_enabled && invRedeemPoints > 0
-      ? calculateRedeemValue(Math.min(invRedeemPoints, selectedCustomerLoyaltyPoints), loyaltySettings)
-      : 0;
-  const rawGrandTotal = invSubtotal + invTaxAmount - (invDiscount || 0) - loyaltyRedeemValue + (Number(invSalesExpense) || 0);
+  const rawGrandTotal = invSubtotal + invTaxAmount - (invDiscount || 0) + (Number(invSalesExpense) || 0);
   const invGrandTotal = Math.max(0, Math.round(rawGrandTotal * 100) / 100);
   const baseGrandTotalYER = Math.round(invGrandTotal * (invExchangeRate || 1) * 100) / 100;
-  const previewEarnedLoyaltyPoints =
-    invType === "SALES" && invCustomerId && invCustomerId !== "WALK_IN"
-      ? calculateEarnedPoints(baseGrandTotalYER, loyaltySettings)
-      : 0;
 
   useEffect(() => {
     if (!isManualPaidOverride && invPaymentMethod !== "CREDIT") {
@@ -925,42 +903,13 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
     setShowSearchSuggestions(false);
     setCreditControlError(null);
     setInvoicePointsError(null);
-    setInvRedeemPoints(0);
     setInvDate(new Date().toISOString().split("T")[0]);
   }, [cashVaults]);
-
-  useEffect(() => {
-    let mounted = true;
-    const slug = getActiveTenantSlug();
-    void fetchLoyaltySettings(slug).then((s) => {
-      if (mounted) setLoyaltySettings(s);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [getActiveTenantSlug]);
-
-  useEffect(() => {
-    let mounted = true;
-    const slug = getActiveTenantSlug();
-    setInvRedeemPoints(0);
-    if (!invCustomerId || invCustomerId === "WALK_IN") {
-      setSelectedCustomerLoyaltyPoints(0);
-      return;
-    }
-    void fetchCustomerSingleBalance(slug, invCustomerId).then((pts) => {
-      if (mounted) setSelectedCustomerLoyaltyPoints(pts);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [invCustomerId, getActiveTenantSlug]);
 
   const handleOpenAddModal = (presetType: "SALES" | "SALES_RETURN" = "SALES") => {
     setInvType(presetType);
     setCreditControlError(null);
     setInvoicePointsError(null);
-    setInvRedeemPoints(0);
     setIsManualPaidOverride(presetType !== "SALES");
     const firstInv = inventoryItems && inventoryItems.length > 0 ? inventoryItems[0] : null;
     const firstPricing = firstInv ? getItemPricingDetails(firstInv, invCustomerId) : null;
@@ -1640,71 +1589,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
       onSaveInvoice(savedInvoice);
       setCloudInvoices((prev) => [savedInvoice, ...prev]);
-
-      // ✅ 1. تحديث أرصدة المخزون في Supabase (البيع يُنقص الكمية newQty = oldQty - soldQty، والمرتجع يزيدها)
-      const stockUpdateLines = (normalizedItems || [])
-        .filter((it) => Boolean(it.inventoryItemId || it.description))
-        .map((it) => ({
-          itemId: it.inventoryItemId,
-          itemNameAr: it.description,
-          quantity: Number(it.baseUnitQuantity || it.quantity) || 0,
-        }))
-        .filter((it) => it.quantity > 0);
-
-      if (stockUpdateLines.length > 0) {
-        await syncInventoryStockQuantity({
-          tenantSlug,
-          mode: invType === "SALES" ? "DECREASE" : "INCREASE",
-          items: stockUpdateLines,
-        });
-
-        setCachedProducts((prev) => {
-          const updated = prev.map((prod) => {
-            const matched = stockUpdateLines.find(
-              (l) => l.itemId === prod.id || (l.itemNameAr && l.itemNameAr.trim() === (prod.nameAr || "").trim())
-            );
-            if (!matched) return prod;
-            const oldQty = Number(prod.quantityOnHand || 0);
-            const newQty =
-              invType === "SALES"
-                ? Math.max(0, oldQty - matched.quantity)
-                : oldQty + matched.quantity;
-            return { ...prod, quantityOnHand: newQty };
-          });
-          void saveProducts(updated, tenantSlug);
-          return updated;
-        });
-      }
-
-      // ✅ 2. معالجة نقاط الولاء (FUE) + سجل النقاط + القيود المحاسبية المتوازنة
-      let loyaltySummaryMsg = "";
-      if (cust.id !== "WALK_IN") {
-        const loyRes = await processInvoiceLoyaltyPoints({
-          tenantSlug,
-          customerId: cust.id,
-          customerName: cust.nameAr || cust.name,
-          invoiceId: savedInvoice.id,
-          invoiceNumber: nextNum,
-          invoiceDate: invDate,
-          invoiceTotal: baseTotalYER,
-          redeemPoints: invType === "SALES" ? invRedeemPoints : 0,
-          isReturn: invType === "SALES_RETURN",
-          branchId: defaultBranchId,
-          createdBy: "نظام المبيعات",
-          currency: invCurrency,
-        });
-        setSelectedCustomerLoyaltyPoints(loyRes.newBalance);
-        if (loyRes.earnedPoints > 0 || loyRes.redeemedPoints > 0) {
-          const parts: string[] = [];
-          if (loyRes.earnedPoints > 0) parts.push(`+${loyRes.earnedPoints} نقطة مكتسبة`);
-          if (loyRes.redeemedPoints > 0) parts.push(`-${loyRes.redeemedPoints} نقطة مستبدلة`);
-          loyaltySummaryMsg = ` | نقاط الولاء: ${parts.join("، ")} (الرصيد: ${loyRes.newBalance})`;
-        }
-      }
-
       setOfflineSyncNotice({
         type: "success",
-        text: `تم إصدار ومزامنة الفاتورة (${nextNum}) في السحابة بنجاح${loyaltySummaryMsg}`,
+        text: `تم إصدار ومزامنة الفاتورة (${nextNum}) في السحابة بنجاح.`,
       });
 
       // إرسال إشعار واتساب تلقائي إن توفر رقم العميل
@@ -1739,9 +1626,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       }
 
       finalizeUiAfterSave(
-        isQuick
-          ? `تم تنفيذ البيع السريع (${nextNum}) بنجاح${loyaltySummaryMsg}`
-          : `تم حفظ وترحيل الفاتورة (${nextNum}) بنجاح${loyaltySummaryMsg}`,
+        isQuick ? `تم تنفيذ البيع السريع (${nextNum}) بنجاح.` : `تم حفظ وترحيل الفاتورة (${nextNum}) بنجاح.`,
         "success"
       );
     } catch (err: any) {
@@ -3891,44 +3776,6 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                       />
                     </div>
                   </div>
-
-                  {invType === "SALES" && loyaltySettings.is_enabled && invCustomerId && invCustomerId !== "WALK_IN" && (
-                    <div className="bg-[#112240] border border-[#C9A227]/40 rounded-xl p-3 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-[#C9A227] flex items-center gap-1.5">
-                          <Award className="w-3.5 h-3.5" />
-                          نقاط ولاء العميل: {selectedCustomerLoyaltyPoints.toLocaleString()} نقطة
-                        </span>
-                        {previewEarnedLoyaltyPoints > 0 && (
-                          <span className="text-[11px] text-emerald-400 font-bold">
-                            سيكتسب: +{previewEarnedLoyaltyPoints} نقطة
-                          </span>
-                        )}
-                      </div>
-                      {selectedCustomerLoyaltyPoints > 0 && (
-                        <div className="flex items-center gap-2">
-                          <label className="text-[11px] text-slate-300 shrink-0">استبدال نقاط:</label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={selectedCustomerLoyaltyPoints}
-                            value={invRedeemPoints}
-                            onChange={(e) =>
-                              setInvRedeemPoints(
-                                Math.max(0, Math.min(selectedCustomerLoyaltyPoints, Math.floor(Number(e.target.value) || 0)))
-                              )
-                            }
-                            className="w-24 bg-[#0A192F] border border-[#1E3A8A] rounded-lg px-2 py-1 text-xs font-mono text-[#C9A227]"
-                          />
-                          {loyaltyRedeemValue > 0 && (
-                            <span className="text-[11px] text-emerald-400 font-mono">
-                              (-{formatNumberOnly(loyaltyRedeemValue)})
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </div>
 
                 {/* Summary Totals */}
@@ -3947,12 +3794,6 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
                     <div className="flex justify-between text-slate-400">
                       <span>الخصم الممنوح:</span>
                       <span className="font-mono text-rose-400">-{formatNumberOnly(invDiscount)}</span>
-                    </div>
-                  )}
-                  {loyaltyRedeemValue > 0 && (
-                    <div className="flex justify-between text-[#C9A227]">
-                      <span>خصم استبدال نقاط الولاء ({invRedeemPoints} نقطة):</span>
-                      <span className="font-mono">-{formatNumberOnly(loyaltyRedeemValue)}</span>
                     </div>
                   )}
                   {invSalesExpense > 0 && (

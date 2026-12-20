@@ -25,8 +25,6 @@ import {
   History,
   AlertTriangle,
   Store,
-  Award,
-  Crown,
 } from "lucide-react";
 import { BackButton } from "./common/BackButton";
 import {
@@ -65,8 +63,6 @@ import { FiscalYearClosingView } from "./FiscalYearClosingView";
 import { StoreOrdersManager } from "./store/StoreOrdersManager";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
-import { LoyaltyProgramsView } from "./LoyaltyProgramsView";
-import { TenantPointsSubscriptionView } from "./TenantPointsSubscriptionView";
 
 interface SystemSettingsViewProps {
   systemSettings: SystemSettings;
@@ -105,8 +101,6 @@ const SETTINGS_TABS = [
   { id: "AUDIT_LOGS", label: "السجلات", full: "سجل تدقيق العمليات (Audit Logs)", icon: History },
   { id: "FISCAL_CLOSING", label: "إغلاق السنة", full: "إغلاق السنة المالية والترحيل", icon: Lock },
   { id: "STORE", label: "المتجر الإلكتروني", full: "إعدادات المتجر الإلكتروني والتواصل الاجتماعي", icon: Store },
-  { id: "LOYALTY", label: "نقاط الولاء", full: "نظام نقاط الولاء (FUE) والربط المحاسبي", icon: Award },
-  { id: "SUBSCRIPTION", label: "الاشتراك بالنقاط", full: "اشتراك المنشأة بالنقاط وتفعيل الوحدات", icon: Crown },
 ] as const;
 
 type SettingsTabId = typeof SETTINGS_TABS[number]["id"];
@@ -143,23 +137,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
     return localStorage.getItem("medo_active_tenant_slug") || "al-slam-con";
   }, []);
 
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        if (sessionStorage.getItem("medo_open_settings_subtab") === "SUBSCRIPTION") {
-          sessionStorage.removeItem("medo_open_settings_subtab");
-          return "SUBSCRIPTION";
-        }
-      } catch {}
-    }
-    return "COMPANY";
-  });
-
-  React.useEffect(() => {
-    const handleOpenSub = () => setActiveTab("SUBSCRIPTION");
-    window.addEventListener("medo:open_subscription_tab", handleOpenSub);
-    return () => window.removeEventListener("medo:open_subscription_tab", handleOpenSub);
-  }, []);
+  const [activeTab, setActiveTab] = useState<SettingsTabId>("COMPANY");
   const [formData, setFormData] = useState<SystemSettings>(() => {
     try {
       const slug =
@@ -1169,19 +1147,6 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
             onDeleteUnavailableRequest={onDeleteUnavailableRequest}
           />
         </div>
-      )}
-
-      {/* ===== TAB: LOYALTY ===== */}
-      {activeTab === "LOYALTY" && (
-        <LoyaltyProgramsView defaultSubTab="SETTINGS" />
-      )}
-
-      {/* ===== TAB: SUBSCRIPTION ===== */}
-      {activeTab === "SUBSCRIPTION" && (
-        <TenantPointsSubscriptionView
-          tenantSlug={resolveActiveSlug()}
-          userId={currentUser?.email || currentUser?.name || "مدير المنشأة"}
-        />
       )}
 
       {/* ===== TAB: THEME_COLORS ===== */}

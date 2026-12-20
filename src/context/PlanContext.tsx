@@ -98,18 +98,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode; defaultCompanyN
 
   const [status, setStatus] = useState<SubscriptionStatus>(() => {
     if (typeof window !== "undefined") {
-      const cached = localStorage.getItem("medo_subscription_status");
-      if (cached) {
-        if (cached.trim().startsWith("{")) {
-          try {
-            const parsed = JSON.parse(cached);
-            return parsed?.active ? "ACTIVE" : "EXPIRED";
-          } catch {
-            return "TRIAL";
-          }
-        }
-        return cached as SubscriptionStatus;
-      }
+      const cached = localStorage.getItem("medo_subscription_status") as SubscriptionStatus;
+      if (cached) return cached;
     }
     return "TRIAL";
   });
@@ -237,34 +227,23 @@ export const PlanProvider: React.FC<{ children: React.ReactNode; defaultCompanyN
         console.warn("[PlanContext] Supabase error:", error.message);
       } else if (data) {
         const dbPlan = normalizePlanKey(data.plan_type);
-        const rawDbStatus = String(data.status || "TRIAL").toUpperCase();
-        const dbStatus = (rawDbStatus === "ACTIVE" || rawDbStatus === "TRIAL" || rawDbStatus === "EXPIRED" || rawDbStatus === "CANCELLED"
-          ? rawDbStatus
-          : "TRIAL") as SubscriptionStatus;
-        const dbEndsAt = data.end_date || data.expires_at || data.trial_ends_at || null;
+        const dbStatus = (data.status || "TRIAL") as SubscriptionStatus;
+        const dbEndsAt = data.expires_at || data.trial_ends_at || null;
         const dbMaxPoints = data.max_points || PLANS_CONFIG[dbPlan]?.maxPoints || 1000;
 
         // التحقق من انتهاء الصلاحية
         const isExpired = dbEndsAt ? new Date(dbEndsAt) < new Date() : false;
-        const isActiveSub = !isExpired && rawDbStatus === "ACTIVE";
-        const effectivePlan = !isActiveSub ? "TRIAL" : dbPlan;
+        const effectivePlan = isExpired || dbStatus !== "ACTIVE" ? "TRIAL" : dbPlan;
         resolvedEffectivePlan = effectivePlan;
 
         setPlan(effectivePlan);
-        setStatus(isActiveSub ? "ACTIVE" : isExpired ? "EXPIRED" : dbStatus);
+        setStatus(dbStatus);
         setTrialEndsAt(dbEndsAt);
         setTrialDaysRemaining(calculateDaysRemaining(dbEndsAt));
         setMaxPoints(dbMaxPoints);
 
         localStorage.setItem("medo_plan_type", effectivePlan);
-        const subStatusJson = {
-          active: isActiveSub,
-          planId: isActiveSub ? String(data.plan_id || dbPlan) : null,
-          endDate: dbEndsAt,
-          daysLeft: isActiveSub ? calculateDaysRemaining(dbEndsAt) : 0,
-        };
-        localStorage.setItem("medo_subscription_status", JSON.stringify(subStatusJson));
-        window.dispatchEvent(new CustomEvent("medo:subscription_updated", { detail: subStatusJson }));
+        localStorage.setItem("medo_subscription_status", dbStatus);
         if (dbEndsAt) localStorage.setItem("medo_trial_ends_at", dbEndsAt);
       }
 
