@@ -201,7 +201,7 @@ export async function syncPendingSalesWithSupabase(tenantSlug: string): Promise<
             )
           );
         } else {
-          if (!res.data?.alreadyExists) {
+          if (!res.data?.alreadyExists && !res.data?.atomicHandled) {
             const isReturn = record.invoice?.type === "SALES_RETURN";
             const stockLines = (record.invoice?.items || [])
               .map((it) => ({

@@ -56,6 +56,18 @@ export function isDuplicateInvoiceError(error: any): boolean {
   );
 }
 
+function isMissingRpcError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || "");
+  const text = `${error.message || ""} ${error.details || ""} ${error.hint || ""}`.toLowerCase();
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    text.includes("could not find the function") ||
+    text.includes("does not exist")
+  );
+}
+
 /**
  * توليد رقم فاتورة تسلسلي جديد للمنشأة اعتماداً على آخر رقم مسجّل في Supabase
  * مع الالتزام الصارم بفلتر tenant_slug وعدم إعادة استخدام أي رقم موجود.
@@ -145,7 +157,12 @@ export async function createInvoice(
   invoice: any,
   items: any[] = []
 ): Promise<{
-  data: { invoice: any; items: any[]; alreadyExists?: boolean } | null;
+  data: {
+    invoice: any;
+    items: any[];
+    alreadyExists?: boolean;
+    atomicHandled?: boolean;
+  } | null;
   error: any;
 }> {
   try {
@@ -230,6 +247,119 @@ export async function createInvoice(
     invoicePayload.id = isValidUuid(invoicePayload.id)
       ? invoicePayload.id.trim()
       : generateUuid();
+
+    // المسار الأساسي الذري عبر دالة RPC (create_sales_invoice_atomic) مع قفل تزامن pg_advisory_xact_lock
+    const isSalesInvoice =
+      String(invoicePayload.invoice_type || invoicePayload.type || "SALES").toUpperCase() ===
+        "SALES" && !invoicePayload.isReturn;
+
+    if (isSalesInvoice && cleanInvoiceNumber) {
+      const rpcItems = items.map((item) => {
+        const rawProductId =
+          item.product_id || item.inventoryItemId || item.id || null;
+        return {
+          product_id: isValidUuid(rawProductId) ? rawProductId.trim() : null,
+          description: item.description || "بند مبيعات",
+          quantity: Math.abs(Number(item.quantity) || 1),
+          unit_price: Number(item.unit_price) || 0,
+          total: round2(Number(item.total) || 0),
+        };
+      });
+
+      const callAtomicRpc = async (invNum: string) =>
+        supabase.rpc("create_sales_invoice_atomic", {
+          p_tenant_slug: activeSlug,
+          p_invoice_number: invNum,
+          p_customer_name: String(
+            invoicePayload.customer_name || invoicePayload.customerName || "عميل نقدي"
+          ),
+          p_payment_method: String(invoicePayload.payment_method || "CASH"),
+          p_total_amount: invoicePayload.total_amount,
+          p_items: rpcItems,
+          p_branch_id: invoicePayload.branch_id
+            ? String(invoicePayload.branch_id)
+            : null,
+        });
+
+      let targetInvNum = cleanInvoiceNumber;
+      let { data: rpcData, error: rpcError } = await callAtomicRpc(targetInvNum);
+
+      // إعادة محاولة واحدة برقم فاتورة جديد في حال حدوث 23505 النادر رغم القفل
+      if (rpcError && isDuplicateInvoiceError(rpcError)) {
+        const generated = await generateNextInvoiceNumber(activeSlug, "INV-SALES", 0);
+        targetInvNum =
+          generated && generated !== cleanInvoiceNumber
+            ? generated
+            : `${cleanInvoiceNumber}-${generateUuid().slice(0, 4).toUpperCase()}`;
+        const retryRes = await callAtomicRpc(targetInvNum);
+        rpcData = retryRes.data;
+        rpcError = retryRes.error;
+      }
+
+      if (!rpcError && rpcData) {
+        const rpcAlreadyExists = Boolean((rpcData as any).alreadyExists);
+        if (rpcAlreadyExists) {
+          const existingInv =
+            (rpcData as any).invoice ||
+            (await fetchExistingByNumber(targetInvNum))?.invoice || {
+              ...invoicePayload,
+              invoice_number: targetInvNum,
+            };
+          return {
+            data: {
+              invoice: existingInv,
+              items: [],
+              alreadyExists: true,
+              atomicHandled: true,
+            },
+            error: null,
+          };
+        }
+
+        const createdId = (rpcData as any).invoice_id || invoicePayload.id;
+        const { data: createdRow } = await supabase
+          .from("invoices")
+          .select("*")
+          .eq("tenant_slug", activeSlug)
+          .eq("id", createdId)
+          .limit(1)
+          .maybeSingle();
+
+        return {
+          data: {
+            invoice: createdRow || {
+              ...invoicePayload,
+              id: createdId,
+              invoice_number: targetInvNum,
+            },
+            items: rpcItems,
+            alreadyExists: false,
+            atomicHandled: true,
+          },
+          error: null,
+        };
+      }
+
+      if (rpcError && isDuplicateInvoiceError(rpcError)) {
+        const existingAfterRace = await fetchExistingByNumber(targetInvNum);
+        return {
+          data: existingAfterRace
+            ? { ...existingAfterRace, atomicHandled: true }
+            : {
+                invoice: { ...invoicePayload, invoice_number: targetInvNum },
+                items: [],
+                alreadyExists: true,
+                atomicHandled: true,
+              },
+          error: null,
+        };
+      }
+
+      // في حال لم تُنشأ الدالة بعد في Supabase أو تعارض أعمدة داخل RPC، نكمل بالمسار الاحتياطي الآمن (upsert)
+      if (rpcError && !isMissingRpcError(rpcError)) {
+        console.warn("[invoiceService] RPC fallback to safe upsert:", rpcError.message);
+      }
+    }
 
     console.log("Payload being sent to Supabase:", invoicePayload);
 

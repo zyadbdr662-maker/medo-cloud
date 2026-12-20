@@ -1589,12 +1589,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       ),
     };
 
-    // تجهيز بيانات الفاتورة وبنودها لـ Supabase
+    // تجهيز بيانات الفاتورة وبنودها لـ Supabase / RPC الذرية
     const invoiceData = {
       id: generatedInvoiceId,
       tenant_slug: tenantSlug,
       branch_id: defaultBranchId,
       customer_id: cust.id !== "WALK_IN" && isValidUuid(cust.id) ? cust.id.trim() : null,
+      customer_name: cust.nameAr || cust.name || "عميل نقدي",
+      invoice_type: invType,
       invoice_number: nextNum,
       date: invDate,
       due_date: invDueDate || null,
@@ -1768,7 +1770,11 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
             type: "warning",
             text: `تم الحفظ محلياً، ستُزامن تلقائياً (${nextNum}).`,
           });
-          finalizeUiAfterSave(`تم الحفظ محلياً، ستُزامن تلقائياً (${nextNum}).`, "warning");
+          finalizeUiAfterSave(
+            `تم الحفظ محلياً، ستُزامن تلقائياً (${nextNum}).`,
+            "warning",
+            effectiveNewInvoice
+          );
           return;
         }
 
@@ -1811,45 +1817,49 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         return;
       }
 
-      onSaveInvoice(savedInvoice);
       setCloudInvoices((prev) => [savedInvoice, ...prev]);
 
-      // ✅ 1. تحديث أرصدة المخزون في Supabase مرة واحدة فقط بعد نجاح إنشاء الفاتورة
+      // ✅ 1. تحديث أرصدة المخزون (تُخصم ذرياً داخل RPC إن كانت atomicHandled === true، ونُحدّث الكاش المحلي فقط)
       const stockUpdateLines = offlineStockLines;
+      const handledAtomically = Boolean(res.data?.atomicHandled);
 
       if (stockUpdateLines.length > 0) {
-        await syncInventoryStockQuantity({
-          tenantSlug,
-          branchId: defaultBranchId,
-          mode: invType === "SALES" ? "DECREASE" : "INCREASE",
-          items: stockUpdateLines,
-        });
+        if (!handledAtomically) {
+          await syncInventoryStockQuantity({
+            tenantSlug,
+            branchId: defaultBranchId,
+            mode: invType === "SALES" ? "DECREASE" : "INCREASE",
+            items: stockUpdateLines,
+          });
+        }
 
         applyLocalCachedStockUpdate(stockUpdateLines);
       }
 
-      // ✅ 2. ترحيل القيود المحاسبية (JE-REV و JE-COGS) مرة واحدة فقط بعد نجاح إنشاء الفاتورة وخصم المخزون
-      const journalRes = await postInvoiceAccountingJournals({
-        tenantSlug,
-        invoice: {
-          id: savedInvoice.id,
-          invoice_number: savedInvoice.invoiceNumber,
-          date: invDate,
-          total_amount: baseTotalYER,
-          payment_method: effectivePaymentMethod,
-          currency: invCurrency,
-          branch_id: defaultBranchId,
-        },
-        items: journalCostItems,
-        isReturn: invType === "SALES_RETURN",
-      });
-
-      if (journalRes.error) {
-        console.error("خطأ ترحيل القيود المحاسبية (SalesAndReturnsView):", journalRes.error);
-        setOfflineSyncNotice({
-          type: "warning",
-          text: `تم حفظ الفاتورة (${nextNum}) لكن تعذر ترحيل القيد المحاسبي: ${journalRes.error?.message || "خطأ غير معروف"}`,
+      // ✅ 2. ترحيل القيود المحاسبية (تُرحّل ذرياً داخل RPC إن كانت atomicHandled === true)
+      if (!handledAtomically) {
+        const journalRes = await postInvoiceAccountingJournals({
+          tenantSlug,
+          invoice: {
+            id: savedInvoice.id,
+            invoice_number: savedInvoice.invoiceNumber,
+            date: invDate,
+            total_amount: baseTotalYER,
+            payment_method: effectivePaymentMethod,
+            currency: invCurrency,
+            branch_id: defaultBranchId,
+          },
+          items: journalCostItems,
+          isReturn: invType === "SALES_RETURN",
         });
+
+        if (journalRes.error) {
+          console.error("خطأ ترحيل القيود المحاسبية (SalesAndReturnsView):", journalRes.error);
+          setOfflineSyncNotice({
+            type: "warning",
+            text: `تم حفظ الفاتورة (${nextNum}) لكن تعذر ترحيل القيد المحاسبي: ${journalRes.error?.message || "خطأ غير معروف"}`,
+          });
+        }
       }
 
       // ✅ 3. معالجة نقاط الولاء (FUE) + سجل النقاط
@@ -1916,11 +1926,12 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
       finalizeUiAfterSave(
         isQuick
-          ? `تم تنفيذ البيع السريع (${nextNum}) بنجاح${loyaltySummaryMsg}`
-          : `تم حفظ وترحيل الفاتورة (${nextNum}) بنجاح${loyaltySummaryMsg}`,
+          ? `تم تنفيذ البيع السريع (${savedInvoice.invoiceNumber}) بنجاح${loyaltySummaryMsg}`
+          : `تم حفظ وترحيل الفاتورة (${savedInvoice.invoiceNumber}) بنجاح${loyaltySummaryMsg}`,
         "success",
         savedInvoice
       );
+      onSaveInvoice(savedInvoice);
     } catch (err: any) {
       console.error("خطأ الحفظ غير المتوقع (SalesAndReturnsView):", err);
       const strictErrMsg = `فشل الحفظ: ${err?.message || "خطأ غير متوقع أثناء حفظ الفاتورة"}`;
