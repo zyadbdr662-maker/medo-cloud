@@ -254,7 +254,6 @@ export async function fetchInventoryDocuments(tenantSlug: string): Promise<Inven
 
 export async function syncInventoryStockQuantity(params: {
   tenantSlug: string;
-  branchId?: string;
   mode: "DECREASE" | "INCREASE" | "TRANSFER";
   items: Array<{
     itemId?: string;
@@ -268,15 +267,10 @@ export async function syncInventoryStockQuantity(params: {
   targetWarehouse?: string;
 }): Promise<void> {
   const activeSlug = String(params.tenantSlug || "medo-tech").trim().toLowerCase() || "medo-tech";
-  const activeBranchId = params.branchId ? String(params.branchId).trim() : "";
   if (!Array.isArray(params.items) || params.items.length === 0) return;
 
-  // سيناريوهات التحقق المعتمدة لحركة المخزون:
-  // 1) شراء 25 ثم بيع 5 => oldQty (25) - Math.abs(5) = 20
-  // 2) بيع 3 مرات (5 + 5 + 5) => 25 - 5 - 5 - 5 = 10
-  // 3) مرتجع بيع 2 => oldQty (10) + Math.abs(2) = 12
   for (const line of params.items) {
-    const qty = Math.abs(Number(line?.quantity) || 0);
+    const qty = Math.max(0, Number(line?.quantity) || 0);
     if (qty <= 0) continue;
 
     try {
@@ -313,45 +307,31 @@ export async function syncInventoryStockQuantity(params: {
 
       const oldQty = Number(existingRow.quantity ?? 0) || 0;
       const nowIso = new Date().toISOString();
-      const rowBranchId = existingRow.branch_id ? String(existingRow.branch_id).trim() : "";
-      const shouldFilterBranch = Boolean(activeBranchId && rowBranchId && rowBranchId === activeBranchId);
 
       if (params.mode === "DECREASE") {
-        // البيع / الصرف / مرتجع المشتريات: خصم صريح (newQty = Math.max(0, oldQty - Math.abs(soldQty)))
-        const newQty = Math.max(0, oldQty - Math.abs(qty));
-        let updateQuery = supabase
+        // البيع / الصرف: ينقص المخزون بالمعادلة الصحيحة (oldQty - soldQty)
+        const newQty = Math.max(0, oldQty - qty);
+        await supabase
           .from("inventory")
           .update({ quantity: newQty, updated_at: nowIso })
           .eq("id", existingRow.id)
           .eq("tenant_slug", activeSlug);
-        if (shouldFilterBranch) {
-          updateQuery = updateQuery.eq("branch_id", activeBranchId);
-        }
-        await updateQuery;
       } else if (params.mode === "INCREASE") {
-        // الشراء / مرتجع المبيعات / التوريد: إضافة صريحة (newQty = oldQty + Math.abs(qty))
-        const newQty = oldQty + Math.abs(qty);
-        let updateQuery = supabase
+        // التوريد / المرتجع: يزيد المخزون بالمعادلة الصحيحة (oldQty + qty)
+        const newQty = oldQty + qty;
+        await supabase
           .from("inventory")
           .update({ quantity: newQty, updated_at: nowIso })
           .eq("id", existingRow.id)
           .eq("tenant_slug", activeSlug);
-        if (shouldFilterBranch) {
-          updateQuery = updateQuery.eq("branch_id", activeBranchId);
-        }
-        await updateQuery;
       } else if (params.mode === "TRANSFER") {
         // التحويل المخزني: خصم من المصدر + إضافة إلى الهدف
-        const nextSourceQty = Math.max(0, oldQty - Math.abs(qty));
-        let sourceQuery = supabase
+        const nextSourceQty = Math.max(0, oldQty - qty);
+        await supabase
           .from("inventory")
           .update({ quantity: nextSourceQty, updated_at: nowIso })
           .eq("id", existingRow.id)
           .eq("tenant_slug", activeSlug);
-        if (shouldFilterBranch) {
-          sourceQuery = sourceQuery.eq("branch_id", activeBranchId);
-        }
-        await sourceQuery;
 
         const targetWh = String(params.targetWarehouse || "").trim();
         if (targetWh) {
@@ -369,7 +349,7 @@ export async function syncInventoryStockQuantity(params: {
 
           if (targetRow) {
             const targetOldQty = Number(targetRow.quantity ?? 0) || 0;
-            const nextTargetQty = targetOldQty + Math.abs(qty);
+            const nextTargetQty = targetOldQty + qty;
             await supabase
               .from("inventory")
               .update({ quantity: nextTargetQty, updated_at: nowIso })
@@ -385,7 +365,7 @@ export async function syncInventoryStockQuantity(params: {
                 unit: existingRow.unit || line.unit || "حبة",
                 cost_price: Number(existingRow.cost_price ?? line.unitCost ?? 0) || 0,
                 selling_price: Number(existingRow.selling_price ?? 0) || 0,
-                quantity: Math.abs(qty),
+                quantity: qty,
                 updated_at: nowIso,
               },
             ]);

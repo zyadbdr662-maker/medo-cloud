@@ -1058,18 +1058,14 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
         }
 
         if (field === "quantity" || field === "unitPrice" || field === "selectedUnit") {
-          const rawQty = field === "quantity" ? Number(val) : (Number(updated.quantity) || 0);
-          const qty = Math.abs(rawQty || 0);
-          if (field === "quantity" && rawQty < 0) {
-            updated.quantity = qty;
-          }
-          const price = Math.abs(field === "unitPrice" ? Number(val) : (Number(updated.unitPrice) || 0));
+          const qty = field === "quantity" ? Number(val) : (Number(updated.quantity) || 0);
+          const price = field === "unitPrice" ? Number(val) : (Number(updated.unitPrice) || 0);
           updated.total = Math.round(qty * price * 100) / 100;
 
           const factor = updated.unitConversionFactor || 1;
           const baseUnitName = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || "حبة";
           const currentUnit = updated.selectedUnit || baseUnitName;
-          updated.baseUnitQuantity = Math.abs(convertToBaseUnit(qty, currentUnit, baseUnitName, factor));
+          updated.baseUnitQuantity = convertToBaseUnit(qty, currentUnit, baseUnitName, factor);
           if (matchedInv) {
             updated.unitHierarchyBreakdown =
               factor > 1
@@ -1466,11 +1462,10 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       const matchedInv = inventoryItems?.find((inv) => inv.id === item.inventoryItemId);
       const baseUnit = matchedInv?.unitHierarchy?.baseUnit || matchedInv?.unit || item.selectedUnit || "حبة";
       const factor = item.unitConversionFactor || 1;
-      const qty = Math.abs(Number(item.quantity) || 1);
-      const baseQty = Math.abs(convertToBaseUnit(qty, item.selectedUnit || baseUnit, baseUnit, factor));
+      const qty = Number(item.quantity) || 1;
+      const baseQty = convertToBaseUnit(qty, item.selectedUnit || baseUnit, baseUnit, factor);
       return {
         ...item,
-        quantity: qty,
         billingQuantity: qty,
         selectedUnit: item.selectedUnit || baseUnit,
         unitConversionFactor: factor,
@@ -1556,7 +1551,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
     const itemsData = (normalizedItems || []).map((item) => ({
       description: item.description || "بند مبيعات",
-      quantity: Math.abs(Number(item.baseUnitQuantity || item.quantity) || 1),
+      quantity: Number(item.baseUnitQuantity || item.quantity) || 1,
       unit_price: Number(item.unitPrice) || 0,
       total: Number(item.total) || 0,
     }));
@@ -1576,43 +1571,9 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       }
     };
 
-    const applyLocalCachedStockUpdate = (lines: Array<{ itemId?: string; itemNameAr?: string; quantity: number }>) => {
-      if (lines.length === 0) return;
-      setCachedProducts((prev) => {
-        const updated = prev.map((prod) => {
-          const matched = lines.find(
-            (l) => l.itemId === prod.id || (l.itemNameAr && l.itemNameAr.trim() === (prod.nameAr || "").trim())
-          );
-          if (!matched) return prod;
-          const oldQty = Number(prod.quantityOnHand || 0);
-          const soldOrReturnedQty = Math.abs(Number(matched.quantity) || 0);
-          // البيع يطرح دائماً: newQty = Math.max(0, oldQty - Math.abs(soldQty))
-          // مرتجع البيع يضيف دائماً: newQty = oldQty + Math.abs(returnedQty)
-          // اختبار: شراء 25 -> بيع 5 = 20 | بيع 3 مرات (5+5+5) = 10 | مرتجع بيع 2 = 12
-          const newQty =
-            invType === "SALES"
-              ? Math.max(0, oldQty - soldOrReturnedQty)
-              : oldQty + soldOrReturnedQty;
-          return { ...prod, quantityOnHand: newQty };
-        });
-        void saveProducts(updated, tenantSlug);
-        return updated;
-      });
-    };
-
-    const offlineStockLines = (normalizedItems || [])
-      .filter((it) => Boolean(it.inventoryItemId || it.description))
-      .map((it) => ({
-        itemId: it.inventoryItemId,
-        itemNameAr: it.description,
-        quantity: Math.abs(Number(it.baseUnitQuantity || it.quantity) || 0),
-      }))
-      .filter((it) => it.quantity > 0);
-
     // في وضع عدم الاتصال: الحفظ في localforage تحت مفتاح pending_offline_sales
     if (!isOnline) {
       onSaveInvoice(newInvoice);
-      applyLocalCachedStockUpdate(offlineStockLines);
       const nextQueue = await savePendingSale({
         tenant_slug: tenantSlug,
         invoice: newInvoice,
@@ -1646,7 +1607,6 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
 
         if (isPureNetworkOutage) {
           onSaveInvoice(newInvoice);
-          applyLocalCachedStockUpdate(offlineStockLines);
           const nextQueue = await savePendingSale({
             tenant_slug: tenantSlug,
             invoice: newInvoice,
@@ -1681,19 +1641,39 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       onSaveInvoice(savedInvoice);
       setCloudInvoices((prev) => [savedInvoice, ...prev]);
 
-      // ✅ 1. تحديث أرصدة المخزون في Supabase (البيع يُنقص الكمية newQty = Math.max(0, oldQty - Math.abs(soldQty))، والمرتجع يزيدها)
-      // سيناريوهات الاختبار: شراء 25 -> بيع 5 -> 20 | بيع 3 مرات (5+5+5) -> 10 | مرتجع بيع 2 -> 12
-      const stockUpdateLines = offlineStockLines;
+      // ✅ 1. تحديث أرصدة المخزون في Supabase (البيع يُنقص الكمية newQty = oldQty - soldQty، والمرتجع يزيدها)
+      const stockUpdateLines = (normalizedItems || [])
+        .filter((it) => Boolean(it.inventoryItemId || it.description))
+        .map((it) => ({
+          itemId: it.inventoryItemId,
+          itemNameAr: it.description,
+          quantity: Number(it.baseUnitQuantity || it.quantity) || 0,
+        }))
+        .filter((it) => it.quantity > 0);
 
       if (stockUpdateLines.length > 0) {
         await syncInventoryStockQuantity({
           tenantSlug,
-          branchId: defaultBranchId,
           mode: invType === "SALES" ? "DECREASE" : "INCREASE",
           items: stockUpdateLines,
         });
 
-        applyLocalCachedStockUpdate(stockUpdateLines);
+        setCachedProducts((prev) => {
+          const updated = prev.map((prod) => {
+            const matched = stockUpdateLines.find(
+              (l) => l.itemId === prod.id || (l.itemNameAr && l.itemNameAr.trim() === (prod.nameAr || "").trim())
+            );
+            if (!matched) return prod;
+            const oldQty = Number(prod.quantityOnHand || 0);
+            const newQty =
+              invType === "SALES"
+                ? Math.max(0, oldQty - matched.quantity)
+                : oldQty + matched.quantity;
+            return { ...prod, quantityOnHand: newQty };
+          });
+          void saveProducts(updated, tenantSlug);
+          return updated;
+        });
       }
 
       // ✅ 2. معالجة نقاط الولاء (FUE) + سجل النقاط + القيود المحاسبية المتوازنة

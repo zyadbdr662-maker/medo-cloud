@@ -197,17 +197,14 @@ export async function syncPendingSalesWithSupabase(tenantSlug: string): Promise<
           );
         } else {
           const isReturn = record.invoice?.type === "SALES_RETURN";
-          const stockLines = (record.invoice?.items || [])
-            .map((it) => ({
-              itemId: it.inventoryItemId,
-              itemNameAr: it.description,
-              quantity: Math.abs(Number(it.baseUnitQuantity || it.quantity) || 0),
-            }))
-            .filter((it) => it.quantity > 0);
+          const stockLines = (record.invoice?.items || []).map((it) => ({
+            itemId: it.inventoryItemId,
+            itemNameAr: it.description,
+            quantity: Number(it.baseUnitQuantity || it.quantity) || 0,
+          }));
           if (stockLines.length > 0) {
             await syncInventoryStockQuantity({
               tenantSlug: slug,
-              branchId: record.invoice?.branchId || record.invoiceData?.branch_id,
               mode: isReturn ? "INCREASE" : "DECREASE",
               items: stockLines,
             });
