@@ -227,6 +227,50 @@ export async function parseCustomerImportFile(
     return { customers: [], errors: ["الملف فارغ أو لا يحتوي على صفوف عملاء."] };
   }
 
+  const rawHeaders = (rawRows[0] || []).map((h) =>
+    String(h ?? "")
+      .replace(/^\uFEFF/, "")
+      .replace(/[*]/g, "")
+      .replace(/[\s_\-\/]+/g, " ")
+      .trim()
+      .toLowerCase()
+  );
+
+  const findCol = (aliases: string[], fallbackIdx: number): number => {
+    for (const alias of aliases) {
+      const norm = alias.replace(/[\s_\-\/]+/g, " ").trim().toLowerCase();
+      const idx = rawHeaders.findIndex((h) => h === norm || (h.length > 1 && h.includes(norm)));
+      if (idx >= 0) return idx;
+    }
+    return fallbackIdx;
+  };
+
+  const toAsciiDigits = (val: unknown): string =>
+    String(val ?? "")
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+
+  const parseSignedAmount = (val: unknown): number => {
+    if (typeof val === "number") return Number.isFinite(val) ? val : NaN;
+    let s = toAsciiDigits(val).replace(/\u00A0|\u200F|\u200E/g, "").trim();
+    if (!s) return 0;
+    let neg = false;
+    if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1).trim(); }
+    if (s.endsWith("-")) { neg = true; s = s.slice(0, -1).trim(); }
+    if (s.startsWith("-") || s.startsWith("−")) { neg = true; s = s.slice(1).trim(); }
+    s = s.replace(/[،,\s]/g, "").replace(/٫/g, ".").replace(/[^\d.]/g, "");
+    const n = Number(s);
+    if (!Number.isFinite(n)) return NaN;
+    return neg ? -Math.abs(n) : n;
+  };
+
+  const colNameAr = findCol(["الاسم بالعربي", "اسم العميل بالعربي", "اسم العميل", "name ar", "name_ar"], 0);
+  const colNameEn = findCol(["الاسم بالانجليزي", "الاسم بالإنجليزي", "name en", "name_en"], 1);
+  const colPhone = findCol(["رقم الهاتف", "الهاتف", "الجوال", "phone", "phone_raw"], 2);
+  const colAddress = findCol(["العنوان", "العنوان المدينة", "المدينة", "address", "city"], 3);
+  const colCredit = findCol(["حد الائتمان", "سقف الائتمان", "credit limit", "credit_limit"], 4);
+  const colOpening = findCol(["الرصيد الافتتاحي", "الرصيد", "opening balance", "opening_balance", "balance"], 5);
+
   const customers: Customer[] = [];
   const errors: string[] = [];
 
@@ -234,12 +278,12 @@ export async function parseCustomerImportFile(
     const row = rawRows[i];
     if (!row || row.every((cell) => String(cell ?? "").trim() === "")) continue;
 
-    const nameAr = String(row[0] ?? "").trim();
-    const nameEn = String(row[1] ?? "").trim() || "Imported Customer";
-    const phone = String(row[2] ?? "").trim();
-    const address = String(row[3] ?? "").trim();
-    const creditLimit = Number(row[4] || 0);
-    const openingBalance = Number(row[5] || 0);
+    const nameAr = String(row[colNameAr] ?? "").trim();
+    const nameEn = String(row[colNameEn] ?? "").trim();
+    const phone = toAsciiDigits(row[colPhone] ?? "").trim();
+    const address = String(row[colAddress] ?? "").trim();
+    const creditLimit = parseSignedAmount(row[colCredit] ?? 0);
+    const openingBalance = parseSignedAmount(row[colOpening] ?? 0);
 
     if (!nameAr) {
       errors.push(`السطر ${i + 1}: اسم العميل بالعربي مطلوب.`);
@@ -256,7 +300,7 @@ export async function parseCustomerImportFile(
 
     customers.push({
       id: generateSafeUuid(),
-      code: `CUST-IMP-${Date.now().toString().slice(-6)}-${i}`,
+      code: `MEDO-AR-${String(i).padStart(4, "0")}`,
       nameAr,
       nameEn,
       phone,

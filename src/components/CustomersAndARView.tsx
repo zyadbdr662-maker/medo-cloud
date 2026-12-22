@@ -27,6 +27,7 @@ import { Unauthorized } from "./Unauthorized";
 import { useActiveBranch } from "../hooks/useActiveBranch";
 import { LoyaltyProgramsView } from "./LoyaltyProgramsView";
 import { fetchCustomerLoyaltyBalances } from "../services/loyaltyPointsService";
+import { CustomersReceivablesSuite } from "./ar-suite/CustomersReceivablesSuite";
 
 type CustomerWithCredit = Customer & {
   creditHold?: boolean;
@@ -229,7 +230,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
   const safeInvoices = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
   const safeVouchers = Array.isArray(vouchers) ? vouchers.filter(Boolean) : [];
 
-  const [activeTab, setActiveTab] = useState<"DIRECTORY" | "STATEMENTS" | "CONTACTS" | "COMMUNICATIONS" | "AR_ANALYTICS" | "LOYALTY">("DIRECTORY");
+  const [activeTab, setActiveTab] = useState<"DIRECTORY" | "STATEMENTS" | "CONTACTS" | "COMMUNICATIONS" | "AR_ANALYTICS" | "LOYALTY" | "AR_RECOVERY_SUITE">("DIRECTORY");
   const [loyaltyPointsMap, setLoyaltyPointsMap] = useState<Record<string, number>>({});
 
   useEffect(() => {
@@ -1358,6 +1359,7 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
             { id: "COMMUNICATIONS", label: "سجل التواصل", icon: MessageSquare },
             { id: "AR_ANALYTICS", label: "أعمار الديون والائتمان", icon: CalendarClock },
             { id: "LOYALTY", label: "نقاط الولاء والسجل", icon: Award },
+            { id: "AR_RECOVERY_SUITE", label: "التحصيل والمقايضات (AR)", icon: ShieldAlert },
           ].map((tab) => {
             const TabIcon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1840,6 +1842,12 @@ export const CustomersAndARView: React.FC<CustomersAndARViewProps> = ({
               customers={safeCustomers}
               defaultSubTab="BALANCES"
             />
+          </div>
+        )}
+
+        {activeTab === "AR_RECOVERY_SUITE" && (
+          <div className="p-4">
+            <CustomersReceivablesSuite />
           </div>
         )}
       </div>

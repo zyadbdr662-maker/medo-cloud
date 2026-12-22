@@ -14,6 +14,7 @@ export type BranchRole =
 
 export interface UseActiveBranchResult {
   activeBranchId: string | null;
+  activeSlug: string;
   isHQ: boolean;
   role: string;
   branchRole: BranchRole;
@@ -221,8 +222,21 @@ export function useActiveBranch(): UseActiveBranchResult {
   const canWriteBranchData = snapshot.isHQ || !isReadOnlyViewer;
   const canAccessFullAccounting = snapshot.isHQ || !isBranchCashier;
 
+  const activeSlug =
+    typeof window === "undefined"
+      ? "medo-tech"
+      : (
+          TenantIsolationService.resolveActiveTenant?.() ||
+          TenantIsolationService.getActiveTenant?.() ||
+          localStorage.getItem("medo_active_tenant_slug") ||
+          "medo-tech"
+        )
+          .trim()
+          .toLowerCase();
+
   return {
     activeBranchId: snapshot.activeBranchId,
+    activeSlug,
     isHQ: snapshot.isHQ,
     role: snapshot.role,
     branchRole,
