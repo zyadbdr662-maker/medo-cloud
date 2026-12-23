@@ -176,8 +176,8 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
           .select('*')
           .eq('tenant_slug', cleanSlug),
         supabase
-          .from('suppliers')
-          .select('*')
+          .from('vendors')
+          .select('id, name, balance, phone, address')
           .eq('tenant_slug', cleanSlug),
         supabase
           .from('inventory')
@@ -227,18 +227,14 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
         );
       }
 
-      // 3) Suppliers AP
+      // 3) Vendors AP (suppliers table replaced with vendors)
       let suppliersTotal = 0;
       if (suppliersRes.error) {
-        collectedErrors.push(`الموردون (suppliers): ${suppliersRes.error.message}`);
+        collectedErrors.push(`الموردون (vendors): ${suppliersRes.error.message}`);
       } else {
         const rows = Array.isArray(suppliersRes.data) ? suppliersRes.data : [];
         suppliersTotal = rows.reduce(
-          (sum, row: any) =>
-            sum +
-            toSafeNumber(
-              row.current_balance ?? row.balance ?? row.total_due ?? row.outstanding_balance
-            ),
+          (sum, vendor: any) => sum + toSafeNumber(vendor.balance),
           0
         );
       }
