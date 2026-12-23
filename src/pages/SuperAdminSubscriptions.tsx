@@ -69,6 +69,8 @@ import { StorePublishRequestsView } from "../components/owner/StorePublishReques
 import { ModulesPointsTab } from "../components/owner/ModulesPointsTab";
 import { TenantPointsBalanceTab } from "../components/owner/TenantPointsBalanceTab";
 import { PasswordManagementView } from "../components/owner/PasswordManagementView";
+import { ModuleAppsManager } from "../components/owner/ModuleAppsManager";
+import { useActiveBranch } from "../hooks/useActiveBranch";
 import {
   listSystemModules,
   fetchPlanModules,
@@ -3366,13 +3368,15 @@ interface AdminStoreItem {
 // ========================================================
 export const SuperAdminSubscriptions: React.FC = () => {
   const [searchParams] = useSearchParams();
-  // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام)
+  const { activeSlug, activeBranchId } = useActiveBranch();
+  // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام وتطبيقات الوحدات)
   const [activeMainTab, setActiveMainTab] = useState<
-    "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "users_roles" | "billing" | "finance" | "modules" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
+    "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "users_roles" | "billing" | "finance" | "modules" | "module-apps" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
   >(() => {
     const tab = searchParams.get("tab");
     if (tab === "project-map") return "project_map";
     if (tab === "marketing") return "marketing";
+    if (tab === "module-apps") return "module-apps";
     return "overview";
   });
 
@@ -5785,6 +5789,11 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   icon: <Layers className="w-4 h-4 shrink-0" />,
                 },
                 {
+                  id: "module-apps",
+                  label: "تطبيقات الوحدات (34)",
+                  icon: <span className="text-sm leading-none shrink-0" aria-hidden="true">🧩</span>,
+                },
+                {
                   id: "modules_points",
                   label: "الوحدات والنقاط",
                   icon: <Layers className="w-4 h-4 shrink-0 text-[#C9A227]" />,
@@ -6001,6 +6010,18 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         >
           <Layers className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
           <span>وحدات النظام</span>
+        </button>
+
+        <button
+          onClick={() => setActiveMainTab("module-apps")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "module-apps"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <span className="text-sm leading-none" aria-hidden="true">🧩</span>
+          <span>تطبيقات الوحدات (34)</span>
         </button>
 
         <button
@@ -7281,6 +7302,16 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           ======================================================== */}
       {activeMainTab === "modules" && (
         <SystemModulesTab tenants={subscriptions} onToast={showToast} />
+      )}
+
+      {/* ========================================================
+          تبويب 5-1: إدارة تطبيقات الوحدات المخصصة (34 وحدة)
+          ======================================================== */}
+      {activeMainTab === "module-apps" && (
+        <ModuleAppsManager
+          activeSlug={activeSlug}
+          activeBranchId={activeBranchId || ""}
+        />
       )}
 
       {/* ========================================================
