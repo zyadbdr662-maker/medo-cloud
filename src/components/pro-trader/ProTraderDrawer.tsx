@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
@@ -25,33 +24,33 @@ interface ToastState {
 }
 
 const MAIN_MODULE_ITEMS = [
-  { id: 'sales', label: 'المبيعات', icon: '🛒', route: '/sales' },
-  { id: 'purchases', label: 'المشتريات', icon: '📦', route: '/purchases' },
-  { id: 'customers', label: 'العملاء', icon: '👥', route: '/customers' },
-  { id: 'suppliers', label: 'الموردون', icon: '🏭', route: '/suppliers' },
-  { id: 'cashbox', label: 'الصندوق', icon: '💰', route: '/treasury' },
+  { id: 'sales', label: 'المبيعات', icon: '🛒', route: 'sales' },
+  { id: 'purchases', label: 'المشتريات', icon: '📦', route: 'purchases' },
+  { id: 'customers', label: 'العملاء', icon: '👥', route: 'customers' },
+  { id: 'suppliers', label: 'الموردون', icon: '🏭', route: 'suppliers' },
+  { id: 'cashbox', label: 'الصندوق', icon: '💰', route: 'treasury' },
   {
     id: 'pnl',
     label: 'الإيرادات والمصروفات والصافي',
     icon: '📊',
-    route: '/accounting',
+    route: 'accounting',
   },
 ];
 
 const SETUP_ITEMS = [
-  { id: 'brief', label: 'شرح مختصر', icon: '💡', route: '/help' },
-  { id: 'add-item', label: 'إضافة صنف', icon: '➕', route: '/inventory?action=add' },
+  { id: 'brief', label: 'شرح مختصر', icon: '💡', route: 'reports' },
+  { id: 'add-item', label: 'إضافة صنف', icon: '➕', route: 'inventory' },
   {
     id: 'add-customer',
     label: 'إضافة عميل',
     icon: '👤',
-    route: '/customers?action=add',
+    route: 'customers',
   },
   {
     id: 'add-supplier',
     label: 'إضافة مورد',
     icon: '🏢',
-    route: '/suppliers?action=add',
+    route: 'suppliers',
   },
 ];
 
@@ -62,7 +61,6 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
   branchId,
   onNavigate,
 }) => {
-  const navigate = useNavigate();
   const cleanSlug = (tenantSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
   const networkOnline = useOnlineStatus();
@@ -233,9 +231,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
 
   const handleNavigateAndClose = (route: string) => {
     onClose();
-    if (route && route.startsWith('/')) {
-      navigate(route);
-    } else if (onNavigate) {
+    if (onNavigate && route) {
       onNavigate(route);
     }
   };
@@ -256,14 +252,14 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
       };
 
       if (cleanSlug && isOnlineActive) {
-        const coreTables = ['invoices', 'customers', 'suppliers', 'inventory'];
+        const coreTables = ['invoices', 'customers_ar', 'vendors', 'inventory'];
         for (const table of coreTables) {
           try {
             let query = supabase
               .from(table)
               .select('*')
               .eq('tenant_slug', cleanSlug);
-            if (cleanBranchId && table !== 'customers' && table !== 'suppliers') {
+            if (cleanBranchId && table !== 'customers_ar' && table !== 'vendors') {
               query = query.eq('branch_id', cleanBranchId);
             }
             const { data, error } = await query;
@@ -439,7 +435,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
           {/* ب) دليل الاستخدام */}
           <button
             type="button"
-            onClick={() => handleNavigateAndClose('/help')}
+            onClick={() => handleNavigateAndClose('reports')}
             className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#0A192F] border border-[#C9A227]/30 hover:border-[#C9A227] text-white text-sm font-bold transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-2.5">
@@ -537,7 +533,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
           {/* ز) الميزانية العمومية */}
           <button
             type="button"
-            onClick={() => handleNavigateAndClose('/accounting/balance-sheet')}
+            onClick={() => handleNavigateAndClose('reports')}
             className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#0A192F] border border-[#C9A227]/30 hover:border-[#C9A227] text-white text-sm font-bold transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-2.5">

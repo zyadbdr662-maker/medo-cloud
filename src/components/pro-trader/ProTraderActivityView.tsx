@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
 import {
@@ -8,22 +7,22 @@ import {
 } from '../../services/proTraderEntitlementService';
 import { UnitsCurrenciesModal } from './UnitsCurrenciesModal';
 
-const MODULE_ROUTES: Record<string, string> = {
-  sales: '/sales',
-  purchases: '/purchases',
-  customers: '/customers',
-  suppliers: '/suppliers',
-  treasury: '/treasury',
-  inventory: '/inventory',
-  accounting: '/accounting',
-  reports: '/reports',
-  backup: '/settings/backup',
-  receipt_voucher: '/vouchers/receipt',
-  payment_voucher: '/vouchers/payment',
-  sales_return: '/sales/returns',
-  purchases_return: '/purchases/returns',
-  balance_sheet: '/accounting/balance-sheet',
-  guide: '/help',
+const INTERNAL_VIEW_MAP: Record<string, string> = {
+  sales: 'sales',
+  purchases: 'purchases',
+  customers: 'customers',
+  suppliers: 'suppliers',
+  treasury: 'treasury',
+  inventory: 'inventory',
+  accounting: 'accounting',
+  reports: 'reports',
+  backup: 'reports',
+  receipt_voucher: 'treasury',
+  payment_voucher: 'treasury',
+  sales_return: 'sales',
+  purchases_return: 'purchases',
+  balance_sheet: 'reports',
+  guide: 'reports',
 };
 
 export interface ProTraderActivityViewProps {
@@ -32,6 +31,7 @@ export interface ProTraderActivityViewProps {
   onOpenDrawer: () => void;
   onOpenMoreMenu: () => void;
   onOpenUnitsModal?: () => void;
+  onNavigate?: (target: string) => void;
 }
 
 interface InventoryRow {
@@ -118,8 +118,8 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   onOpenDrawer,
   onOpenMoreMenu,
   onOpenUnitsModal,
+  onNavigate,
 }) => {
-  const navigate = useNavigate();
   const cleanSlug = (activeSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
 
@@ -458,9 +458,9 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   };
 
   const handleQuickAction = (action: string) => {
-    const route = MODULE_ROUTES[action] || action;
-    if (route && route.startsWith('/')) {
-      navigate(route);
+    const target = INTERNAL_VIEW_MAP[action] || action;
+    if (onNavigate && target) {
+      onNavigate(target);
     } else {
       showToast('info', `الإجراء: ${action}`);
     }
