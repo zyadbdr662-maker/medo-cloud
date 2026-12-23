@@ -447,22 +447,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
     TenantIsolationService.getActiveTenantDetails(activeTenantSlug);
 
   const [kvTenantName, setKvTenantName] = React.useState<string>("");
+  const [hasProTraderModule, setHasProTraderModule] = React.useState<boolean>(false);
 
   React.useEffect(() => {
     const fetchRealPlan = async () => {
       if (!activeTenantSlug) {
         setRealPlan(null);
+        setHasProTraderModule(false);
         return;
       }
       try {
-        const { data } = await supabase
-          .from("subscriptions")
-          .select("plan_type")
-          .eq("tenant_slug", activeTenantSlug)
-          .maybeSingle();
+        const [{ data }, { data: modData }] = await Promise.all([
+          supabase
+            .from("subscriptions")
+            .select("plan_type")
+            .eq("tenant_slug", activeTenantSlug)
+            .maybeSingle(),
+          supabase
+            .from("tenant_modules")
+            .select("is_enabled")
+            .eq("tenant_slug", activeTenantSlug)
+            .eq("module_key", "pro_trader")
+            .maybeSingle(),
+        ]);
         if (data?.plan_type) {
           setRealPlan(data.plan_type.toUpperCase());
         }
+        setHasProTraderModule(Boolean(modData?.is_enabled));
       } catch (err) {
         console.warn("Real plan fetch failed:", err);
       }
@@ -996,11 +1007,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
 
-          {isProTraderOwnerOrAdmin && (
+          {(isProTraderOwnerOrAdmin || hasProTraderModule) && (
             <div className="pt-2 mt-2 border-t border-[#C9A227]/25">
               <Link
                 to={`/pro-trader?package=pro_trader_suite&tenant=${encodeURIComponent(
-                  activeTenantSlug || branchActiveSlug || ""
+                  activeTenantSlug ||
+                    branchActiveSlug ||
+                    TenantIsolationService.getActiveTenant() ||
+                    ""
                 )}&branch=${encodeURIComponent(activeBranchId || "")}&app_mode=1`}
                 onClick={() => handleCloseDrawer()}
                 className="flex items-center gap-3 px-4 py-2.5 text-[#C9A227] hover:bg-[#C9A227]/10 border border-[#C9A227]/30 rounded-lg transition font-bold text-xs sm:text-sm"

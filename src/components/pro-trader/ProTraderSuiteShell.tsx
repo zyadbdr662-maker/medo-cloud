@@ -95,6 +95,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   const tenantSlug = (
     props.tenantSlug ||
     urlParams.get('tenant') ||
+    TenantIsolationService.getActiveTenant() ||
     ''
   )
     .trim()

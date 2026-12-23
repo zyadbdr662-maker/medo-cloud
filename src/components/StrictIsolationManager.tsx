@@ -107,7 +107,7 @@ export const StrictIsolationManager: React.FC = () => {
       tenantSlug: activeTenantSlug || "medo-tech",
       tenantName: activeTenantDetails?.nameAr || "ميدو تك للحلول البرمجية السحابية",
       role: "SUPER_ADMIN",
-      userEmail: "bdr.zyad@yandex.com",
+      userEmail: (typeof window !== "undefined" ? localStorage.getItem("medo_user_email") : "") || "",
       userName: "بدر عايض محمد (المؤسس)",
       ipAddress: "185.120.44.12 (Sana'a / Cloud Gateway)",
       deviceType: "DESKTOP",

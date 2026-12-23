@@ -45,7 +45,7 @@ export const BalanceReconciliationForm: React.FC<BalanceReconciliationFormProps>
   currencies = [],
   displayCurrency = "YER_SANAA",
 }) => {
-  const activeTenantSlug = TenantIsolationService.getActiveTenant() || "badr-ayed-partners";
+  const activeTenantSlug = TenantIsolationService.getActiveTenant() || "";
   
   // State for selected account
   const [selectedAccountId, setSelectedAccountId] = useState<string>(accounts[0]?.id || "");

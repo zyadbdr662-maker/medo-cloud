@@ -28,6 +28,7 @@ import {
 } from "../services/invoiceService";
 import { getUserDefaultBranchId } from "../services/branchAccountingService";
 import { supabase } from "../lib/supabaseClient";
+import { TenantIsolationService } from "../services/tenantIsolationService";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../services/fuePointsService";
 import { normalizeStockCategory } from "../services/inventoryService";
 import { syncInventoryStockQuantity } from "../services/inventoryDocumentService";
@@ -1636,7 +1637,7 @@ export const SalesAndReturnsView: React.FC<SalesAndReturnsViewProps> = ({
       paymentTerms: invTerms,
       notes: combinedNotes || undefined,
       qrCodeData: generateZatcaQr(
-        "مجموعة بدر زياد التجارية المحدودة",
+        TenantIsolationService.getActiveTenantDetails(tenantSlug)?.nameAr || tenantSlug || "",
         "300000000000003",
         new Date().toISOString(),
         invGrandTotal.toString(),

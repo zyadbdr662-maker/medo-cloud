@@ -1147,6 +1147,124 @@ export const PlanPoliciesTab: React.FC<{
   const [planError, setPlanError] = useState<string | null>(null);
   const [loadingRemote, setLoadingRemote] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
+  const [targetTenantSlug, setTargetTenantSlug] = useState<string>(() =>
+    (TenantIsolationService.getActiveTenant() || "").trim().toLowerCase()
+  );
+  const [subscribingPlanKey, setSubscribingPlanKey] = useState<string | null>(null);
+
+  const PRO_TRADER_MODULE_KEYS = [
+    "sales",
+    "purchases",
+    "inventory",
+    "accounting",
+    "treasury",
+    "hr",
+    "assets",
+    "cost_centers",
+    "reports",
+    "partners",
+    "collaboration",
+    "pro_trader",
+  ];
+
+  const handleSubscribeExtraPlan = async (planKey: string, dbRow: any) => {
+    const activeSlug = (
+      targetTenantSlug ||
+      TenantIsolationService.getActiveTenant() ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+
+    if (!activeSlug) {
+      onToast("error", "يرجى إدخال أو تحديد معرّف المنشأة (tenant_slug) أولاً");
+      return;
+    }
+
+    const planType = String(dbRow?.plan_type || planKey).trim().toLowerCase();
+    const pointsPrice = Math.max(0, Number(dbRow?.points_price) || 0);
+    setSubscribingPlanKey(planKey);
+
+    try {
+      // 1) شحن النقاط تلقائياً عبر RPC recharge_tenant_points إذا لزم
+      if (pointsPrice > 0) {
+        const { data: balRow } = await supabase
+          .from("tenant_points_balance")
+          .select("balance")
+          .eq("tenant_slug", activeSlug)
+          .maybeSingle();
+        const currentBalance = Number(balRow?.balance) || 0;
+        if (currentBalance < pointsPrice) {
+          const shortfall = pointsPrice - currentBalance;
+          const { error: rpcErr } = await supabase.rpc("recharge_tenant_points", {
+            p_tenant_slug: activeSlug,
+            p_amount: shortfall,
+            p_reference: `SUB-${planType.toUpperCase()}`,
+            p_notes: `شحن تلقائي لاشتراك باقة ${planType}`,
+            p_created_by:
+              (typeof window !== "undefined"
+                ? localStorage.getItem("medo_user_email")
+                : "") || "owner",
+          });
+          if (rpcErr) {
+            throw new Error(`تعذر شحن النقاط عبر RPC: ${rpcErr.message}`);
+          }
+        }
+      }
+
+      // 2) إنشاء/تحديث الاشتراك في جدول subscriptions لمدة 30 يوماً
+      const startDate = new Date();
+      const endDate = new Date(startDate.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const { error: subErr } = await supabase.from("subscriptions").upsert(
+        {
+          tenant_slug: activeSlug,
+          plan_type: planType,
+          status: "active",
+          start_date: startDate.toISOString(),
+          end_date: endDate.toISOString(),
+          billing_cycle: "monthly",
+          updated_at: startDate.toISOString(),
+        },
+        { onConflict: "tenant_slug" }
+      );
+      if (subErr) {
+        throw new Error(`تعذر تحديث الاشتراك: ${subErr.message}`);
+      }
+
+      // 3) تفعيل الوحدات الـ 11 + وحدة pro_trader في tenant_modules
+      const allowedFromDb = Array.isArray(dbRow?.allowed_modules)
+        ? dbRow.allowed_modules.map((m: any) => String(m).trim().toLowerCase()).filter(Boolean)
+        : [];
+      const moduleKeys = Array.from(
+        new Set([...PRO_TRADER_MODULE_KEYS, ...allowedFromDb])
+      );
+      const nowIso = startDate.toISOString();
+      const modRows = moduleKeys.map((moduleKey) => ({
+        tenant_slug: activeSlug,
+        module_key: moduleKey,
+        is_enabled: true,
+        enabled_at: nowIso,
+      }));
+      const { error: modErr } = await supabase
+        .from("tenant_modules")
+        .upsert(modRows, { onConflict: "tenant_slug,module_key" });
+      if (modErr) {
+        throw new Error(`تم الاشتراك لكن تعذر تفعيل الوحدات: ${modErr.message}`);
+      }
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("medo:plan_updated"));
+      }
+      onToast(
+        "success",
+        `✅ تم تفعيل باقة (${planType}) والوحدات الـ 11 للمنشأة (${activeSlug}) لمدة 30 يوماً`
+      );
+    } catch (err: any) {
+      onToast("error", err?.message || "حدث خطأ غير متوقع أثناء الاشتراك");
+    } finally {
+      setSubscribingPlanKey(null);
+    }
+  };
 
   const loadPlanConfigurations = useCallback(async () => {
     setLoadingRemote(true);
@@ -1463,10 +1581,25 @@ export const PlanPoliciesTab: React.FC<{
         );
         if (extraPlans.length === 0) return null;
         return (
-          <div className="space-y-2.5">
-            <p className="text-xs font-bold text-[#C9A227]">
-              باقات مخصصة إضافية (من قاعدة البيانات)
-            </p>
+          <div className="space-y-3" dir="rtl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#C9A227]">
+                باقات مخصصة إضافية عامة (من قاعدة البيانات — متاحة لأي منشأة)
+              </p>
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] text-slate-300 whitespace-nowrap">
+                  المنشأة المستهدفة:
+                </label>
+                <input
+                  type="text"
+                  value={targetTenantSlug}
+                  onChange={(e) => setTargetTenantSlug(e.target.value.trim().toLowerCase())}
+                  placeholder="أدخل tenant_slug"
+                  dir="ltr"
+                  className="bg-[#0A192F] border border-[#C9A227]/40 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-[#C9A227] w-48"
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {extraPlans.map(([planKey, dbRow]) => {
                 const planIdStr = String(dbRow?.id || dbRow?.plan_type || planKey);
@@ -1481,36 +1614,47 @@ export const PlanPoliciesTab: React.FC<{
                   (planKey.toUpperCase().includes("PRO_TRADER")
                     ? "نظام التاجر المحترف"
                     : dbRow?.plan_type || planKey);
+                const isSubscribing = subscribingPlanKey === planKey;
                 return (
                   <div
                     key={planKey}
-                    className="p-4 rounded-2xl border border-[#C9A227]/40 bg-[#112240] text-right shadow-md"
+                    className="p-4 rounded-2xl border border-[#C9A227]/40 bg-[#112240] text-right shadow-md flex flex-col justify-between gap-3"
                   >
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-black text-white">
-                        {displayName}
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400" dir="ltr">
-                        {dbRow?.plan_type || planKey.toLowerCase()}
-                      </span>
-                    </div>
-                    <div className="flex items-center flex-wrap gap-1.5 mb-2">
-                      <span className="text-[10px] px-2 py-0.5 rounded-full border bg-[#0A192F] border-[#C9A227]/40 text-[#C9A227] font-mono font-bold">
-                        {(Number(dbRow?.points_price) || 0).toLocaleString()} نقطة
-                      </span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full border bg-[#0A192F] border-[#1E3A5F] text-slate-300 font-mono">
-                        {String(dbRow?.billing_cycle || "monthly")}
-                      </span>
-                      {Number(dbRow?.discount_percent) > 0 && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-950/60 border-emerald-500/40 text-emerald-300 font-mono">
-                          خصم {Number(dbRow.discount_percent)}%
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-xs font-black text-white">
+                          {displayName}
                         </span>
-                      )}
+                        <span className="text-[10px] font-mono text-slate-400" dir="ltr">
+                          {dbRow?.plan_type || planKey.toLowerCase()}
+                        </span>
+                      </div>
+                      <div className="flex items-center flex-wrap gap-1.5 mb-2">
+                        <span className="text-[10px] px-2 py-0.5 rounded-full border bg-[#0A192F] border-[#C9A227]/40 text-[#C9A227] font-mono font-bold">
+                          {(Number(dbRow?.points_price) || 0).toLocaleString()} نقطة
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full border bg-[#0A192F] border-[#1E3A5F] text-slate-300 font-mono">
+                          {String(dbRow?.billing_cycle || "monthly")}
+                        </span>
+                        {Number(dbRow?.discount_percent) > 0 && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-950/60 border-emerald-500/40 text-emerald-300 font-mono">
+                            خصم {Number(dbRow.discount_percent)}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        الوحدات المربوطة في plan_modules:{" "}
+                        <strong className="text-[#C9A227] font-mono">{linkedCount}</strong>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      الوحدات المربوطة في plan_modules:{" "}
-                      <strong className="text-[#C9A227] font-mono">{linkedCount}</strong>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={isSubscribing}
+                      onClick={() => void handleSubscribeExtraPlan(planKey, dbRow)}
+                      className="w-full py-2 px-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isSubscribing ? "جاري التفعيل..." : "اشترك الآن"}
+                    </button>
                   </div>
                 );
               })}
