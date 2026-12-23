@@ -1,19 +1,41 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+import { INITIAL_CURRENCIES } from '../../data/initialERPData';
+import { QuickAddItemModal } from '../QuickAddModals';
+import { InventoryView } from '../InventoryView';
+import {
+  PrintPortal,
+  PrintableInvoiceTemplate,
+  triggerPortalPrint,
+} from '../common/PrintPortal';
+import {
+  ProTraderActionToolbar,
+  ProTraderDeleteConfirmBar,
+  ProTraderParentModal,
+} from './ProTraderActionToolbar';
 
 export interface ProTraderInventoryViewProps {
   onBack: () => void;
   tenantSlug?: string;
+  branchId?: string;
 }
 
 export const ProTraderInventoryView: React.FC<ProTraderInventoryViewProps> = ({
   onBack,
   tenantSlug: propSlug,
+  branchId: propBranchId,
 }) => {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState<string>('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isAddOpen, setIsAddOpen] = useState<boolean>(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
+  const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [isPrintMode, setIsPrintMode] = useState<boolean>(false);
 
   const tenantSlug = (
     propSlug ||
@@ -24,6 +46,14 @@ export const ProTraderInventoryView: React.FC<ProTraderInventoryViewProps> = ({
   )
     .trim()
     .toLowerCase();
+
+  const branchId = (
+    propBranchId ||
+    (typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('branch')
+      : '') ||
+    ''
+  ).trim();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -46,7 +76,10 @@ export const ProTraderInventoryView: React.FC<ProTraderInventoryViewProps> = ({
         setErrorMsg(`تعذر جلب أصناف المخزون: ${error.message}`);
         setData([]);
       } else {
-        setData(Array.isArray(result) ? result : []);
+        const rows = (Array.isArray(result) ? result : []).filter(
+          (r: any) => r.is_active !== false
+        );
+        setData(rows);
       }
     } catch (err: any) {
       setErrorMsg(`خطأ غير متوقع: ${err?.message || 'غير معروف'}`);
@@ -59,6 +92,71 @@ export const ProTraderInventoryView: React.FC<ProTraderInventoryViewProps> = ({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const selectedRow = useMemo(
+    () => data.find((r) => String(r.id) === String(selectedId)) || null,
+    [data, selectedId]
+  );
+
+  const mappedItems = useMemo(
+    () =>
+      data.map((r: any) => ({
+        id: String(r.id),
+        code: String(r.sku || r.barcode || r.item_code || ''),
+        nameAr: String(r.name || r.item_name || r.product_name || 'صنف'),
+        nameEn: String(r.name || r.item_name || ''),
+        category: String(r.category || 'عام'),
+        unit: String(r.unit || 'وحدة'),
+        purchasePrice: Number(r.cost_price ?? 0) || 0,
+        costPrice: Number(r.cost_price ?? 0) || 0,
+        sellingPrice: Number(r.selling_price ?? r.price ?? 0) || 0,
+        lastSellingPrice: Number(r.selling_price ?? r.price ?? 0) || 0,
+        quantityOnHand: Number(r.quantity ?? r.stock_qty ?? r.stock ?? 0) || 0,
+        minStockThreshold: Number(r.min_stock_threshold ?? 0) || 0,
+        currency: 'YER_SANAA' as const,
+        warehouseLocation: String(r.warehouse || 'المستودع الرئيسي'),
+        totalSalesQty: 0,
+        totalReturnsQty: 0,
+        createdAt: String(r.created_at || '').slice(0, 10),
+      })),
+    [data]
+  );
+
+  const handleConfirmDelete = async () => {
+    if (!selectedRow || !tenantSlug) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      let { error } = await supabase
+        .from('inventory')
+        .update({ is_active: false })
+        .eq('id', selectedRow.id)
+        .eq('tenant_slug', tenantSlug);
+
+      if (error && String(error.message || '').toLowerCase().includes('is_active')) {
+        const hardDel = await supabase
+          .from('inventory')
+          .delete()
+          .eq('id', selectedRow.id)
+          .eq('tenant_slug', tenantSlug);
+        error = hardDel.error;
+      }
+
+      if (error) {
+        setErrorMsg(`تعذر حذف الصنف: ${error.message}`);
+      } else {
+        setNotice(`تم حذف الصنف: ${selectedRow.name || selectedRow.sku || selectedRow.id}`);
+        setSelectedId(null);
+        setConfirmDelete(false);
+        await loadData();
+      }
+    } catch (err: any) {
+      setErrorMsg(`خطأ أثناء الحذف: ${err?.message || 'غير معروف'}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -107,6 +205,42 @@ export const ProTraderInventoryView: React.FC<ProTraderInventoryViewProps> = ({
         </button>
       </div>
 
+      <ProTraderActionToolbar
+        onAdd={() => {
+          setNotice(null);
+          setIsAddOpen(true);
+        }}
+        onEdit={() => {
+          setNotice(null);
+          setIsEditModalOpen(true);
+        }}
+        onPrint={() => triggerPortalPrint(setIsPrintMode)}
+        onDelete={() => {
+          if (!selectedRow) {
+            setNotice('يرجى تحديد صنف للحذف');
+            return;
+          }
+          setConfirmDelete(true);
+        }}
+        hasSelection={Boolean(selectedRow)}
+        busy={busy}
+      />
+
+      {confirmDelete && selectedRow && (
+        <ProTraderDeleteConfirmBar
+          label={String(selectedRow.name || selectedRow.sku || selectedRow.id)}
+          busy={busy}
+          onConfirm={() => void handleConfirmDelete()}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
+
+      {notice && (
+        <div className="mb-3 bg-[#112240] border border-[#C9A227]/60 rounded-xl p-2.5 text-xs text-[#C9A227] font-semibold">
+          {notice}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 mb-4">
         <div className="bg-[#112240] border border-[#C9A227]/30 rounded-xl p-3">
           <p className="text-xs text-slate-300">عدد الأصناف</p>
@@ -143,10 +277,20 @@ export const ProTraderInventoryView: React.FC<ProTraderInventoryViewProps> = ({
           filtered.map((item) => {
             const qty = Number(item.quantity ?? item.stock_qty ?? item.stock ?? 0) || 0;
             const cost = Number(item.cost_price ?? item.unit_cost ?? item.price ?? 0) || 0;
+            const isSelected = String(item.id) === String(selectedId);
             return (
-              <div
+              <button
+                type="button"
                 key={item.id}
-                className="p-3 bg-[#0A192F] border border-[#C9A227]/20 rounded-lg flex flex-wrap items-center justify-between gap-2"
+                onClick={() => {
+                  setSelectedId(String(item.id));
+                  setConfirmDelete(false);
+                }}
+                className={`w-full text-right p-3 rounded-lg flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors border ${
+                  isSelected
+                    ? 'bg-[#112240] border-[#C9A227] ring-1 ring-[#C9A227]/60'
+                    : 'bg-[#0A192F] border-[#C9A227]/20 hover:border-[#C9A227]/50'
+                }`}
               >
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-white truncate">
@@ -164,11 +308,72 @@ export const ProTraderInventoryView: React.FC<ProTraderInventoryViewProps> = ({
                     التكلفة: {cost.toLocaleString('en-US')}
                   </p>
                 </div>
-              </div>
+              </button>
             );
           })
         )}
       </div>
+
+      <QuickAddItemModal
+        isOpen={isAddOpen}
+        onClose={() => setIsAddOpen(false)}
+        currencies={INITIAL_CURRENCIES}
+        existingItems={mappedItems}
+        onItemCreated={() => {
+          setIsAddOpen(false);
+          setNotice('تم إضافة الصنف بنجاح');
+          void loadData();
+        }}
+      />
+
+      <ProTraderParentModal
+        isOpen={isEditModalOpen}
+        title="📦 إدارة وتعديل المخزون (النظام الأم)"
+        tenantSlug={tenantSlug}
+        branchId={branchId}
+        onClose={() => {
+          setIsEditModalOpen(false);
+          void loadData();
+        }}
+      >
+        <InventoryView
+          inventoryItems={mappedItems}
+          stockMovements={[]}
+          currencies={INITIAL_CURRENCIES}
+          displayCurrency="YER_SANAA"
+          onAddInventoryItem={() => void loadData()}
+          onUpdateInventoryItem={() => void loadData()}
+          onDeleteInventoryItem={() => void loadData()}
+          onImportInventoryItems={() => void loadData()}
+          onAddStockMovement={() => void loadData()}
+        />
+      </ProTraderParentModal>
+
+      <PrintPortal isOpen={isPrintMode} title="تقرير المخزون">
+        <PrintableInvoiceTemplate
+          companyName={tenantSlug || 'نظام التاجر المحترف'}
+          documentTitle={selectedRow ? 'بطاقة صنف' : 'كشف المخزون'}
+          invoiceNumber={String(selectedRow?.sku || selectedRow?.id || 'INV-REPORT')}
+          partyLabel="المنشأة"
+          partyName={tenantSlug}
+          date={new Date().toISOString().slice(0, 10)}
+          items={(selectedRow ? [selectedRow] : filtered).map((item) => {
+            const qty = Number(item.quantity ?? item.stock_qty ?? item.stock ?? 0) || 0;
+            const cost = Number(item.cost_price ?? item.unit_cost ?? item.price ?? 0) || 0;
+            return {
+              name: String(item.name || item.item_name || item.product_name || 'صنف'),
+              quantity: qty,
+              unitPrice: cost,
+              totalPrice: qty * cost,
+            };
+          })}
+          totalAmount={
+            selectedRow
+              ? (Number(selectedRow.quantity ?? 0) || 0) * (Number(selectedRow.cost_price ?? selectedRow.price ?? 0) || 0)
+              : totalValue
+          }
+        />
+      </PrintPortal>
     </div>
   );
 };

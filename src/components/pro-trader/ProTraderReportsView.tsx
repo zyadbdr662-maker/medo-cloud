@@ -1,9 +1,21 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+import { INITIAL_CURRENCIES } from '../../data/initialERPData';
+import { JournalEntriesView } from '../JournalEntriesView';
+import {
+  PrintPortal,
+  PrintableInvoiceTemplate,
+  triggerPortalPrint,
+} from '../common/PrintPortal';
+import {
+  ProTraderActionToolbar,
+  ProTraderParentModal,
+} from './ProTraderActionToolbar';
 
 export interface ProTraderReportsViewProps {
   onBack: () => void;
   tenantSlug?: string;
+  branchId?: string;
 }
 
 interface ReportsSummary {
@@ -35,10 +47,14 @@ const EMPTY_SUMMARY: ReportsSummary = {
 export const ProTraderReportsView: React.FC<ProTraderReportsViewProps> = ({
   onBack,
   tenantSlug: propSlug,
+  branchId: propBranchId,
 }) => {
   const [summary, setSummary] = useState<ReportsSummary>(EMPTY_SUMMARY);
   const [loading, setLoading] = useState<boolean>(true);
   const [errors, setErrors] = useState<string[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [isPrintMode, setIsPrintMode] = useState<boolean>(false);
 
   const tenantSlug = (
     propSlug ||
@@ -49,6 +65,14 @@ export const ProTraderReportsView: React.FC<ProTraderReportsViewProps> = ({
   )
     .trim()
     .toLowerCase();
+
+  const branchId = (
+    propBranchId ||
+    (typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('branch')
+      : '') ||
+    ''
+  ).trim();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -204,6 +228,29 @@ export const ProTraderReportsView: React.FC<ProTraderReportsViewProps> = ({
         </button>
       </div>
 
+      <ProTraderActionToolbar
+        onAdd={() => {
+          setNotice(null);
+          setIsModalOpen(true);
+        }}
+        onEdit={() => {
+          setNotice('التقرير تجميعي للقراءة — يمكنك إضافة قيد تسوية عبر زر إضافة');
+        }}
+        onPrint={() => triggerPortalPrint(setIsPrintMode)}
+        onDelete={() => {
+          setNotice('لا يمكن حذف ملخص التقارير — التعديل يتم من السجلات المصدرية');
+        }}
+        hasSelection={false}
+        disableEdit={false}
+        disableDelete={true}
+      />
+
+      {notice && (
+        <div className="mb-3 bg-[#112240] border border-[#C9A227]/60 rounded-xl p-2.5 text-xs text-[#C9A227] font-semibold">
+          {notice}
+        </div>
+      )}
+
       {errors.length > 0 && (
         <div className="mb-4 bg-red-950/70 border border-red-400/50 rounded-xl p-3 text-xs text-red-200 space-y-1">
           {errors.map((err, i) => (
@@ -267,6 +314,73 @@ export const ProTraderReportsView: React.FC<ProTraderReportsViewProps> = ({
           </div>
         </div>
       )}
+
+      <ProTraderParentModal
+        isOpen={isModalOpen}
+        title="📘 إضافة قيد تسوية (النظام الأم)"
+        tenantSlug={tenantSlug}
+        branchId={branchId}
+        onClose={() => {
+          setIsModalOpen(false);
+          void loadData();
+        }}
+      >
+        <JournalEntriesView
+          journalEntries={[]}
+          accounts={[]}
+          costCenters={[]}
+          currencies={INITIAL_CURRENCIES}
+          displayCurrency="YER_SANAA"
+          onSaveJournalEntry={() => void loadData()}
+          onPostJournalEntry={() => void loadData()}
+          onPrintDocument={() => triggerPortalPrint(setIsPrintMode)}
+          onOpenAi={() => {}}
+        />
+      </ProTraderParentModal>
+
+      <PrintPortal isOpen={isPrintMode} title="التقرير المالي المجمّع">
+        <PrintableInvoiceTemplate
+          companyName={tenantSlug || 'نظام التاجر المحترف'}
+          documentTitle="ملخص المركز المالي"
+          invoiceNumber={`SUM-${new Date().toISOString().slice(0, 10)}`}
+          partyLabel="المنشأة"
+          partyName={tenantSlug}
+          date={new Date().toISOString().slice(0, 10)}
+          items={[
+            {
+              name: `الفواتير (${summary.invoicesCount})`,
+              quantity: summary.invoicesCount,
+              totalPrice: summary.invoicesTotal,
+            },
+            {
+              name: `المخزون (${summary.inventoryCount})`,
+              quantity: summary.inventoryCount,
+              totalPrice: summary.inventoryValue,
+            },
+            {
+              name: `العملاء (${summary.customersCount})`,
+              quantity: summary.customersCount,
+              totalPrice: summary.customersTotal,
+            },
+            {
+              name: `الموردون (${summary.vendorsCount})`,
+              quantity: summary.vendorsCount,
+              totalPrice: summary.vendorsTotal,
+            },
+            {
+              name: 'الصندوق والخزينة',
+              quantity: 1,
+              totalPrice: summary.cashTotal,
+            },
+            {
+              name: 'قيود اليومية',
+              quantity: summary.journalCount,
+              totalPrice: summary.journalCount,
+            },
+          ]}
+          totalAmount={netPosition}
+        />
+      </PrintPortal>
     </div>
   );
 };

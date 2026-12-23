@@ -1,19 +1,41 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+import { INITIAL_CURRENCIES } from '../../data/initialERPData';
+import { PurchasesAndReturnsView } from '../PurchasesAndReturnsView';
+import {
+  PrintPortal,
+  PrintableInvoiceTemplate,
+  triggerPortalPrint,
+} from '../common/PrintPortal';
+import {
+  ProTraderActionToolbar,
+  ProTraderDeleteConfirmBar,
+  ProTraderParentModal,
+} from './ProTraderActionToolbar';
 
 export interface ProTraderPurchasesViewProps {
   onBack: () => void;
   tenantSlug?: string;
+  branchId?: string;
 }
 
 export const ProTraderPurchasesView: React.FC<ProTraderPurchasesViewProps> = ({
   onBack,
   tenantSlug: propSlug,
+  branchId: propBranchId,
 }) => {
   const [data, setData] = useState<any[]>([]);
+  const [vendorsList, setVendorsList] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState<string>('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [isPrintMode, setIsPrintMode] = useState<boolean>(false);
+  const [printDoc, setPrintDoc] = useState<any | null>(null);
 
   const tenantSlug = (
     propSlug ||
@@ -25,6 +47,14 @@ export const ProTraderPurchasesView: React.FC<ProTraderPurchasesViewProps> = ({
     .trim()
     .toLowerCase();
 
+  const branchId = (
+    propBranchId ||
+    (typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('branch')
+      : '') ||
+    ''
+  ).trim();
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
@@ -34,29 +64,64 @@ export const ProTraderPurchasesView: React.FC<ProTraderPurchasesViewProps> = ({
       return;
     }
     try {
-      const { data: result, error } = await supabase
-        .from('invoices')
-        .select('*')
-        .eq('tenant_slug', tenantSlug)
-        .order('created_at', { ascending: false })
-        .limit(50);
+      let [invRes, vendRes] = await Promise.all([
+        supabase
+          .from('invoices')
+          .select('*')
+          .eq('tenant_slug', tenantSlug)
+          .eq('invoice_type', 'PURCHASE')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('vendors')
+          .select('id, name, phone, address, balance, code')
+          .eq('tenant_slug', tenantSlug)
+          .limit(200),
+      ]);
 
-      if (error) {
-        console.error('خطأ المشتريات:', error.message);
-        setErrorMsg(`تعذر جلب فواتير المشتريات: ${error.message}`);
+      if (invRes.error && String(invRes.error.message || '').toLowerCase().includes('invoice_type')) {
+        invRes = await supabase
+          .from('invoices')
+          .select('*')
+          .eq('tenant_slug', tenantSlug)
+          .ilike('invoice_number', 'BILL-PUR%')
+          .order('created_at', { ascending: false })
+          .limit(50);
+      }
+
+      if (invRes.error) {
+        console.error('خطأ المشتريات:', invRes.error.message);
+        setErrorMsg(`تعذر جلب فواتير المشتريات: ${invRes.error.message}`);
         setData([]);
       } else {
-        const rows = Array.isArray(result) ? result : [];
-        const purchaseRows = rows.filter((row: any) => {
-          const t = String(row.invoice_type ?? row.type ?? '').toLowerCase();
+        const rows = (Array.isArray(invRes.data) ? invRes.data : []).filter((row: any) => {
+          const st = String(row.status || '').toUpperCase();
+          const num = String(row.invoice_number || '').toUpperCase();
+          const t = String(row.invoice_type || '').toUpperCase();
           return (
-            Boolean(row.vendor_name) ||
-            t.includes('purchase') ||
-            t.includes('شراء') ||
-            t.includes('مشتريات')
+            st !== 'CANCELLED' &&
+            st !== 'DELETED' &&
+            !t.includes('SALES') &&
+            !num.startsWith('INV-SALES')
           );
         });
-        setData(purchaseRows.length > 0 ? purchaseRows : rows);
+        setData(rows);
+      }
+
+      if (!vendRes.error && Array.isArray(vendRes.data)) {
+        setVendorsList(
+          vendRes.data.map((v: any) => ({
+            id: v.id,
+            code: v.code || '',
+            nameAr: v.name || 'مورد',
+            phone: v.phone || '',
+            address: v.address || '',
+            currentBalance: Number(v.balance ?? 0) || 0,
+            currency: 'YER_SANAA',
+            glAccountId: '210101',
+            status: 'ACTIVE',
+          }))
+        );
       }
     } catch (err: any) {
       setErrorMsg(`خطأ غير متوقع: ${err?.message || 'غير معروف'}`);
@@ -69,6 +134,48 @@ export const ProTraderPurchasesView: React.FC<ProTraderPurchasesViewProps> = ({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const selectedRow = useMemo(
+    () => data.find((r) => String(r.id) === String(selectedId)) || null,
+    [data, selectedId]
+  );
+
+  const handlePrintSelected = (docOverride?: any) => {
+    const target = docOverride || selectedRow;
+    if (!target) {
+      setNotice('يرجى تحديد فاتورة مشتريات أولاً للطباعة');
+      return;
+    }
+    setNotice(null);
+    setPrintDoc(target);
+    triggerPortalPrint(setIsPrintMode);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!selectedRow || !tenantSlug) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const { error } = await supabase
+        .from('invoices')
+        .update({ status: 'CANCELLED' })
+        .eq('id', selectedRow.id)
+        .eq('tenant_slug', tenantSlug);
+      if (error) {
+        setErrorMsg(`تعذر إلغاء/حذف الفاتورة: ${error.message}`);
+      } else {
+        setNotice(`تم إلغاء فاتورة المشتريات ${selectedRow.invoice_number || selectedRow.id}`);
+        setSelectedId(null);
+        setConfirmDelete(false);
+        await loadData();
+      }
+    } catch (err: any) {
+      setErrorMsg(`خطأ أثناء الحذف: ${err?.message || 'غير معروف'}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -116,6 +223,46 @@ export const ProTraderPurchasesView: React.FC<ProTraderPurchasesViewProps> = ({
         </button>
       </div>
 
+      <ProTraderActionToolbar
+        onAdd={() => {
+          setNotice(null);
+          setIsModalOpen(true);
+        }}
+        onEdit={() => {
+          if (!selectedRow) {
+            setNotice('يرجى تحديد فاتورة مشتريات للتعديل');
+            return;
+          }
+          setNotice(null);
+          setIsModalOpen(true);
+        }}
+        onPrint={() => handlePrintSelected()}
+        onDelete={() => {
+          if (!selectedRow) {
+            setNotice('يرجى تحديد فاتورة مشتريات للحذف');
+            return;
+          }
+          setConfirmDelete(true);
+        }}
+        hasSelection={Boolean(selectedRow)}
+        busy={busy}
+      />
+
+      {confirmDelete && selectedRow && (
+        <ProTraderDeleteConfirmBar
+          label={String(selectedRow.invoice_number || selectedRow.id)}
+          busy={busy}
+          onConfirm={() => void handleConfirmDelete()}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
+
+      {notice && (
+        <div className="mb-3 bg-[#112240] border border-[#C9A227]/60 rounded-xl p-2.5 text-xs text-[#C9A227] font-semibold">
+          {notice}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 mb-4">
         <div className="bg-[#112240] border border-[#C9A227]/30 rounded-xl p-3">
           <p className="text-xs text-slate-300">عدد السجلات</p>
@@ -152,10 +299,20 @@ export const ProTraderPurchasesView: React.FC<ProTraderPurchasesViewProps> = ({
           filtered.map((item) => {
             const amount = Number(item.total_amount ?? item.net_total ?? 0) || 0;
             const dateStr = String(item.created_at || item.invoice_date || '').slice(0, 10);
+            const isSelected = String(item.id) === String(selectedId);
             return (
-              <div
+              <button
+                type="button"
                 key={item.id}
-                className="p-3 bg-[#0A192F] border border-[#C9A227]/20 rounded-lg flex flex-wrap items-center justify-between gap-2"
+                onClick={() => {
+                  setSelectedId(String(item.id));
+                  setConfirmDelete(false);
+                }}
+                className={`w-full text-right p-3 rounded-lg flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors border ${
+                  isSelected
+                    ? 'bg-[#112240] border-[#C9A227] ring-1 ring-[#C9A227]/60'
+                    : 'bg-[#0A192F] border-[#C9A227]/20 hover:border-[#C9A227]/50'
+                }`}
               >
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-white truncate">
@@ -173,11 +330,62 @@ export const ProTraderPurchasesView: React.FC<ProTraderPurchasesViewProps> = ({
                     {item.payment_method || item.invoice_type || 'مشتريات'}
                   </p>
                 </div>
-              </div>
+              </button>
             );
           })
         )}
       </div>
+
+      <ProTraderParentModal
+        isOpen={isModalOpen}
+        title="📦 إدارة فواتير المشتريات (النظام الأم)"
+        tenantSlug={tenantSlug}
+        branchId={branchId}
+        onClose={() => {
+          setIsModalOpen(false);
+          void loadData();
+        }}
+      >
+        <PurchasesAndReturnsView
+          invoices={data}
+          vendors={vendorsList}
+          accounts={[]}
+          cashVaults={[]}
+          bankAccounts={[]}
+          currencies={INITIAL_CURRENCIES}
+          displayCurrency="YER_SANAA"
+          onSaveInvoice={() => {
+            void loadData();
+          }}
+          onPrintDocument={(_docType, docData) => {
+            handlePrintSelected(docData);
+          }}
+        />
+      </ProTraderParentModal>
+
+      <PrintPortal isOpen={isPrintMode} title="فاتورة مشتريات">
+        {printDoc && (
+          <PrintableInvoiceTemplate
+            companyName={tenantSlug || 'نظام التاجر المحترف'}
+            documentTitle="فاتورة مشتريات"
+            invoiceNumber={String(printDoc.invoice_number || printDoc.id || '—')}
+            partyLabel="المورد"
+            partyName={String(printDoc.vendor_name || printDoc.customer_name || 'مورد غير محدد')}
+            paymentMethod={String(printDoc.payment_method || printDoc.status || 'آجل / نقدي')}
+            date={String(printDoc.invoice_date || printDoc.created_at || '').slice(0, 10)}
+            items={[
+              {
+                name: String(printDoc.notes || 'إجمالي فاتورة المشتريات'),
+                quantity: 1,
+                unitPrice: Number(printDoc.total_amount ?? printDoc.net_total ?? 0) || 0,
+                totalPrice: Number(printDoc.total_amount ?? printDoc.net_total ?? 0) || 0,
+              },
+            ]}
+            totalAmount={Number(printDoc.total_amount ?? printDoc.net_total ?? 0) || 0}
+            notes={printDoc.notes || null}
+          />
+        )}
+      </PrintPortal>
     </div>
   );
 };

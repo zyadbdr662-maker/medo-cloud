@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
+import { TenantIsolationService } from '../../services/tenantIsolationService';
 import {
   checkProTraderEntitlement,
   ProTraderEntitlement,
@@ -137,6 +138,12 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   }, []);
 
   useEffect(() => {
+    if (tenantSlug) {
+      TenantIsolationService.setActiveTenant(tenantSlug);
+    }
+  }, [tenantSlug]);
+
+  useEffect(() => {
     let mounted = true;
 
     const verifyAccess = async () => {
@@ -228,21 +235,69 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   const renderView = () => {
     switch (activeView) {
       case 'sales':
-        return <ProTraderSalesView onBack={handleBack} tenantSlug={tenantSlug} />;
+        return (
+          <ProTraderSalesView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
       case 'purchases':
-        return <ProTraderPurchasesView onBack={handleBack} tenantSlug={tenantSlug} />;
+        return (
+          <ProTraderPurchasesView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
       case 'inventory':
-        return <ProTraderInventoryView onBack={handleBack} tenantSlug={tenantSlug} />;
+        return (
+          <ProTraderInventoryView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
       case 'customers':
-        return <ProTraderCustomersView onBack={handleBack} tenantSlug={tenantSlug} />;
+        return (
+          <ProTraderCustomersView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
       case 'suppliers':
-        return <ProTraderSuppliersView onBack={handleBack} tenantSlug={tenantSlug} />;
+        return (
+          <ProTraderSuppliersView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
       case 'treasury':
-        return <ProTraderTreasuryView onBack={handleBack} tenantSlug={tenantSlug} />;
+        return (
+          <ProTraderTreasuryView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
       case 'accounting':
-        return <ProTraderAccountingView onBack={handleBack} tenantSlug={tenantSlug} />;
+        return (
+          <ProTraderAccountingView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
       case 'reports':
-        return <ProTraderReportsView onBack={handleBack} tenantSlug={tenantSlug} />;
+        return (
+          <ProTraderReportsView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
       case 'home':
       default:
         return (
