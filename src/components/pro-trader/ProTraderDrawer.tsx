@@ -211,6 +211,18 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
     }
   }, [isOpen]);
 
+  // Manage body scroll lock safely with cleanup
+  useEffect(() => {
+    if (isOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [isOpen]);
+
   const handleSetConnectionMode = (mode: 'online' | 'offline') => {
     const goOffline = mode === 'offline';
     setManualOffline(goOffline);
@@ -369,14 +381,14 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
         dir="rtl"
         aria-label="قائمة نظام التاجر المحترف"
         className={`fixed top-0 right-0 h-full w-80 max-w-[90vw] bg-[#112240] text-white z-[100] shadow-2xl border-l border-[#C9A227]/30 flex flex-col transform transition-transform duration-300 font-['Cairo','Tajawal',sans-serif] ${
-          isOpen ? 'translate-x-0' : 'translate-x-full'
+          isOpen ? 'translate-x-0' : 'translate-x-full pointer-events-none invisible'
         }`}
       >
         {/* Top Close Bar + أ) Shop Header */}
         <div className="bg-[#0A192F] p-4 border-b border-[#C9A227]/30 relative shrink-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose()}
             aria-label="إغلاق القائمة"
             className="absolute top-3 left-3 w-8 h-8 rounded-lg bg-[#112240] border border-[#C9A227]/30 text-[#C9A227] hover:bg-[#C9A227]/15 flex items-center justify-center text-sm font-bold cursor-pointer"
           >

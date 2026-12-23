@@ -13,6 +13,7 @@ export interface ProTraderActivityViewProps {
   onOpenDrawer: () => void;
   onOpenMoreMenu: () => void;
   onOpenUnitsModal?: () => void;
+  onNavigate?: (route: string) => void;
 }
 
 interface InventoryRow {
@@ -99,6 +100,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   onOpenDrawer,
   onOpenMoreMenu,
   onOpenUnitsModal,
+  onNavigate,
 }) => {
   const cleanSlug = (activeSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
@@ -437,7 +439,10 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
     }
   };
 
-  const handleQuickAction = (label: string) => {
+  const handleQuickAction = (label: string, route?: string) => {
+    if (route && onNavigate) {
+      onNavigate(route);
+    }
     showToast('info', `تم اختيار إجراء: ${label}`);
   };
 
@@ -447,7 +452,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   return (
     <div
       dir="rtl"
-      className="bg-[#0A192F] min-h-screen text-white pb-10 font-['Cairo','Tajawal',sans-serif]"
+      className="bg-[#0A192F] min-h-screen overflow-y-auto text-white pb-10 font-['Cairo','Tajawal',sans-serif]"
     >
       {/* Internal Toast */}
       {toast && (
@@ -472,7 +477,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={onOpenDrawer}
+              onClick={() => onOpenDrawer()}
               aria-label="فتح القائمة الجانبية"
               className="w-10 h-10 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/15 flex items-center justify-center text-lg font-bold cursor-pointer"
             >
@@ -523,7 +528,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
 
             <button
               type="button"
-              onClick={onOpenMoreMenu}
+              onClick={() => onOpenMoreMenu()}
               aria-label="المزيد"
               className="w-9 h-9 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/15 flex items-center justify-center text-lg font-bold cursor-pointer"
             >
@@ -562,21 +567,21 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleQuickAction('المبيعات')}
+              onClick={() => handleQuickAction('المبيعات', '/pro-trader/sales')}
               className="bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition-colors cursor-pointer"
             >
               🛒 المبيعات
             </button>
             <button
               type="button"
-              onClick={handleQuickBackup}
+              onClick={() => handleQuickBackup()}
               className="bg-[#112240] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition-colors cursor-pointer"
             >
               💾 النسخ الاحتياطي
             </button>
             <button
               type="button"
-              onClick={() => handleQuickAction('المشتريات')}
+              onClick={() => handleQuickAction('المشتريات', '/pro-trader/purchases')}
               className="bg-[#112240] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition-colors cursor-pointer"
             >
               📦 المشتريات
@@ -648,28 +653,28 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
                 <div className="bg-[#112240] border border-[#C9A227]/30 rounded-xl p-4 grid grid-cols-2 gap-2 content-center">
                   <button
                     type="button"
-                    onClick={() => handleQuickAction('تحصيل عملاء (سند قبض)')}
+                    onClick={() => handleQuickAction('تحصيل عملاء (سند قبض)', '/pro-trader/receipt')}
                     className="px-2 py-2 rounded-lg bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 text-[11px] font-bold cursor-pointer"
                   >
                     📥 سند قبض
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQuickAction('سداد موردين (سند صرف)')}
+                    onClick={() => handleQuickAction('سداد موردين (سند صرف)', '/pro-trader/payment')}
                     className="px-2 py-2 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 text-[11px] font-bold cursor-pointer"
                   >
                     📤 سند صرف
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQuickAction('مرتجع مبيعات')}
+                    onClick={() => handleQuickAction('مرتجع مبيعات', '/pro-trader/sales-returns')}
                     className="px-2 py-2 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-white hover:border-[#C9A227] text-[11px] font-semibold cursor-pointer"
                   >
                     ↩️ مرتجع مبيعات
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQuickAction('مرتجع مشتريات')}
+                    onClick={() => handleQuickAction('مرتجع مشتريات', '/pro-trader/purchase-returns')}
                     className="px-2 py-2 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-white hover:border-[#C9A227] text-[11px] font-semibold cursor-pointer"
                   >
                     ↩️ مرتجع مشتريات
@@ -806,12 +811,14 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
         )}
       </main>
 
-      {/* Units & Currencies Modal */}
-      <UnitsCurrenciesModal
-        isOpen={isUnitsModalOpen}
-        onClose={() => setIsUnitsModalOpen(false)}
-        activeSlug={cleanSlug}
-      />
+      {/* Units & Currencies Modal (fallback when parent does not manage it) */}
+      {!onOpenUnitsModal && (
+        <UnitsCurrenciesModal
+          isOpen={isUnitsModalOpen}
+          onClose={() => setIsUnitsModalOpen(false)}
+          activeSlug={cleanSlug}
+        />
+      )}
     </div>
   );
 };

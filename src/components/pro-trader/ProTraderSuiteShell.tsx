@@ -22,7 +22,38 @@ interface ToastState {
   message: string;
 }
 
-type ProTraderView = 'activity' | 'guide' | 'balance' | 'backup';
+type ProTraderView =
+  | 'activity'
+  | 'guide'
+  | 'balance'
+  | 'backup'
+  | 'sales'
+  | 'purchases'
+  | 'customers'
+  | 'suppliers'
+  | 'cashbox'
+  | 'pnl'
+  | 'receipt'
+  | 'payment'
+  | 'sales-returns'
+  | 'purchase-returns';
+
+const VIEW_LABELS_AR: Record<ProTraderView, string> = {
+  activity: 'تقارير النشاط',
+  guide: '📖 دليل الاستخدام',
+  balance: '📊 الميزانية العمومية',
+  backup: '💾 النسخ الاحتياطي',
+  sales: '🛒 المبيعات',
+  purchases: '📦 المشتريات',
+  customers: '👥 العملاء',
+  suppliers: '🏭 الموردون',
+  cashbox: '💰 الصندوق',
+  pnl: '📊 الإيرادات والمصروفات والصافي',
+  receipt: '📥 سند قبض (تحصيل عملاء)',
+  payment: '📤 سند صرف (سداد موردين)',
+  'sales-returns': '↩️ مرتجع مبيعات',
+  'purchase-returns': '↩️ مرتجع مشتريات',
+};
 
 export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) => {
   const navigate = useNavigate();
@@ -74,8 +105,20 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      document.body.style.overflow = '';
     };
   }, []);
+
+  useEffect(() => {
+    if (isDrawerOpen || isUnitsModalOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [isDrawerOpen, isUnitsModalOpen]);
 
   useEffect(() => {
     let mounted = true;
@@ -110,20 +153,46 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     (route: string) => {
       setIsDrawerOpen(false);
       const cleanRoute = (route || '').toLowerCase();
-      if (cleanRoute.includes('guide')) {
-        setCurrentView('guide');
-        showToast('info', 'تم فتح دليل الاستخدام');
+      let nextView: ProTraderView = 'activity';
+
+      if (cleanRoute.includes('sales-returns') || cleanRoute.includes('sales_return')) {
+        nextView = 'sales-returns';
+      } else if (cleanRoute.includes('purchase-returns') || cleanRoute.includes('purchase_return')) {
+        nextView = 'purchase-returns';
+      } else if (cleanRoute.includes('sales')) {
+        nextView = 'sales';
+      } else if (cleanRoute.includes('purchases')) {
+        nextView = 'purchases';
+      } else if (cleanRoute.includes('customers')) {
+        nextView = 'customers';
+      } else if (cleanRoute.includes('suppliers') || cleanRoute.includes('vendors')) {
+        nextView = 'suppliers';
+      } else if (cleanRoute.includes('cashbox')) {
+        nextView = 'cashbox';
+      } else if (cleanRoute.includes('pnl')) {
+        nextView = 'pnl';
+      } else if (cleanRoute.includes('receipt')) {
+        nextView = 'receipt';
+      } else if (cleanRoute.includes('payment')) {
+        nextView = 'payment';
+      } else if (cleanRoute.includes('guide')) {
+        nextView = 'guide';
       } else if (cleanRoute.includes('balance')) {
-        setCurrentView('balance');
-        showToast('info', 'تم فتح ملخص الميزانية العمومية');
+        nextView = 'balance';
       } else if (cleanRoute.includes('backup')) {
-        setCurrentView('backup');
-        showToast('info', 'قسم النسخ الاحتياطي');
+        nextView = 'backup';
       } else {
-        setCurrentView('activity');
-        if (cleanRoute && cleanRoute !== '/pro-trader') {
-          showToast('info', `القسم المحدد: ${route}`);
-        }
+        nextView = 'activity';
+      }
+
+      setCurrentView(nextView);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      if (nextView !== 'activity') {
+        showToast('info', `تم فتح قسم: ${VIEW_LABELS_AR[nextView]}`);
+      } else if (cleanRoute && cleanRoute !== '/pro-trader') {
+        showToast('info', `القسم المحدد: ${route}`);
       }
     },
     [showToast]
@@ -179,7 +248,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
 
   return (
     <div
-      className="min-h-screen bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen overflow-y-auto bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
       data-package={packageSlug}
       data-app-mode={appMode ? '1' : '0'}
@@ -236,21 +305,30 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       {!loading && entitlement?.hasAccess && (
         <>
           {currentView !== 'activity' && (
-            <div className="bg-[#112240] border-b border-[#C9A227]/30 px-4 py-2.5 flex items-center justify-between gap-2 max-w-7xl mx-auto">
+            <div className="bg-[#112240] border-b border-[#C9A227]/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 max-w-7xl mx-auto">
               <span className="text-xs font-bold text-[#C9A227]">
-                {currentView === 'guide'
-                  ? '📖 وضع دليل الاستخدام'
-                  : currentView === 'balance'
-                  ? '📊 وضع الميزانية العمومية'
-                  : '💾 وضع النسخ الاحتياطي'}
+                {VIEW_LABELS_AR[currentView]}
               </span>
-              <button
-                type="button"
-                onClick={() => setCurrentView('activity')}
-                className="px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 text-xs font-bold cursor-pointer"
-              >
-                العودة لتقارير النشاط
-              </button>
+              <div className="flex items-center gap-2">
+                {tenantSlug && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(`/erp?tenant=${encodeURIComponent(tenantSlug)}`)
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 text-xs font-bold cursor-pointer"
+                  >
+                    فتح في النظام الكامل
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('activity')}
+                  className="px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 text-xs font-bold cursor-pointer"
+                >
+                  العودة لتقارير النشاط
+                </button>
+              </div>
             </div>
           )}
 
@@ -261,6 +339,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             onOpenDrawer={() => setIsDrawerOpen(true)}
             onOpenMoreMenu={() => setIsMoreMenuOpen((prev) => !prev)}
             onOpenUnitsModal={() => setIsUnitsModalOpen(true)}
+            onNavigate={handleNavigate}
           />
 
           {/* ProTraderDrawer */}
