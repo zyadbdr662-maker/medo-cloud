@@ -103,22 +103,14 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   }, []);
 
   useEffect(() => {
+    document.body.style.overflow = 'auto';
+    document.documentElement.style.overflow = 'auto';
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
     };
   }, []);
-
-  useEffect(() => {
-    if (isDrawerOpen || isUnitsModalOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isDrawerOpen, isUnitsModalOpen]);
 
   useEffect(() => {
     let mounted = true;
@@ -149,68 +141,19 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     };
   }, [tenantSlug, branchId]);
 
-  const handleNavigate = useCallback(
-    (route: string) => {
-      setIsDrawerOpen(false);
-      const cleanRoute = (route || '').toLowerCase();
-      let nextView: ProTraderView = 'activity';
-
-      if (cleanRoute.includes('sales-returns') || cleanRoute.includes('sales_return')) {
-        nextView = 'sales-returns';
-      } else if (cleanRoute.includes('purchase-returns') || cleanRoute.includes('purchase_return')) {
-        nextView = 'purchase-returns';
-      } else if (cleanRoute.includes('sales')) {
-        nextView = 'sales';
-      } else if (cleanRoute.includes('purchases')) {
-        nextView = 'purchases';
-      } else if (cleanRoute.includes('customers')) {
-        nextView = 'customers';
-      } else if (cleanRoute.includes('suppliers') || cleanRoute.includes('vendors')) {
-        nextView = 'suppliers';
-      } else if (cleanRoute.includes('cashbox')) {
-        nextView = 'cashbox';
-      } else if (cleanRoute.includes('pnl')) {
-        nextView = 'pnl';
-      } else if (cleanRoute.includes('receipt')) {
-        nextView = 'receipt';
-      } else if (cleanRoute.includes('payment')) {
-        nextView = 'payment';
-      } else if (cleanRoute.includes('guide')) {
-        nextView = 'guide';
-      } else if (cleanRoute.includes('balance')) {
-        nextView = 'balance';
-      } else if (cleanRoute.includes('backup')) {
-        nextView = 'backup';
-      } else {
-        nextView = 'activity';
-      }
-
-      setCurrentView(nextView);
-      if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-      if (nextView !== 'activity') {
-        showToast('info', `تم فتح قسم: ${VIEW_LABELS_AR[nextView]}`);
-      } else if (cleanRoute && cleanRoute !== '/pro-trader') {
-        showToast('info', `القسم المحدد: ${route}`);
-      }
-    },
-    [showToast]
-  );
-
   const handleMoreAction = useCallback(
     (action: string) => {
       setIsMoreMenuOpen(false);
       try {
         switch (action) {
           case 'restore_backup':
-            showToast('info', 'استرجاع النسخة الاحتياطية — قريباً');
+            navigate('/settings/backup');
             break;
           case 'set_tax_discount':
             showToast('info', 'الإعدادات الضريبية والخصم — قريباً');
             break;
           case 'year_end_close':
-            showToast('info', 'الإغلاق السنوي — قريباً');
+            navigate('/accounting');
             break;
           case 'change_password':
             showToast('info', 'تغيير كلمة المرور — قريباً');
@@ -224,7 +167,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             showToast('success', '✅ تم إخفاء قائمة الدخل');
             break;
           case 'show_instructions':
-            setCurrentView('guide');
+            navigate('/help');
             break;
           case 'logout':
             navigate('/login');
@@ -248,7 +191,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
 
   return (
     <div
-      className="min-h-screen overflow-y-auto bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
       data-package={packageSlug}
       data-app-mode={appMode ? '1' : '0'}
@@ -339,7 +282,6 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             onOpenDrawer={() => setIsDrawerOpen(true)}
             onOpenMoreMenu={() => setIsMoreMenuOpen((prev) => !prev)}
             onOpenUnitsModal={() => setIsUnitsModalOpen(true)}
-            onNavigate={handleNavigate}
           />
 
           {/* ProTraderDrawer */}
@@ -348,7 +290,6 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             onClose={() => setIsDrawerOpen(false)}
             tenantSlug={tenantSlug}
             branchId={branchId}
-            onNavigate={handleNavigate}
           />
 
           {/* ProTraderMoreMenu */}

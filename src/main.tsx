@@ -134,6 +134,31 @@ const ErpRoute: React.FC = () => {
   );
 };
 
+const ErpTabRedirect: React.FC<{ tab: string }> = ({ tab }) => {
+  const [searchParams] = useSearchParams();
+  const action = searchParams.get("action") || "";
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("medo_pending_erp_tab", tab);
+      if (action) {
+        sessionStorage.setItem("medo_pending_erp_action", action);
+      }
+      const dispatchTab = () => {
+        window.dispatchEvent(new CustomEvent("navigate_app_tab", { detail: tab }));
+      };
+      // لا نلغي المؤقتات عند تفكيك ErpTabRedirect لأن <Navigate to="/erp" /> يفككه فوراً
+      window.setTimeout(dispatchTab, 180);
+      window.setTimeout(dispatchTab, 500);
+      window.setTimeout(dispatchTab, 950);
+    } catch {
+      // ignore storage/event errors
+    }
+  }, [tab, action]);
+
+  return <Navigate to="/erp" replace />;
+};
+
 // حارس اعتراض الرابط المشفر قبل أن يصل إلى App.tsx
 if (typeof window !== "undefined") {
   const currentSearch = window.location.search;
@@ -211,6 +236,21 @@ root.render(
                 </ModuleErrorBoundary>
               }
             />
+            <Route path="/sales" element={<ErpTabRedirect tab="SALES_RETURNS" />} />
+            <Route path="/sales/returns" element={<ErpTabRedirect tab="SALES_RETURNS" />} />
+            <Route path="/purchases" element={<ErpTabRedirect tab="PURCHASES_RETURNS" />} />
+            <Route path="/purchases/returns" element={<ErpTabRedirect tab="PURCHASES_RETURNS" />} />
+            <Route path="/customers" element={<ErpTabRedirect tab="CUSTOMERS_AR" />} />
+            <Route path="/suppliers" element={<ErpTabRedirect tab="VENDORS_AP" />} />
+            <Route path="/treasury" element={<ErpTabRedirect tab="CASH_AND_BANK" />} />
+            <Route path="/inventory" element={<ErpTabRedirect tab="INVENTORY" />} />
+            <Route path="/accounting" element={<ErpTabRedirect tab="JOURNAL_ENTRIES" />} />
+            <Route path="/accounting/balance-sheet" element={<ErpTabRedirect tab="FINANCIAL_REPORTS" />} />
+            <Route path="/reports" element={<ErpTabRedirect tab="FINANCIAL_REPORTS" />} />
+            <Route path="/vouchers/receipt" element={<ErpTabRedirect tab="VOUCHERS" />} />
+            <Route path="/vouchers/payment" element={<ErpTabRedirect tab="VOUCHERS" />} />
+            <Route path="/settings/backup" element={<ErpTabRedirect tab="SCHEDULED_BACKUP" />} />
+            <Route path="/help" element={<ErpTabRedirect tab="USER_MANUAL" />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/about" element={<AboutPage />} />

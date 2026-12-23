@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
 import {
@@ -7,13 +8,30 @@ import {
 } from '../../services/proTraderEntitlementService';
 import { UnitsCurrenciesModal } from './UnitsCurrenciesModal';
 
+const MODULE_ROUTES: Record<string, string> = {
+  sales: '/sales',
+  purchases: '/purchases',
+  customers: '/customers',
+  suppliers: '/suppliers',
+  treasury: '/treasury',
+  inventory: '/inventory',
+  accounting: '/accounting',
+  reports: '/reports',
+  backup: '/settings/backup',
+  receipt_voucher: '/vouchers/receipt',
+  payment_voucher: '/vouchers/payment',
+  sales_return: '/sales/returns',
+  purchases_return: '/purchases/returns',
+  balance_sheet: '/accounting/balance-sheet',
+  guide: '/help',
+};
+
 export interface ProTraderActivityViewProps {
   activeSlug: string;
   branchId: string;
   onOpenDrawer: () => void;
   onOpenMoreMenu: () => void;
   onOpenUnitsModal?: () => void;
-  onNavigate?: (route: string) => void;
 }
 
 interface InventoryRow {
@@ -100,8 +118,8 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   onOpenDrawer,
   onOpenMoreMenu,
   onOpenUnitsModal,
-  onNavigate,
 }) => {
+  const navigate = useNavigate();
   const cleanSlug = (activeSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
 
@@ -439,11 +457,13 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
     }
   };
 
-  const handleQuickAction = (label: string, route?: string) => {
-    if (route && onNavigate) {
-      onNavigate(route);
+  const handleQuickAction = (action: string) => {
+    const route = MODULE_ROUTES[action] || action;
+    if (route && route.startsWith('/')) {
+      navigate(route);
+    } else {
+      showToast('info', `الإجراء: ${action}`);
     }
-    showToast('info', `تم اختيار إجراء: ${label}`);
   };
 
   const daysLeft = entitlement?.daysLeft ?? null;
@@ -452,7 +472,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   return (
     <div
       dir="rtl"
-      className="bg-[#0A192F] min-h-screen overflow-y-auto text-white pb-10 font-['Cairo','Tajawal',sans-serif]"
+      className="p-4 pb-20 text-white font-['Cairo','Tajawal',sans-serif]"
     >
       {/* Internal Toast */}
       {toast && (
@@ -567,7 +587,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleQuickAction('المبيعات', '/pro-trader/sales')}
+              onClick={() => handleQuickAction('sales')}
               className="bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition-colors cursor-pointer"
             >
               🛒 المبيعات
@@ -581,7 +601,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => handleQuickAction('المشتريات', '/pro-trader/purchases')}
+              onClick={() => handleQuickAction('purchases')}
               className="bg-[#112240] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition-colors cursor-pointer"
             >
               📦 المشتريات
@@ -653,28 +673,28 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
                 <div className="bg-[#112240] border border-[#C9A227]/30 rounded-xl p-4 grid grid-cols-2 gap-2 content-center">
                   <button
                     type="button"
-                    onClick={() => handleQuickAction('تحصيل عملاء (سند قبض)', '/pro-trader/receipt')}
+                    onClick={() => handleQuickAction('receipt_voucher')}
                     className="px-2 py-2 rounded-lg bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 text-[11px] font-bold cursor-pointer"
                   >
                     📥 سند قبض
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQuickAction('سداد موردين (سند صرف)', '/pro-trader/payment')}
+                    onClick={() => handleQuickAction('payment_voucher')}
                     className="px-2 py-2 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 text-[11px] font-bold cursor-pointer"
                   >
                     📤 سند صرف
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQuickAction('مرتجع مبيعات', '/pro-trader/sales-returns')}
+                    onClick={() => handleQuickAction('sales_return')}
                     className="px-2 py-2 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-white hover:border-[#C9A227] text-[11px] font-semibold cursor-pointer"
                   >
                     ↩️ مرتجع مبيعات
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQuickAction('مرتجع مشتريات', '/pro-trader/purchase-returns')}
+                    onClick={() => handleQuickAction('purchases_return')}
                     className="px-2 py-2 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-white hover:border-[#C9A227] text-[11px] font-semibold cursor-pointer"
                   >
                     ↩️ مرتجع مشتريات
