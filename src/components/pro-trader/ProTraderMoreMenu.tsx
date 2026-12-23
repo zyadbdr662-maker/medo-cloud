@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
+import { restoreProTraderBackup } from '../../services/proTraderBackupService';
 
 export interface ProTraderMoreMenuProps {
   isOpen: boolean;
@@ -17,6 +18,9 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
   branchId,
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [restoring, setRestoring] = useState<boolean>(false);
+  const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -53,6 +57,21 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
     }
   };
 
+      const handleRestoreFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setRestoring(true);
+    setRestoreMsg('جاري استرجاع النسخة...');
+    const res = await restoreProTraderBackup(file, tenantSlug);
+    setRestoring(false);
+    if (res.success) {
+      setRestoreMsg('✅ تم استرجاع النسخة الاحتياطية بنجاح');
+    } else {
+      setRestoreMsg(`❌ ${res.error || 'فشل الاسترجاع'}`);
+    }
+  };
+
   return (
     <div
       ref={menuRef}
@@ -75,23 +94,47 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
         </button>
       </div>
 
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".BADR,.badr"
+        onChange={(e) => void handleRestoreFileChange(e)}
+        className="hidden"
+      />
+
+      {restoreMsg && (
+        <div className="px-3.5 py-2 bg-[#0A192F] border-b border-[#C9A227]/25 text-[11px] font-bold text-[#C9A227]">
+          {restoreMsg}
+        </div>
+      )}
+
       <ul className="py-1.5 divide-y divide-slate-700/40">
         {PRO_TRADER_CONFIG.moreMenuItems.map((item) => {
           const isLogout = item.action === 'logout';
+          const isRestore = item.action === 'restore_backup';
           return (
             <li key={item.id}>
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => handleSelectItem(item.action)}
-                className={`w-full flex items-center gap-3 px-4 py-2.5 text-right text-sm font-semibold hover:bg-[#0A192F]/60 transition-colors cursor-pointer ${
+                disabled={isRestore && restoring}
+                onClick={() => {
+                  if (isRestore && fileInputRef.current) {
+                    fileInputRef.current.click();
+                  } else {
+                    handleSelectItem(item.action);
+                  }
+                }}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 text-right text-sm font-semibold hover:bg-[#0A192F]/60 transition-colors cursor-pointer disabled:opacity-50 ${
                   isLogout ? 'text-red-300 hover:text-red-200' : 'text-white'
                 }`}
               >
                 <span className="text-[#C9A227] text-base shrink-0" aria-hidden="true">
                   {item.icon}
                 </span>
-                <span className="truncate">{item.labelAr}</span>
+                <span className="truncate">
+                  {isRestore && restoring ? 'جاري الاسترجاع...' : item.labelAr}
+                </span>
               </button>
             </li>
           );

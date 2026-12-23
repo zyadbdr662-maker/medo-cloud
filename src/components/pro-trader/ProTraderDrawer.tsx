@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
+import { exportProTraderBackup } from '../../services/proTraderBackupService';
 
 export interface ProTraderDrawerProps {
   isOpen: boolean;
@@ -240,83 +241,21 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
     if (backingUp) return;
     setBackingUp(true);
     try {
-      const backupPayload: Record<string, any> = {
-        package: PRO_TRADER_CONFIG.packageSlug,
-        tenant_slug: cleanSlug,
-        branch_id: cleanBranchId || null,
-        exported_at: new Date().toISOString(),
-        connection_mode: isOnlineActive ? 'online' : 'offline',
-        shop: tenantInfo,
-        tables: {} as Record<string, any[]>,
-        warnings: [] as string[],
-      };
-
-      if (cleanSlug && isOnlineActive) {
-        const coreTables = ['invoices', 'customers_ar', 'vendors', 'inventory'];
-        for (const table of coreTables) {
-          try {
-            let query = supabase
-              .from(table)
-              .select('*')
-              .eq('tenant_slug', cleanSlug);
-            if (cleanBranchId && table !== 'customers_ar' && table !== 'vendors') {
-              query = query.eq('branch_id', cleanBranchId);
-            }
-            const { data, error } = await query;
-            if (error) {
-              backupPayload.warnings.push(`${table}: ${error.message}`);
-            } else {
-              backupPayload.tables[table] = data || [];
-            }
-          } catch (tblErr: any) {
-            backupPayload.warnings.push(`${table}: ${tblErr?.message || 'خطأ غير متوقع'}`);
-          }
+      const result = await exportProTraderBackup(cleanSlug, cleanBranchId);
+      if (result.success && result.filename) {
+        const savedIso = result.exportedAt || new Date().toISOString();
+        setLastBackupAt(savedIso);
+        try {
+          localStorage.setItem(`medo_pro_trader_backup_${cleanSlug || 'default'}`, savedIso);
+        } catch {
+          // ignore storage quota errors
         }
-      }
-
-      const content = '\ufeff' + JSON.stringify(backupPayload, null, 2);
-      const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      const dateStamp = new Date().toISOString().slice(0, 10);
-      anchor.href = url;
-      anchor.download = `pro-trader-backup-${cleanSlug || 'shop'}-${dateStamp}.json`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
-
-      const savedIso = new Date().toISOString();
-      setLastBackupAt(savedIso);
-      try {
-        localStorage.setItem(`medo_pro_trader_backup_${cleanSlug || 'default'}`, savedIso);
-        const logKey = `medo_pro_trader_backup_history_${cleanSlug || 'default'}`;
-        const prevRaw = localStorage.getItem(logKey);
-        const prevList = prevRaw ? JSON.parse(prevRaw) : [];
-        const nextList = [
-          {
-            at: savedIso,
-            branch_id: cleanBranchId || null,
-            mode: isOnlineActive ? 'online' : 'offline',
-            warningsCount: backupPayload.warnings.length,
-          },
-          ...(Array.isArray(prevList) ? prevList.slice(0, 9) : []),
-        ];
-        localStorage.setItem(logKey, JSON.stringify(nextList));
-      } catch {
-        // ignore storage quota errors
-      }
-
-      if (backupPayload.warnings.length > 0) {
-        showToast(
-          'info',
-          `تم تصدير النسخة مع ${backupPayload.warnings.length} تحذير`
-        );
+        showToast('success', `✅ تم: ${result.filename}`);
       } else {
-        showToast('success', '✅ تم عمل وحفظ النسخة الاحتياطية بنجاح');
+        showToast('error', `❌ ${result.error || 'فشل تصدير النسخة الاحتياطية'}`);
       }
     } catch (err: any) {
-      showToast('error', `❌ فشل النسخ الاحتياطي: ${err?.message || 'خطأ غير متوقع'}`);
+      showToast('error', `❌ ${err?.message || 'خطأ غير متوقع'}`);
     } finally {
       setBackingUp(false);
     }

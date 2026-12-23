@@ -17,6 +17,7 @@ import { ProTraderSuppliersView } from './ProTraderSuppliersView';
 import { ProTraderTreasuryView } from './ProTraderTreasuryView';
 import { ProTraderAccountingView } from './ProTraderAccountingView';
 import { ProTraderReportsView } from './ProTraderReportsView';
+import { BiometricLoginModal } from './BiometricLoginModal';
 
 export interface ProTraderSuiteShellProps {
   packageSlug?: string;
@@ -113,6 +114,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
   const [isUnitsModalOpen, setIsUnitsModalOpen] = useState<boolean>(false);
+  const [isBiometricModalOpen, setIsBiometricModalOpen] = useState<boolean>(false);
   const [entitlement, setEntitlement] = useState<ProTraderEntitlement | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeView, setActiveView] = useState<ProTraderView>('home');
@@ -359,10 +361,17 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             <div className="flex flex-col gap-3">
               <button
                 type="button"
+                onClick={() => setIsBiometricModalOpen(true)}
+                className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
+              >
+                🔐 الدخول بالبصمة
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   window.location.href = '/';
                 }}
-                className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
+                className="w-full bg-[#0A192F] border border-[#C9A227]/50 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
               >
                 العودة للنظام
               </button>
@@ -458,6 +467,18 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
           )}
         </>
       )}
+
+      {/* Biometric Login Modal (available pre-gate and inside suite) */}
+      <BiometricLoginModal
+        isOpen={isBiometricModalOpen}
+        onClose={() => setIsBiometricModalOpen(false)}
+        tenantSlug={tenantSlug}
+        onSuccess={() => {
+          setIsBiometricModalOpen(false);
+          setEntitlement({ hasAccess: true });
+          showToast('success', '✅ تم التحقق بالبصمة وفتح النظام');
+        }}
+      />
     </div>
   );
 };
