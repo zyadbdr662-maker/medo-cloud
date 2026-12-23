@@ -1455,6 +1455,70 @@ export const PlanPoliciesTab: React.FC<{
         })}
       </div>
 
+      {/* باقات إضافية من جدول plan_configurations (مثل pro_trader_suite) */}
+      {(() => {
+        const standardKeys = new Set<string>(PLAN_TABS_ORDER as readonly string[]);
+        const extraPlans = Object.entries(planDbRows).filter(
+          ([key]) => !standardKeys.has(key.toUpperCase())
+        );
+        if (extraPlans.length === 0) return null;
+        return (
+          <div className="space-y-2.5">
+            <p className="text-xs font-bold text-[#C9A227]">
+              باقات مخصصة إضافية (من قاعدة البيانات)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {extraPlans.map(([planKey, dbRow]) => {
+                const planIdStr = String(dbRow?.id || dbRow?.plan_type || planKey);
+                const linkedCount = planModulesRows.filter(
+                  (pm) =>
+                    pm.included &&
+                    (pm.plan_id === planIdStr ||
+                      pm.plan_id.toUpperCase() === planKey.toUpperCase())
+                ).length;
+                const displayName =
+                  dbRow?.name_ar ||
+                  (planKey.toUpperCase().includes("PRO_TRADER")
+                    ? "نظام التاجر المحترف"
+                    : dbRow?.plan_type || planKey);
+                return (
+                  <div
+                    key={planKey}
+                    className="p-4 rounded-2xl border border-[#C9A227]/40 bg-[#112240] text-right shadow-md"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs font-black text-white">
+                        {displayName}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400" dir="ltr">
+                        {dbRow?.plan_type || planKey.toLowerCase()}
+                      </span>
+                    </div>
+                    <div className="flex items-center flex-wrap gap-1.5 mb-2">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full border bg-[#0A192F] border-[#C9A227]/40 text-[#C9A227] font-mono font-bold">
+                        {(Number(dbRow?.points_price) || 0).toLocaleString()} نقطة
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full border bg-[#0A192F] border-[#1E3A5F] text-slate-300 font-mono">
+                        {String(dbRow?.billing_cycle || "monthly")}
+                      </span>
+                      {Number(dbRow?.discount_percent) > 0 && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-950/60 border-emerald-500/40 text-emerald-300 font-mono">
+                          خصم {Number(dbRow.discount_percent)}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      الوحدات المربوطة في plan_modules:{" "}
+                      <strong className="text-[#C9A227] font-mono">{linkedCount}</strong>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* تسعير الباقة بالنقاط (plan_modules + discount_percent + billing_cycle) */}
       <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-5 shadow-lg space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#1E3A5F] pb-4">

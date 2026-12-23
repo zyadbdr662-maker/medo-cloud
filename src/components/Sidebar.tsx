@@ -41,7 +41,8 @@ import {
   ShieldCheck,
   KeyRound,
 } from "lucide-react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
+import { useActiveBranch } from "../hooks/useActiveBranch";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { EdgeSwipeHandler } from "./EdgeSwipeHandler";
 import { EdgeHandle } from "./EdgeHandle";
@@ -404,6 +405,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   } = useAuth();
   const effectiveRole = userRole || authRole;
   const normalizedEffectiveRole = normalizeRoleName(effectiveRole);
+  const { activeBranchId, activeSlug: branchActiveSlug } = useActiveBranch();
+  const isProTraderOwnerOrAdmin =
+    normalizedEffectiveRole === "admin" ||
+    allowedModules.includes("*");
   const canAccessAdminBilling =
     !normalizedEffectiveRole ||
     normalizedEffectiveRole === "admin" ||
@@ -990,6 +995,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             );
           })}
+
+          {isProTraderOwnerOrAdmin && (
+            <div className="pt-2 mt-2 border-t border-[#C9A227]/25">
+              <Link
+                to={`/pro-trader?package=pro_trader_suite&tenant=${encodeURIComponent(
+                  activeTenantSlug || branchActiveSlug || ""
+                )}&branch=${encodeURIComponent(activeBranchId || "")}&app_mode=1`}
+                onClick={() => handleCloseDrawer()}
+                className="flex items-center gap-3 px-4 py-2.5 text-[#C9A227] hover:bg-[#C9A227]/10 border border-[#C9A227]/30 rounded-lg transition font-bold text-xs sm:text-sm"
+                title="نظام التاجر المحترف"
+              >
+                <span className="text-lg shrink-0" aria-hidden="true">
+                  🏪
+                </span>
+                {!isActuallyCollapsed && (
+                  <span className="truncate">نظام التاجر المحترف</span>
+                )}
+              </Link>
+            </div>
+          )}
         </nav>
 
         {/* Footer */}
