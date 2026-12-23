@@ -3,14 +3,18 @@ import {
   AlertTriangle,
   ArrowDownCircle,
   BookOpen,
+  Check,
   CheckCircle2,
+  Copy,
   Cpu,
   Download,
   Lock,
   MessageCircle,
+  MessageSquareText,
   RefreshCw,
   Scale,
   Search,
+  Send,
   Unlock,
   Upload,
   Users,
@@ -19,10 +23,12 @@ import {
 import { useActiveBranch } from "../../hooks/useActiveBranch";
 import {
   WHATSAPP_TEMPLATES,
+  buildShareLinks,
   buildWhatsAppUrl,
   exportArBackupJson,
   exportArCustomersToCsvBom,
   fetchCustomersArData,
+  normalizePhoneForShareLinks,
   recordAiIncomeBridgeAllocation,
   recordWhatsAppTemplateContact,
   toggleCustomerArCreditBlock,
@@ -94,6 +100,8 @@ export const CustomersReceivablesSuite: React.FC = () => {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [settlementCustomer, setSettlementCustomer] = useState<CustomerArRecord | null>(null);
   const [expandedWaCustomerId, setExpandedWaCustomerId] = useState<string | null>(null);
+  const [selectedShareTemplateKey, setSelectedShareTemplateKey] = useState<WhatsAppTemplateKey>("BARTER_OFFER");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -318,13 +326,24 @@ export const CustomersReceivablesSuite: React.FC = () => {
   const handleSendWhatsApp = async (customer: CustomerArRecord, templateKey: WhatsAppTemplateKey) => {
     const tpl = WHATSAPP_TEMPLATES.find((t) => t.key === templateKey);
     if (!tpl) return;
-    const url = buildWhatsAppUrl(customer.phone_normalized, tpl.buildMessage(customer));
-    if (!url) {
+    const links = buildShareLinks(customer.phone_normalized || customer.phone_raw, tpl.buildMessage(customer));
+    if (!links.whatsappUrl) {
       setNotice({
         type: "ERROR",
-        text: `لا يمكن الإرسال عبر واتساب للعميل (${customer.name_ar}) لعدم توفر رقم هاتف صالح.`,
+        text: `لا يمكن الإرسال عبر واتساب للعميل (${customer.name_ar}) لعدم توفر رقم هاتف يمني صالح — يمكنك نسخ الرسالة أو المشاركة العامة عبر تيليجرام.`,
       });
       return;
+    }
+    // فتح واتساب مباشرة ومزامنة الحدث قبل أي await لمنع حظر النافذة أو التعليق
+    const opened = window.open(links.whatsappUrl, "_blank", "noopener,noreferrer");
+    if (!opened) {
+      const link = document.createElement("a");
+      link.href = links.whatsappUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     }
     const { error } = await recordWhatsAppTemplateContact(
       activeSlug,
@@ -337,13 +356,71 @@ export const CustomersReceivablesSuite: React.FC = () => {
     } else {
       void loadAll();
     }
+  };
+
+  const handleShareTelegram = (customer: CustomerArRecord, templateKey: WhatsAppTemplateKey) => {
+    const tpl = WHATSAPP_TEMPLATES.find((t) => t.key === templateKey);
+    if (!tpl) return;
+    const links = buildShareLinks(customer.phone_normalized || customer.phone_raw, tpl.buildMessage(customer));
+    const targetUrl = links.telegramShareUrl;
+    const opened = window.open(targetUrl, "_blank", "noopener,noreferrer");
+    if (!opened) {
+      const link = document.createElement("a");
+      link.href = targetUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+    setNotice({ type: "INFO", text: `تم تجهيز مشاركة قالب (${tpl.shortLabel}) عبر تيليجرام.` });
+  };
+
+  const handleSendSms = (customer: CustomerArRecord, templateKey: WhatsAppTemplateKey) => {
+    const tpl = WHATSAPP_TEMPLATES.find((t) => t.key === templateKey);
+    if (!tpl) return;
+    const links = buildShareLinks(customer.phone_normalized || customer.phone_raw, tpl.buildMessage(customer));
+    if (!links.smsUrl) {
+      setNotice({
+        type: "ERROR",
+        text: `لا يمكن فتح الرسائل النصية (SMS) للعميل (${customer.name_ar}) لعدم توفر رقم هاتف صالح.`,
+      });
+      return;
+    }
     const link = document.createElement("a");
-    link.href = url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
+    link.href = links.smsUrl;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    void recordWhatsAppTemplateContact(activeSlug, activeBranchId, customer, templateKey).then(({ error }) => {
+      if (error) setNotice({ type: "ERROR", text: error });
+    });
+  };
+
+  const handleCopyTemplateText = async (customer: CustomerArRecord, templateKey: WhatsAppTemplateKey) => {
+    const tpl = WHATSAPP_TEMPLATES.find((t) => t.key === templateKey);
+    if (!tpl) return;
+    const message = tpl.buildMessage(customer);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(message);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = message;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      const key = `${customer.id}:${templateKey}`;
+      setCopiedKey(key);
+      setNotice({ type: "SUCCESS", text: `تم نسخ نص قالب (${tpl.shortLabel}) للعميل (${customer.name_ar}).` });
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2500);
+    } catch (err: any) {
+      setNotice({ type: "ERROR", text: `تعذر نسخ النص تلقائياً: ${err?.message || String(err)}` });
+    }
   };
 
   const handleSaveAiBridge = async (e: React.FormEvent) => {
@@ -605,7 +682,8 @@ export const CustomersReceivablesSuite: React.FC = () => {
                   </tr>
                 ) : (
                   filteredCustomers.slice(0, 150).map((c) => {
-                    const hasPhone = Boolean(c.phone_normalized);
+                    const cleanedSharePhone = normalizePhoneForShareLinks(c.phone_normalized || c.phone_raw);
+                    const hasPhone = Boolean(cleanedSharePhone);
                     const cs = caseByCustomerId.get(c.id);
                     const isWaOpen = expandedWaCustomerId === c.id;
                     return (
@@ -659,20 +737,23 @@ export const CustomersReceivablesSuite: React.FC = () => {
                             <div className="flex flex-col gap-1">
                               <button
                                 type="button"
-                                disabled={!hasPhone}
-                                title={!hasPhone ? "رقم الهاتف مفقود — أضف رقماً لتفعيل واتساب" : "عرض القوالب الخمسة"}
-                                onClick={() => setExpandedWaCustomerId(isWaOpen ? null : c.id)}
-                                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 w-fit ${
+                                title={
                                   hasPhone
-                                    ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60 cursor-pointer"
-                                    : "bg-slate-800/60 border-slate-600/50 text-slate-500 cursor-not-allowed"
+                                    ? "فتح قوالب المقايضة والتحصيل وأزرار المشاركة الفورية"
+                                    : "رقم الهاتف مفقود — يمكنك النسخ أو المشاركة العامة عبر تيليجرام"
+                                }
+                                onClick={() => setExpandedWaCustomerId(isWaOpen ? null : c.id)}
+                                className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 w-fit cursor-pointer transition-colors ${
+                                  hasPhone
+                                    ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60"
+                                    : "bg-[#0A192F] border-amber-500/40 text-amber-200 hover:border-[#C9A227]"
                                 }`}
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
-                                قوالب واتساب (5)
+                                قوالب المشاركة (5)
                               </button>
                               {!hasPhone && (
-                                <span className="text-[10px] text-rose-300">معطّل: رقم الهاتف مفقود</span>
+                                <span className="text-[10px] text-rose-300">واتساب/SMS معطّل: هاتف مفقود</span>
                               )}
                             </div>
                           </td>
@@ -701,27 +782,114 @@ export const CustomersReceivablesSuite: React.FC = () => {
                             </div>
                           </td>
                         </tr>
-                        {isWaOpen && hasPhone && (
-                          <tr className="bg-[#0A192F]">
-                            <td colSpan={6} className="p-3">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-[11px] font-bold text-[#C9A227] ml-2">
-                                  اختر قالب واتساب ({c.phone_normalized}):
-                                </span>
-                                {WHATSAPP_TEMPLATES.map((tpl) => (
+                        {isWaOpen && (() => {
+                          const activeTpl =
+                            WHATSAPP_TEMPLATES.find((t) => t.key === selectedShareTemplateKey) ||
+                            WHATSAPP_TEMPLATES[2];
+                          const previewMessage = activeTpl.buildMessage(c);
+                          const isCopiedHere = copiedKey === `${c.id}:${activeTpl.key}`;
+                          return (
+                            <tr className="bg-[#0A192F]">
+                              <td colSpan={6} className="p-3 sm:p-4 space-y-3">
+                                {!hasPhone && (
+                                  <div className="p-2.5 rounded-lg bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-2">
+                                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+                                    <span>
+                                      تنبيه: رقم الهاتف مفقود أو غير صالح — تم تعطيل الإرسال المباشر (واتساب / SMS). يمكنك استخدام «تيليجرام (مشاركة عامة)» أو «نسخ النص».
+                                    </span>
+                                  </div>
+                                )}
+
+                                {/* اختيار القالب من القوالب الخمسة */}
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[11px] font-bold text-[#C9A227] ml-1">
+                                    اختر القالب {hasPhone ? `(+${cleanedSharePhone})` : "(بدون رقم)"}:
+                                  </span>
+                                  {WHATSAPP_TEMPLATES.map((tpl) => {
+                                    const isSelected = tpl.key === activeTpl.key;
+                                    return (
+                                      <button
+                                        key={tpl.key}
+                                        type="button"
+                                        onClick={() => setSelectedShareTemplateKey(tpl.key)}
+                                        className={`min-h-[34px] px-3 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                                          isSelected
+                                            ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227]"
+                                            : `bg-[#112240] ${tpl.toneClass}`
+                                        }`}
+                                      >
+                                        {tpl.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                {/* معاينة سريعة للرسالة */}
+                                <div className="p-2.5 rounded-lg bg-[#112240] border border-[#1E3A8A]/60 text-[11px] text-slate-200 whitespace-pre-line leading-relaxed">
+                                  {previewMessage}
+                                </div>
+
+                                {/* شريط أزرار المشاركة الفورية بضغطة زر */}
+                                <div className="flex flex-wrap gap-2" dir="rtl">
                                   <button
-                                    key={tpl.key}
                                     type="button"
-                                    onClick={() => void handleSendWhatsApp(c, tpl.key)}
-                                    className={`min-h-[32px] px-3 rounded-lg border bg-[#112240] text-[11px] font-bold cursor-pointer transition-colors ${tpl.toneClass}`}
+                                    disabled={!hasPhone}
+                                    onClick={() => void handleSendWhatsApp(c, activeTpl.key)}
+                                    className={`min-h-[40px] px-4 rounded-lg text-xs font-bold inline-flex items-center gap-2 transition-colors ${
+                                      hasPhone
+                                        ? "bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/50 cursor-pointer"
+                                        : "bg-slate-800/70 text-slate-500 border border-slate-700 cursor-not-allowed"
+                                    }`}
                                   >
-                                    {tpl.label}
+                                    <MessageCircle className="w-4 h-4" />
+                                    <span>واتساب مباشر</span>
                                   </button>
-                                ))}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleShareTelegram(c, activeTpl.key)}
+                                    className="min-h-[40px] px-4 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border border-sky-400/50 text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                                  >
+                                    <Send className="w-4 h-4" />
+                                    <span>{hasPhone ? "تيليجرام" : "تيليجرام (مشاركة عامة)"}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={!hasPhone}
+                                    onClick={() => handleSendSms(c, activeTpl.key)}
+                                    className={`min-h-[40px] px-4 rounded-lg text-xs font-bold inline-flex items-center gap-2 transition-colors ${
+                                      hasPhone
+                                        ? "bg-[#112240] hover:bg-[#1E3A8A]/40 text-[#C9A227] border border-[#C9A227] cursor-pointer"
+                                        : "bg-slate-800/70 text-slate-500 border border-slate-700 cursor-not-allowed"
+                                    }`}
+                                  >
+                                    <MessageSquareText className="w-4 h-4" />
+                                    <span>رسالة نصية (SMS)</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyTemplateText(c, activeTpl.key)}
+                                    className="min-h-[40px] px-3.5 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/30 text-slate-200 border border-[#1E3A8A] text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                                  >
+                                    {isCopiedHere ? (
+                                      <>
+                                        <Check className="w-4 h-4 text-emerald-400" />
+                                        <span className="text-emerald-300">تم النسخ</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-4 h-4 text-[#C9A227]" />
+                                        <span>نسخ النص</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })()}
                       </React.Fragment>
                     );
                   })

@@ -108,6 +108,40 @@ export function normalizeYemeniPhone(raw: unknown): string | null {
   return null;
 }
 
+/**
+ * تنظيف وتوحيد رقم الهاتف اليمني لروابط المشاركة المباشرة (بدون + أو 00 أو مسافات)
+ * الناتج القياسي لليمن: 967XXXXXXXXX (12 رقماً)
+ */
+export function normalizePhoneForShareLinks(raw: unknown): string | null {
+  let digits = convertArabicDigitsToEnglish(raw).replace(/\D/g, "");
+  if (!digits) return null;
+
+  // إزالة 00 الدولية إن وُجدت
+  if (digits.startsWith("00967")) {
+    digits = digits.slice(2); // تصبح 967...
+  } else if (digits.startsWith("00")) {
+    digits = digits.slice(2);
+  }
+
+  // معالجة الأرقام المحلية اليمنية (07XXXXXXXX أو 9 أرقام)
+  if (digits.startsWith("07") && digits.length === 10) {
+    digits = `967${digits.slice(1)}`;
+  } else if (digits.startsWith("0") && digits.length === 10) {
+    digits = `967${digits.slice(1)}`;
+  } else if (digits.length === 9) {
+    digits = `967${digits}`;
+  }
+
+  // التحقق النهائي: رقم يمني 967 + 9 أرقام (12 رقماً) أو دولي صالح (10–15 رقماً)
+  if (digits.startsWith("967") && digits.length === 12) {
+    return digits;
+  }
+  if (digits.length >= 10 && digits.length <= 15 && !digits.startsWith("0")) {
+    return digits;
+  }
+  return null;
+}
+
 export function normalizeArabicKey(text: unknown): string {
   return convertArabicDigitsToEnglish(text)
     .trim()
@@ -582,11 +616,36 @@ export const WHATSAPP_TEMPLATES: {
   },
 ];
 
+export interface ShareLinksResult {
+  normalizedPhone: string | null;
+  isPhoneValid: boolean;
+  whatsappUrl: string | null;
+  telegramShareUrl: string;
+  telegramDirectUrl: string | null;
+  smsUrl: string | null;
+}
+
+export function buildShareLinks(rawPhone: unknown, message: string): ShareLinksResult {
+  const normalizedPhone = normalizePhoneForShareLinks(rawPhone);
+  const encodedText = encodeURIComponent(message || "");
+  const encodedPhoneOrEmpty = normalizedPhone
+    ? encodeURIComponent(`+${normalizedPhone}`)
+    : "";
+
+  return {
+    normalizedPhone,
+    isPhoneValid: Boolean(normalizedPhone),
+    whatsappUrl: normalizedPhone
+      ? `https://wa.me/${normalizedPhone}?text=${encodedText}`
+      : null,
+    telegramShareUrl: `https://t.me/share/url?url=${encodedPhoneOrEmpty}&text=${encodedText}`,
+    telegramDirectUrl: normalizedPhone ? `https://t.me/+${normalizedPhone}` : null,
+    smsUrl: normalizedPhone ? `sms:${normalizedPhone}?body=${encodedText}` : null,
+  };
+}
+
 export function buildWhatsAppUrl(phoneNormalized: string | null, message: string): string | null {
-  if (!phoneNormalized) return null;
-  const digits = phoneNormalized.replace(/[^\d]/g, "");
-  if (digits.length < 8) return null;
-  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+  return buildShareLinks(phoneNormalized, message).whatsappUrl;
 }
 
 export async function fetchCustomersArData(
