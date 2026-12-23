@@ -1,0 +1,139 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
+
+export interface ProTraderMoreMenuProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onAction: (action: string) => void;
+  tenantSlug: string;
+  branchId: string;
+}
+
+export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
+  isOpen,
+  onClose,
+  onAction,
+  tenantSlug,
+  branchId,
+}) => {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        onClose();
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const handleSelectItem = (action: string) => {
+    try {
+      onAction(action);
+    } catch (err) {
+      console.error('[ProTraderMoreMenu] action handler error:', err);
+    } finally {
+      onClose();
+    }
+  };
+
+  return (
+    <div
+      ref={menuRef}
+      dir="rtl"
+      role="menu"
+      aria-label="قائمة المزيد"
+      data-tenant={tenantSlug}
+      data-branch={branchId}
+      className="fixed top-14 left-4 w-72 max-w-[90vw] bg-[#112240] border border-[#C9A227]/30 rounded-lg shadow-xl z-[150] overflow-hidden font-['Cairo','Tajawal',sans-serif]"
+    >
+      <div className="px-3.5 py-2.5 bg-[#0A192F] border-b border-[#C9A227]/25 flex items-center justify-between">
+        <span className="text-xs font-bold text-[#C9A227]">المزيد من الإجراءات</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="إغلاق القائمة"
+          className="text-slate-300 hover:text-[#C9A227] text-xs px-1.5 py-0.5 rounded cursor-pointer"
+        >
+          ✕
+        </button>
+      </div>
+
+      <ul className="py-1.5 divide-y divide-slate-700/40">
+        {PRO_TRADER_CONFIG.moreMenuItems.map((item) => {
+          const isLogout = item.action === 'logout';
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => handleSelectItem(item.action)}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 text-right text-sm font-semibold hover:bg-[#0A192F]/60 transition-colors cursor-pointer ${
+                  isLogout ? 'text-red-300 hover:text-red-200' : 'text-white'
+                }`}
+              >
+                <span className="text-[#C9A227] text-base shrink-0" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span className="truncate">{item.labelAr}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+};
+
+export interface ProTraderMoreMenuButtonProps {
+  onAction: (action: string) => void;
+  tenantSlug: string;
+  branchId: string;
+}
+
+export const ProTraderMoreMenuButton: React.FC<ProTraderMoreMenuButtonProps> = ({
+  onAction,
+  tenantSlug,
+  branchId,
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+
+  return (
+    <div className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-label="المزيد"
+        aria-expanded={isOpen}
+        className="w-9 h-9 rounded-lg bg-[#112240] border border-[#C9A227]/30 hover:border-[#C9A227] text-[#C9A227] flex items-center justify-center text-lg font-bold transition-colors cursor-pointer"
+      >
+        ⋮
+      </button>
+      <ProTraderMoreMenu
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        onAction={onAction}
+        tenantSlug={tenantSlug}
+        branchId={branchId}
+      />
+    </div>
+  );
+};
+
+export default ProTraderMoreMenu;
