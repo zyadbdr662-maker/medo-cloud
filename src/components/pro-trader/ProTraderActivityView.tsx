@@ -12,6 +12,7 @@ export interface ProTraderActivityViewProps {
   branchId: string;
   onOpenDrawer: () => void;
   onOpenMoreMenu: () => void;
+  onOpenUnitsModal?: () => void;
 }
 
 interface InventoryRow {
@@ -97,6 +98,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   branchId,
   onOpenDrawer,
   onOpenMoreMenu,
+  onOpenUnitsModal,
 }) => {
   const cleanSlug = (activeSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
@@ -511,7 +513,13 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
 
             <button
               type="button"
-              onClick={() => setIsUnitsModalOpen(true)}
+              onClick={() => {
+                if (onOpenUnitsModal) {
+                  onOpenUnitsModal();
+                } else {
+                  setIsUnitsModalOpen(true);
+                }
+              }}
               className="px-3 py-2 rounded-lg bg-[#112240] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               ⚙️ الوحدات والعملات

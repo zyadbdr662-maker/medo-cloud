@@ -29,6 +29,7 @@ import { BranchesView } from "./components/BranchesView";
 import { BranchReportsView } from "./components/BranchReportsView";
 import { ModuleErrorBoundary } from "./components/common/ModuleErrorBoundary";
 import { PosPage } from "./pages/PosPage";
+import ProTraderPage from "./pages/ProTraderPage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
 
@@ -202,6 +203,14 @@ root.render(
               }
             />
             <Route path="/pos" element={<PosPage />} />
+            <Route
+              path="/pro-trader"
+              element={
+                <ModuleErrorBoundary moduleName="نظام التاجر المحترف">
+                  <ProTraderPage />
+                </ModuleErrorBoundary>
+              }
+            />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/about" element={<AboutPage />} />
