@@ -343,7 +343,6 @@ export const BranchReportsView: React.FC = () => {
         const { data: linesData, error: linesError } = await supabase
           .from("journal_lines")
           .select("*")
-          .eq("tenant_slug", activeSlug)
           .in("journal_id", entryIds);
 
         if (!linesError && Array.isArray(linesData)) {

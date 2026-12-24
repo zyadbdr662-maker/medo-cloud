@@ -65,21 +65,14 @@ export const ProTraderAccountingView: React.FC<ProTraderAccountingViewProps> = (
 
     const collectedErrors: string[] = [];
     try {
-      const [entriesRes, linesRes] = await Promise.all([
-        supabase
-          .from('journal_entries')
-          .select('*')
-          .eq('tenant_slug', tenantSlug)
-          .order('created_at', { ascending: false })
-          .limit(50),
-        supabase
-          .from('journal_lines')
-          .select('*')
-          .eq('tenant_slug', tenantSlug)
-          .order('created_at', { ascending: false })
-          .limit(50),
-      ]);
+      const entriesRes = await supabase
+        .from('journal_entries')
+        .select('*')
+        .eq('tenant_slug', tenantSlug)
+        .order('created_at', { ascending: false })
+        .limit(50);
 
+      let validEntryIds: string[] = [];
       if (entriesRes.error) {
         collectedErrors.push(`قيود اليومية (journal_entries): ${entriesRes.error.message}`);
         setEntries([]);
@@ -88,13 +81,24 @@ export const ProTraderAccountingView: React.FC<ProTraderAccountingViewProps> = (
           (r: any) => String(r.status || '').toLowerCase() !== 'cancelled'
         );
         setEntries(rows);
+        validEntryIds = rows.map((r: any) => String(r.id)).filter(Boolean);
       }
 
-      if (linesRes.error) {
-        collectedErrors.push(`بنود القيود (journal_lines): ${linesRes.error.message}`);
-        setLines([]);
+      if (validEntryIds.length > 0) {
+        const linesRes = await supabase
+          .from('journal_lines')
+          .select('*')
+          .in('journal_id', validEntryIds)
+          .limit(200);
+
+        if (linesRes.error) {
+          collectedErrors.push(`بنود القيود (journal_lines): ${linesRes.error.message}`);
+          setLines([]);
+        } else {
+          setLines(Array.isArray(linesRes.data) ? linesRes.data : []);
+        }
       } else {
-        setLines(Array.isArray(linesRes.data) ? linesRes.data : []);
+        setLines([]);
       }
 
       setErrors(collectedErrors);

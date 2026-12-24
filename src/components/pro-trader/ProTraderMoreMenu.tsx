@@ -6,6 +6,7 @@ export interface ProTraderMoreMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onAction: (action: string) => void;
+  onShowLogin?: () => void;
   tenantSlug: string;
   branchId: string;
 }
@@ -14,6 +15,7 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
   isOpen,
   onClose,
   onAction,
+  onShowLogin,
   tenantSlug,
   branchId,
 }) => {
@@ -141,6 +143,31 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
             </li>
           );
         })}
+        {onShowLogin && (
+          <li>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                try {
+                  localStorage.removeItem('pro_trader_authenticated');
+                  localStorage.removeItem('pro_trader_hide_login');
+                  sessionStorage.removeItem('pro_trader_authenticated');
+                } catch {
+                  // ignore storage errors
+                }
+                onClose();
+                onShowLogin();
+              }}
+              className="w-full min-h-[48px] flex items-center gap-3 px-4 py-2.5 text-right text-sm font-bold text-[#C9A227] hover:bg-[#C9A227]/10 transition-colors cursor-pointer"
+            >
+              <span className="text-base shrink-0" aria-hidden="true">
+                🔐
+              </span>
+              <span className="truncate">إظهار شاشة الدخول</span>
+            </button>
+          </li>
+        )}
         <li>
           <button
             type="button"
@@ -175,12 +202,14 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
 
 export interface ProTraderMoreMenuButtonProps {
   onAction: (action: string) => void;
+  onShowLogin?: () => void;
   tenantSlug: string;
   branchId: string;
 }
 
 export const ProTraderMoreMenuButton: React.FC<ProTraderMoreMenuButtonProps> = ({
   onAction,
+  onShowLogin,
   tenantSlug,
   branchId,
 }) => {
@@ -201,6 +230,7 @@ export const ProTraderMoreMenuButton: React.FC<ProTraderMoreMenuButtonProps> = (
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         onAction={onAction}
+        onShowLogin={onShowLogin}
         tenantSlug={tenantSlug}
         branchId={branchId}
       />

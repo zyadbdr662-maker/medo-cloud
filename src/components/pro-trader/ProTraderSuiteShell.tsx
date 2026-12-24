@@ -95,8 +95,8 @@ const ROUTE_MAP: Record<string, string> = {
   payment_voucher: '/treasury',
   inventory: '/inventory',
   accounting: '/accounting',
-  expenses: '/accounting',
-  expense: '/accounting',
+  expenses: '/expenses',
+  expense: '/expenses',
   pnl: '/accounting',
   reports: '/reports',
   balance: '/reports',
@@ -405,6 +405,18 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     [handleNavigate, showToast]
   );
 
+  const handleShowLogin = useCallback(() => {
+    try {
+      localStorage.removeItem('pro_trader_authenticated');
+      localStorage.removeItem('pro_trader_hide_login');
+      sessionStorage.removeItem('pro_trader_authenticated');
+    } catch {
+      // ignore storage errors
+    }
+    setAuthenticated(false);
+    setIsMoreMenuOpen(false);
+  }, []);
+
   const renderView = () => {
     switch (activeView) {
       case 'sales':
@@ -688,6 +700,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             isOpen={isMoreMenuOpen}
             onClose={() => setIsMoreMenuOpen(false)}
             onAction={handleMoreAction}
+            onShowLogin={handleShowLogin}
             tenantSlug={tenantSlug}
             branchId={branchId}
           />
