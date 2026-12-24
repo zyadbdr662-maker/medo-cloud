@@ -103,12 +103,27 @@ export const exportProTraderBackup = async (
 
 export interface ProTraderRestoreResult {
   success: boolean;
+  count?: number;
   restoredCounts?: Record<string, number>;
   warnings?: string[];
   error?: string;
 }
 
-export const restoreProTraderBackup = async (
+const findZipEntry = (
+  entries: Record<string, Uint8Array>,
+  targetName: string
+): Uint8Array | undefined => {
+  const lowerTarget = targetName.toLowerCase();
+  const direct = entries[targetName];
+  if (direct) return direct;
+  const matchedKey = Object.keys(entries).find((key) => {
+    const normalized = key.replace(/\\/g, '/').toLowerCase();
+    return normalized === lowerTarget || normalized.endsWith(`/${lowerTarget}`);
+  });
+  return matchedKey ? entries[matchedKey] : undefined;
+};
+
+export const importProTraderBackup = async (
   file: File,
   tenantSlug: string
 ): Promise<ProTraderRestoreResult> => {
@@ -121,26 +136,32 @@ export const restoreProTraderBackup = async (
   }
 
   try {
-    const buffer = new Uint8Array(await file.arrayBuffer());
-    const entries = unzipSync(buffer);
+    const buffer = await file.arrayBuffer();
+    const zip = unzipSync(new Uint8Array(buffer));
+    const msgpackEntry = findZipEntry(zip, 'data.msgpack');
+    const manifestEntry = findZipEntry(zip, 'manifest.json');
 
-    if (!entries['data.msgpack']) {
-      return { success: false, error: 'ملف النسخة الاحتياطية غير صالح (data.msgpack مفقود)' };
+    if (!msgpackEntry || !manifestEntry) {
+      return { success: false, error: 'صيغة الملف غير صالحة (data.msgpack أو manifest.json مفقود)' };
     }
 
-    if (entries['manifest.json']) {
-      const manifest = JSON.parse(strFromU8(entries['manifest.json']));
-      if (manifest?.format && manifest.format !== 'BADR') {
-        return { success: false, error: `تنسيق ملف غير مدعوم: ${manifest.format}` };
-      }
+    const manifest = JSON.parse(strFromU8(manifestEntry));
+    const formatValue = String(manifest?.format || '').trim().toUpperCase();
+    if (formatValue !== 'BADR') {
+      return { success: false, error: `ليس ملف BADR (${manifest?.format || 'غير معروف'})` };
     }
 
-    const decoded = decode(entries['data.msgpack']) as Record<string, any>;
+    const data = decode(msgpackEntry) as Record<string, any>;
+    if (!data || typeof data !== 'object') {
+      return { success: false, error: 'بيانات النسخة الاحتياطية فارغة أو غير صالحة' };
+    }
+
     const restoredCounts: Record<string, number> = {};
     const warnings: string[] = [];
+    let totalCount = 0;
 
     for (const table of BACKUP_TABLES) {
-      const rawRows = Array.isArray(decoded?.[table]) ? decoded[table] : [];
+      const rawRows = Array.isArray(data[table]) ? data[table] : [];
       if (rawRows.length === 0) {
         restoredCounts[table] = 0;
         continue;
@@ -157,16 +178,18 @@ export const restoreProTraderBackup = async (
         .upsert(scopedRows, { onConflict: 'id' });
 
       if (error) {
-        console.error(`restore ${table}:`, error.message);
+        console.error(table, error.message);
         warnings.push(`${table}: ${error.message}`);
         restoredCounts[table] = 0;
       } else {
         restoredCounts[table] = scopedRows.length;
+        totalCount += scopedRows.length;
       }
     }
 
     return {
       success: warnings.length < BACKUP_TABLES.length,
+      count: totalCount,
       restoredCounts,
       warnings: warnings.length > 0 ? warnings : undefined,
       error:
@@ -181,3 +204,6 @@ export const restoreProTraderBackup = async (
     };
   }
 };
+
+export const restoreProTraderBackup = importProTraderBackup;
+

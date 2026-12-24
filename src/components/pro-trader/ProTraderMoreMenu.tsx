@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
-import { restoreProTraderBackup } from '../../services/proTraderBackupService';
+import { importProTraderBackup } from '../../services/proTraderBackupService';
 
 export interface ProTraderMoreMenuProps {
   isOpen: boolean;
@@ -57,16 +57,17 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
     }
   };
 
-      const handleRestoreFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRestoreFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
     setRestoring(true);
     setRestoreMsg('جاري استرجاع النسخة...');
-    const res = await restoreProTraderBackup(file, tenantSlug);
+    const res = await importProTraderBackup(file, tenantSlug);
     setRestoring(false);
     if (res.success) {
-      setRestoreMsg('✅ تم استرجاع النسخة الاحتياطية بنجاح');
+      const count = typeof res.count === 'number' ? res.count : 0;
+      setRestoreMsg(`✅ تم استيراد ${count} سجل`);
     } else {
       setRestoreMsg(`❌ ${res.error || 'فشل الاسترجاع'}`);
     }
@@ -139,6 +140,20 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
             </li>
           );
         })}
+        <li>
+          <a
+            href="/download"
+            target="_blank"
+            rel="noopener noreferrer"
+            role="menuitem"
+            className="w-full flex items-center gap-3 px-4 py-2.5 text-right text-sm font-bold text-[#C9A227] hover:bg-[#C9A227]/10 transition-colors cursor-pointer"
+          >
+            <span className="text-base shrink-0" aria-hidden="true">
+              📱
+            </span>
+            <span className="truncate">تحميل التطبيق</span>
+          </a>
+        </li>
       </ul>
     </div>
   );

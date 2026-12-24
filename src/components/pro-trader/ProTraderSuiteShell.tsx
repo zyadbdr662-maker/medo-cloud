@@ -16,6 +16,7 @@ import { ProTraderCustomersView } from './ProTraderCustomersView';
 import { ProTraderSuppliersView } from './ProTraderSuppliersView';
 import { ProTraderTreasuryView } from './ProTraderTreasuryView';
 import { ProTraderAccountingView } from './ProTraderAccountingView';
+import { ProTraderExpensesView } from './ProTraderExpensesView';
 import { ProTraderReportsView } from './ProTraderReportsView';
 import { BiometricLoginModal } from './BiometricLoginModal';
 
@@ -40,6 +41,7 @@ type ProTraderView =
   | 'suppliers'
   | 'treasury'
   | 'accounting'
+  | 'expenses'
   | 'reports';
 
 const VIEW_ALIASES: Record<string, ProTraderView> = {
@@ -62,6 +64,8 @@ const VIEW_ALIASES: Record<string, ProTraderView> = {
   receipt_voucher: 'treasury',
   payment_voucher: 'treasury',
   accounting: 'accounting',
+  expenses: 'expenses',
+  expense: 'expenses',
   pnl: 'accounting',
   reports: 'reports',
   balance: 'reports',
@@ -79,6 +83,7 @@ const VIEW_LABELS_AR: Record<ProTraderView, string> = {
   suppliers: '🏭 الموردون',
   treasury: '💰 الصندوق والخزينة',
   accounting: '📒 القيود والمحاسبة',
+  expenses: '💸 المصروفات',
   reports: '📊 التقارير والميزانية',
 };
 
@@ -136,6 +141,19 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   const [activeView, setActiveView] = useState<ProTraderView>('home');
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasAutoOpenedBiometricRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (
+      !loading &&
+      entitlement?.hasAccess &&
+      !isLoginGatePassed &&
+      !hasAutoOpenedBiometricRef.current
+    ) {
+      hasAutoOpenedBiometricRef.current = true;
+      setIsBiometricModalOpen(true);
+    }
+  }, [loading, entitlement?.hasAccess, isLoginGatePassed]);
 
   const showToast = useCallback((type: ToastState['type'], message: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -307,6 +325,14 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       case 'accounting':
         return (
           <ProTraderAccountingView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
+      case 'expenses':
+        return (
+          <ProTraderExpensesView
             onBack={handleBack}
             tenantSlug={tenantSlug}
             branchId={branchId}

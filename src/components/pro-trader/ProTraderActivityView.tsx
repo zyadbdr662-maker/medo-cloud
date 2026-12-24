@@ -16,6 +16,7 @@ const INTERNAL_VIEW_MAP: Record<string, string> = {
   treasury: 'treasury',
   inventory: 'inventory',
   accounting: 'accounting',
+  expenses: 'expenses',
   reports: 'reports',
   backup: 'reports',
   receipt_voucher: 'treasury',
@@ -754,12 +755,16 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
                     {formatMoney(metrics.revenues)}
                   </p>
                 </div>
-                <div className="bg-[#112240] border border-rose-400/30 rounded-xl p-4">
+                <button
+                  type="button"
+                  onClick={() => handleQuickAction('expenses')}
+                  className="bg-[#112240] border border-rose-400/30 hover:border-rose-400 rounded-xl p-4 text-right cursor-pointer transition-colors"
+                >
                   <p className="text-xs text-rose-300 font-semibold mb-1">📉 المصروفات</p>
                   <p className="text-2xl font-bold text-white tabular-nums">
                     {formatMoney(metrics.expenses)}
                   </p>
-                </div>
+                </button>
                 <div className="bg-[#112240] border border-[#C9A227]/50 rounded-xl p-4">
                   <p className="text-xs text-[#C9A227] font-semibold mb-1">💰 الصافي</p>
                   <p

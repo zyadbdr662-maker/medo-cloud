@@ -31,6 +31,7 @@ const MAIN_MODULE_ITEMS = [
   { id: 'customers', label: 'العملاء', icon: '👥', route: 'customers' },
   { id: 'suppliers', label: 'الموردون', icon: '🏭', route: 'suppliers' },
   { id: 'cashbox', label: 'الصندوق', icon: '💰', route: 'treasury' },
+  { id: 'expenses', label: 'المصروفات', icon: '💸', route: 'expenses' },
   {
     id: 'pnl',
     label: 'الإيرادات والمصروفات والصافي',
@@ -487,8 +488,17 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
           </button>
         </div>
 
-        {/* ح) البصمة + عمل نسخة احتياطية BADR */}
+        {/* ح) تحميل التطبيق + البصمة + عمل نسخة احتياطية BADR */}
         <div className="p-3 bg-[#0A192F] border-t border-[#C9A227]/30 shrink-0 space-y-2">
+          <a
+            href="/download"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[#C9A227] hover:bg-[#C9A227]/10 border border-[#C9A227]/35 font-bold text-xs sm:text-sm transition-colors cursor-pointer"
+          >
+            <span className="text-lg" aria-hidden="true">📱</span>
+            <span>تحميل التطبيق</span>
+          </a>
           {onOpenBiometric && (
             <button
               type="button"
