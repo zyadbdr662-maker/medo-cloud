@@ -146,6 +146,8 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
         .toLowerCase();
       if (planKeyLower.includes("pro_trader")) {
         navigate("/pro-trader");
+      } else if (planKeyLower.includes("qat_farming")) {
+        navigate("/qat-farm");
       }
     } catch (err: any) {
       setFeedback({

@@ -30,6 +30,7 @@ import { BranchReportsView } from "./components/BranchReportsView";
 import { ModuleErrorBoundary } from "./components/common/ModuleErrorBoundary";
 import { PosPage } from "./pages/PosPage";
 import ProTraderPage from "./pages/ProTraderPage";
+import QatFarmPage from "./pages/QatFarmPage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
 
@@ -233,6 +234,14 @@ root.render(
               element={
                 <ModuleErrorBoundary moduleName="نظام التاجر المحترف">
                   <ProTraderPage />
+                </ModuleErrorBoundary>
+              }
+            />
+            <Route
+              path="/qat-farm"
+              element={
+                <ModuleErrorBoundary moduleName="نظام مزارع القات">
+                  <QatFarmPage />
                 </ModuleErrorBoundary>
               }
             />

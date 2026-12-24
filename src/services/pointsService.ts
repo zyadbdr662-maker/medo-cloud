@@ -652,7 +652,11 @@ export async function getActivePlans(): Promise<ActivePlanWithModules[]> {
           name_ar: String(
             row.name_ar ||
               row.name ||
-              (planTypeStr.includes("PRO_TRADER") ? "نظام التاجر المحترف" : undefined) ||
+              (planTypeStr.includes("PRO_TRADER")
+                ? "نظام التاجر المحترف"
+                : planTypeStr.includes("QAT_FARMING")
+                ? "نظام مزارع القات"
+                : undefined) ||
               fallbackMeta?.nameAr ||
               planTypeStr
           ),
