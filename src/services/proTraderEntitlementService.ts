@@ -14,10 +14,68 @@ export interface ProTraderEntitlement {
   planName?: string;
 }
 
+const resolveCurrentUserRole = async (explicitRole?: string): Promise<string> => {
+  if (explicitRole && explicitRole.trim()) {
+    return explicitRole.trim().toLowerCase();
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const directRole =
+        localStorage.getItem('mdo_user_role') ||
+        localStorage.getItem('medo_tenant_role') ||
+        localStorage.getItem('medo_user_branch_role') ||
+        localStorage.getItem('medo_allowed_modules_role') ||
+        '';
+      if (directRole.trim()) {
+        return directRole.trim().toLowerCase();
+      }
+
+      const authUserRaw = localStorage.getItem('medo_auth_user');
+      if (authUserRaw) {
+        const parsed = JSON.parse(authUserRaw);
+        const parsedRole = String(parsed?.role || '').trim().toLowerCase();
+        if (parsedRole) {
+          return parsedRole;
+        }
+      }
+    } catch {
+      // Ignore storage access or JSON parse issues
+    }
+  }
+
+  try {
+    const { data } = await supabase.auth.getUser();
+    const metaRole =
+      data?.user?.app_metadata?.role || data?.user?.user_metadata?.role || '';
+    return String(metaRole).trim().toLowerCase();
+  } catch {
+    return '';
+  }
+};
+
 export const checkProTraderEntitlement = async (
   activeSlug: string,
-  branchId?: string
+  branchId?: string,
+  userRole?: string
 ): Promise<ProTraderEntitlement> => {
+  const resolvedRole = await resolveCurrentUserRole(userRole);
+  if (
+    resolvedRole === 'owner' ||
+    resolvedRole === 'admin' ||
+    resolvedRole === 'super_admin' ||
+    resolvedRole === 'tenant_admin' ||
+    resolvedRole === 'system_admin'
+  ) {
+    return {
+      hasAccess: true,
+      reason: 'صلاحية المالك / المدير',
+      planName: PRO_TRADER_CONFIG.packageSlug,
+      daysLeft: null,
+      pointsBalance: 0,
+    };
+  }
+
   const cleanSlug = (activeSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
 
