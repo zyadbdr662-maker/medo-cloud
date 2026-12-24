@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
 import { TenantIsolationService } from '../../services/tenantIsolationService';
 import {
@@ -121,26 +121,38 @@ const VIEW_LABELS_AR: Record<ProTraderView, string> = {
 
 export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { activeSlug, activeBranchId } = useActiveBranch();
-
-  const urlParams =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search)
-      : new URLSearchParams();
 
   const packageSlug =
     props.packageSlug ||
-    urlParams.get('package') ||
+    searchParams.get('package') ||
     PRO_TRADER_CONFIG.packageSlug;
   // Ignore useActiveBranch's hardcoded 'medo-tech' default unless TenantIsolationService has a real tenant
   const contextSlug =
+    (activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '') ||
     TenantIsolationService.getActiveTenant() ||
-    (activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '');
-  const storedLastTenant =
+    '';
+  const storedTenantSlug =
     typeof window !== 'undefined'
       ? (() => {
           try {
-            return localStorage.getItem('medo_last_tenant') || '';
+            return (
+              localStorage.getItem('activeTenantSlug') ||
+              sessionStorage.getItem('activeTenantSlug') ||
+              localStorage.getItem('medo_last_tenant') ||
+              ''
+            );
+          } catch {
+            return '';
+          }
+        })()
+      : '';
+  const storedBranchId =
+    typeof window !== 'undefined'
+      ? (() => {
+          try {
+            return localStorage.getItem('activeBranchId') || '';
           } catch {
             return '';
           }
@@ -148,23 +160,24 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       : '';
   const tenantSlug = (
     props.tenantSlug ||
-    urlParams.get('tenant') ||
+    searchParams.get('tenant') ||
     contextSlug ||
-    storedLastTenant ||
+    storedTenantSlug ||
     ''
   )
     .trim()
     .toLowerCase();
   const branchId = (
     props.branchId ||
-    urlParams.get('branch') ||
+    searchParams.get('branch') ||
     activeBranchId ||
+    storedBranchId ||
     ''
   ).trim();
   const appMode =
     props.appMode !== undefined
       ? props.appMode
-      : urlParams.get('app_mode') === '1';
+      : (searchParams.get('app_mode') ?? '1') === '1';
 
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
@@ -246,11 +259,20 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       TenantIsolationService.setActiveTenant(tenantSlug);
       try {
         localStorage.setItem('medo_last_tenant', tenantSlug);
+        localStorage.setItem('activeTenantSlug', tenantSlug);
+        sessionStorage.setItem('activeTenantSlug', tenantSlug);
       } catch {
         // ignore storage errors
       }
     }
-  }, [tenantSlug]);
+    if (branchId) {
+      try {
+        localStorage.setItem('activeBranchId', branchId);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [tenantSlug, branchId]);
 
   useEffect(() => {
     if (!tenantSlug) {
@@ -471,15 +493,22 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
           <p className="text-gray-300 mb-6 text-sm leading-relaxed">
             يرجى تسجيل الدخول أولاً للوصول إلى نظام التاجر المحترف
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              window.location.href = '/login';
-            }}
-            className="bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
-          >
-            تسجيل الدخول
-          </button>
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/login')}
+              className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
+            >
+              تسجيل الدخول
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/50 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
+            >
+              العودة للرئيسية
+            </button>
+          </div>
         </div>
       </div>
     );

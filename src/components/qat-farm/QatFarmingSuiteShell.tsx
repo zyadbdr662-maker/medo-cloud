@@ -94,13 +94,29 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
     QAT_FARMING_CONFIG.packageSlug;
 
   const contextSlug =
+    (activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '') ||
     TenantIsolationService.getActiveTenant() ||
-    (activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '');
-  const storedLastTenant =
+    '';
+  const storedTenantSlug =
     typeof window !== 'undefined'
       ? (() => {
           try {
-            return localStorage.getItem('medo_last_tenant') || '';
+            return (
+              localStorage.getItem('activeTenantSlug') ||
+              sessionStorage.getItem('activeTenantSlug') ||
+              localStorage.getItem('medo_last_tenant') ||
+              ''
+            );
+          } catch {
+            return '';
+          }
+        })()
+      : '';
+  const storedBranchId =
+    typeof window !== 'undefined'
+      ? (() => {
+          try {
+            return localStorage.getItem('activeBranchId') || '';
           } catch {
             return '';
           }
@@ -110,7 +126,7 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
     props.tenantSlug ||
     searchParams.get('tenant') ||
     contextSlug ||
-    storedLastTenant ||
+    storedTenantSlug ||
     ''
   )
     .trim()
@@ -120,13 +136,14 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
     props.branchId ||
     searchParams.get('branch') ||
     activeBranchId ||
+    storedBranchId ||
     ''
   ).trim();
 
   const appMode =
     props.appMode !== undefined
       ? props.appMode
-      : searchParams.get('app_mode') === '1';
+      : (searchParams.get('app_mode') ?? '1') === '1';
 
   const activeView = resolveView(searchParams.get('view'));
 
@@ -192,11 +209,20 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
       TenantIsolationService.setActiveTenant(tenantSlug);
       try {
         localStorage.setItem('medo_last_tenant', tenantSlug);
+        localStorage.setItem('activeTenantSlug', tenantSlug);
+        sessionStorage.setItem('activeTenantSlug', tenantSlug);
       } catch {
         // ignore storage errors
       }
     }
-  }, [tenantSlug]);
+    if (branchId) {
+      try {
+        localStorage.setItem('activeBranchId', branchId);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [tenantSlug, branchId]);
 
   useEffect(() => {
     if (!tenantSlug) {
@@ -284,15 +310,22 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
           <p className="text-gray-300 mb-6 text-sm leading-relaxed">
             يرجى تسجيل الدخول أولاً للوصول إلى نظام مزارع القات
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              window.location.href = '/login';
-            }}
-            className="bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg transition cursor-pointer"
-          >
-            تسجيل الدخول
-          </button>
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/login')}
+              className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg transition cursor-pointer"
+            >
+              تسجيل الدخول
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/50 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold px-6 py-3 rounded-lg transition cursor-pointer"
+            >
+              العودة للرئيسية
+            </button>
+          </div>
         </div>
       </div>
     );
