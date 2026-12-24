@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
 
 export interface ProTraderLoginScreenProps {
   tenantSlug: string;
+  branchId?: string;
   onAuthenticated: () => void;
 }
 
@@ -38,12 +40,38 @@ async function sha256Hex(value: string): Promise<string> {
 
 export const ProTraderLoginScreen: React.FC<ProTraderLoginScreenProps> = ({
   tenantSlug,
+  branchId = '',
   onAuthenticated,
 }) => {
+  const navigate = useNavigate();
   const cleanSlug = (tenantSlug || '').trim().toLowerCase() || 'default';
+  const cleanBranchId = (branchId || '').trim();
   const passStorageKey = `medo_pass_hash_${cleanSlug}`;
   const bioCredKey = `medo_biometric_cred_${cleanSlug}`;
   const bioRawKey = `medo_biometric_raw_${cleanSlug}`;
+
+  const persistProTraderSession = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (cleanSlug && cleanSlug !== 'default') {
+        localStorage.setItem('activeTenantSlug', cleanSlug);
+        sessionStorage.setItem('activeTenantSlug', cleanSlug);
+        localStorage.setItem('medo_last_tenant', cleanSlug);
+      }
+      if (cleanBranchId) {
+        localStorage.setItem('activeBranchId', cleanBranchId);
+      }
+      localStorage.setItem('pro_trader_authenticated', '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const completeAuth = () => {
+    persistProTraderSession();
+    onAuthenticated();
+    navigate('/pro-trader');
+  };
 
   const [hasPassword, setHasPassword] = useState<boolean>(false);
   const [hasBiometric, setHasBiometric] = useState<boolean>(false);
@@ -91,6 +119,7 @@ export const ProTraderLoginScreen: React.FC<ProTraderLoginScreenProps> = ({
     try {
       const hashHex = await sha256Hex(password + cleanSlug);
       localStorage.setItem(passStorageKey, hashHex);
+      persistProTraderSession();
       setHasPassword(true);
       setPassword('');
       setConfirmPassword('');
@@ -98,7 +127,7 @@ export const ProTraderLoginScreen: React.FC<ProTraderLoginScreenProps> = ({
         setStep('enroll_bio');
         setInfoMsg('✅ تم إنشاء كلمة المرور بنجاح — يمكنك الآن تسجيل البصمة');
       } else {
-        onAuthenticated();
+        completeAuth();
       }
     } catch (err: any) {
       setErrorMsg(`تعذر حفظ كلمة المرور: ${err?.message || 'خطأ غير متوقع'}`);
@@ -120,12 +149,13 @@ export const ProTraderLoginScreen: React.FC<ProTraderLoginScreenProps> = ({
       const savedHash = localStorage.getItem(passStorageKey);
       const inputHash = await sha256Hex(password + cleanSlug);
       if (savedHash && inputHash === savedHash) {
+        persistProTraderSession();
         setPassword('');
         if (isWebAuthnSupported() && !hasBiometric) {
           setStep('enroll_bio');
           setInfoMsg('✅ تم التحقق من كلمة المرور — هل ترغب بتفعيل البصمة؟');
         } else {
-          onAuthenticated();
+          completeAuth();
         }
       } else {
         setErrorMsg('كلمة المرور غير صحيحة');
@@ -181,7 +211,7 @@ export const ProTraderLoginScreen: React.FC<ProTraderLoginScreenProps> = ({
       localStorage.setItem(bioCredKey, credential.id);
       localStorage.setItem(bioRawKey, rawB64);
       setHasBiometric(true);
-      onAuthenticated();
+      completeAuth();
     } catch (err: any) {
       setErrorMsg(`فشل تسجيل البصمة: ${err?.message || 'تم الإلغاء'}`);
     } finally {
@@ -233,7 +263,7 @@ export const ProTraderLoginScreen: React.FC<ProTraderLoginScreenProps> = ({
         return;
       }
 
-      onAuthenticated();
+      completeAuth();
     } catch (err: any) {
       setErrorMsg(`فشل التحقق بالبصمة: ${err?.message || 'تعذرت المطابقة'}`);
     } finally {
@@ -298,7 +328,7 @@ export const ProTraderLoginScreen: React.FC<ProTraderLoginScreenProps> = ({
             <button
               type="button"
               disabled={busy !== null}
-              onClick={() => onAuthenticated()}
+              onClick={() => completeAuth()}
               className="w-full min-h-[48px] bg-[#0A192F] border border-[#C9A227]/50 hover:bg-[#C9A227]/10 text-[#C9A227] font-bold rounded-xl px-4 py-3 text-sm transition-colors cursor-pointer"
             >
               متابعة الدخول للنظام ←

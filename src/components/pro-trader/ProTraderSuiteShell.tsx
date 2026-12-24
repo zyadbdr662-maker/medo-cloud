@@ -183,7 +183,17 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
   const [isUnitsModalOpen, setIsUnitsModalOpen] = useState<boolean>(false);
   const [isBiometricModalOpen, setIsBiometricModalOpen] = useState<boolean>(false);
-  const [authenticated, setAuthenticated] = useState<boolean>(false);
+  const [authenticated, setAuthenticated] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return (
+        localStorage.getItem('pro_trader_authenticated') === '1' ||
+        localStorage.getItem('pro_trader_hide_login') === 'true'
+      );
+    } catch {
+      return false;
+    }
+  });
   const [entitlement, setEntitlement] = useState<ProTraderEntitlement | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeView, setActiveView] = useState<ProTraderView>('home');
@@ -323,10 +333,24 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       setIsDrawerOpen(false);
       setIsMoreMenuOpen(false);
       const cleaned = (path || '').trim().toLowerCase().replace(/^\/+/, '').split('?')[0];
+      const internalView = VIEW_ALIASES[cleaned];
+      if (internalView) {
+        setActiveView(internalView);
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+      if (!tenantSlug || !branchId) {
+        showToast('error', 'تعذر التنقل: معرّف المنشأة أو الفرع غير متوفر');
+        return;
+      }
       const targetPath = ROUTE_MAP[cleaned] || (path.startsWith('/') ? path : `/${cleaned}`);
-      navigate(targetPath);
+      navigate(
+        `${targetPath}?tenant=${encodeURIComponent(tenantSlug)}&branch=${encodeURIComponent(branchId)}`
+      );
     },
-    [navigate]
+    [navigate, tenantSlug, branchId, showToast]
   );
 
   const handleBack = useCallback(() => {
@@ -367,6 +391,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             break;
           case 'lock_screen':
           case 'logout':
+            localStorage.removeItem('pro_trader_authenticated');
             setAuthenticated(false);
             showToast('info', '🔒 تم قفل شاشة التاجر المحترف');
             break;
@@ -585,6 +610,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       {!loading && entitlement?.hasAccess && !authenticated && (
         <ProTraderLoginScreen
           tenantSlug={tenantSlug}
+          branchId={branchId}
           onAuthenticated={() => setAuthenticated(true)}
         />
       )}
@@ -647,6 +673,11 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             onNavigate={handleNavigate}
             onOpenBiometric={() => setIsBiometricModalOpen(true)}
             onLockScreen={() => {
+              try {
+                localStorage.removeItem('pro_trader_authenticated');
+              } catch {
+                // ignore storage errors
+              }
               setIsDrawerOpen(false);
               setAuthenticated(false);
             }}
@@ -687,6 +718,19 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
         onClose={() => setIsBiometricModalOpen(false)}
         tenantSlug={tenantSlug}
         onSuccess={() => {
+          try {
+            if (tenantSlug) {
+              localStorage.setItem('activeTenantSlug', tenantSlug);
+              sessionStorage.setItem('activeTenantSlug', tenantSlug);
+              localStorage.setItem('medo_last_tenant', tenantSlug);
+            }
+            if (branchId) {
+              localStorage.setItem('activeBranchId', branchId);
+            }
+            localStorage.setItem('pro_trader_authenticated', '1');
+          } catch {
+            // ignore storage errors
+          }
           setIsBiometricModalOpen(false);
           setEntitlement({ hasAccess: true });
           setAuthenticated(true);
