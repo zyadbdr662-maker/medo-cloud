@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Crown,
   Coins,
@@ -51,6 +52,7 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
   tenantSlug: propSlug,
   userId = "مدير المنشأة",
 }) => {
+  const navigate = useNavigate();
   const [activeSlug] = useState<string>(() => resolveSlug(propSlug));
   const [balance, setBalance] = useState<number>(0);
   const [subStatus, setSubStatus] = useState<SubscriptionStatusResult>({
@@ -127,11 +129,24 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
       });
 
       setBalance(res.newBalance);
+      if (typeof window !== "undefined" && activeSlug) {
+        try {
+          localStorage.setItem("medo_last_tenant", activeSlug);
+        } catch {
+          // ignore storage errors
+        }
+      }
       setFeedback({
         type: "success",
         text: `تم تفعيل باقة "${plan.name_ar}" بنجاح لمدة ${res.daysLeft} يوماً! تم خصم ${res.pointsUsed.toLocaleString()} نقطة وتفعيل الوحدات المشمولة.`,
       });
       await loadAll();
+      const planKeyLower = String(plan.plan_type || plan.id || "")
+        .trim()
+        .toLowerCase();
+      if (planKeyLower.includes("pro_trader")) {
+        navigate("/pro-trader");
+      }
     } catch (err: any) {
       setFeedback({
         type: "error",

@@ -5,6 +5,7 @@ import {
   checkProTraderEntitlement,
   ProTraderEntitlement,
 } from '../../services/proTraderEntitlementService';
+import { useActiveBranch } from '../../hooks/useActiveBranch';
 import { ProTraderActivityView } from './ProTraderActivityView';
 import { ProTraderDrawer } from './ProTraderDrawer';
 import { ProTraderMoreMenu } from './ProTraderMoreMenu';
@@ -89,6 +90,7 @@ const VIEW_LABELS_AR: Record<ProTraderView, string> = {
 };
 
 export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) => {
+  const { activeSlug, activeBranchId } = useActiveBranch();
 
   const urlParams =
     typeof window !== 'undefined'
@@ -99,10 +101,25 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     props.packageSlug ||
     urlParams.get('package') ||
     PRO_TRADER_CONFIG.packageSlug;
+  // Ignore useActiveBranch's hardcoded 'medo-tech' default unless TenantIsolationService has a real tenant
+  const contextSlug =
+    TenantIsolationService.getActiveTenant() ||
+    (activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '');
+  const storedLastTenant =
+    typeof window !== 'undefined'
+      ? (() => {
+          try {
+            return localStorage.getItem('medo_last_tenant') || '';
+          } catch {
+            return '';
+          }
+        })()
+      : '';
   const tenantSlug = (
     props.tenantSlug ||
     urlParams.get('tenant') ||
-    TenantIsolationService.getActiveTenant() ||
+    contextSlug ||
+    storedLastTenant ||
     ''
   )
     .trim()
@@ -110,6 +127,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   const branchId = (
     props.branchId ||
     urlParams.get('branch') ||
+    activeBranchId ||
     ''
   ).trim();
   const appMode =
@@ -195,10 +213,20 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   useEffect(() => {
     if (tenantSlug) {
       TenantIsolationService.setActiveTenant(tenantSlug);
+      try {
+        localStorage.setItem('medo_last_tenant', tenantSlug);
+      } catch {
+        // ignore storage errors
+      }
     }
   }, [tenantSlug]);
 
   useEffect(() => {
+    if (!tenantSlug) {
+      setLoading(false);
+      return;
+    }
+
     let mounted = true;
 
     const verifyAccess = async () => {
@@ -386,6 +414,36 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       : toast?.type === 'error'
       ? 'bg-red-950/95 border border-red-400/60 text-red-100'
       : 'bg-[#112240]/95 border border-[#C9A227]/60 text-white';
+
+  if (!tenantSlug) {
+    return (
+      <div
+        className="flex items-center justify-center min-h-screen p-6 bg-[#0A192F] font-['Cairo','Tajawal',sans-serif]"
+        dir="rtl"
+      >
+        <div className="bg-[#112240] border border-[#C9A227]/30 rounded-xl p-8 max-w-md w-full text-center shadow-2xl">
+          <div className="text-6xl mb-4" aria-hidden="true">
+            🔒
+          </div>
+          <h2 className="text-2xl font-bold text-[#C9A227] mb-4">
+            معرّف المنشأة غير متوفر
+          </h2>
+          <p className="text-gray-300 mb-6 text-sm leading-relaxed">
+            يرجى تسجيل الدخول أولاً للوصول إلى نظام التاجر المحترف
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = '/login';
+            }}
+            className="bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
+          >
+            تسجيل الدخول
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
