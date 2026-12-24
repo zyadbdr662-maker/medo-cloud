@@ -5,6 +5,7 @@ import {
   checkProTraderEntitlement,
   ProTraderEntitlement,
 } from '../../services/proTraderEntitlementService';
+import { exportProTraderBackup } from '../../services/proTraderBackupService';
 import { UnitsCurrenciesModal } from './UnitsCurrenciesModal';
 
 const INTERNAL_VIEW_MAP: Record<string, string> = {
@@ -31,6 +32,7 @@ export interface ProTraderActivityViewProps {
   onOpenDrawer: () => void;
   onOpenMoreMenu: () => void;
   onOpenUnitsModal?: () => void;
+  onOpenBiometric?: () => void;
   onNavigate?: (target: string) => void;
 }
 
@@ -118,6 +120,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   onOpenDrawer,
   onOpenMoreMenu,
   onOpenUnitsModal,
+  onOpenBiometric,
   onNavigate,
 }) => {
   const cleanSlug = (activeSlug || '').trim().toLowerCase();
@@ -133,6 +136,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [loading, setLoading] = useState<boolean>(true);
+  const [backingUp, setBackingUp] = useState<boolean>(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [metrics, setMetrics] = useState<ActivityMetrics>(DEFAULT_METRICS);
   const [inventoryRows, setInventoryRows] = useState<InventoryRow[]>([]);
@@ -427,33 +431,28 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
       .slice(0, 20);
   }, [inventoryRows, searchQuery]);
 
-  const handleQuickBackup = () => {
+  const handleQuickBackup = async () => {
+    if (backingUp) return;
+    setBackingUp(true);
     try {
-      const payload = {
-        package: PRO_TRADER_CONFIG.packageSlug,
-        tenant_slug: cleanSlug,
-        branch_id: cleanBranchId || null,
-        exported_at: new Date().toISOString(),
-        currency: selectedCurrency,
-        metrics,
-        inventory: inventoryRows,
-      };
-      const blob = new Blob(['\ufeff' + JSON.stringify(payload, null, 2)], {
-        type: 'application/json;charset=utf-8',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `pro-trader-activity-${cleanSlug || 'shop'}-${new Date()
-        .toISOString()
-        .slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('success', '✅ تم تصدير النسخة الاحتياطية بنجاح');
+      const result = await exportProTraderBackup(cleanSlug, cleanBranchId);
+      if (result.success && result.filename) {
+        try {
+          localStorage.setItem(
+            `medo_pro_trader_backup_${cleanSlug || 'default'}`,
+            result.exportedAt || new Date().toISOString()
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+        showToast('success', `✅ تم: ${result.filename}`);
+      } else {
+        showToast('error', `❌ ${result.error || 'فشل تصدير النسخة الاحتياطية'}`);
+      }
     } catch (err: any) {
       showToast('error', `❌ فشل النسخ الاحتياطي: ${err?.message || 'خطأ غير متوقع'}`);
+    } finally {
+      setBackingUp(false);
     }
   };
 
@@ -532,6 +531,16 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
               </span>
             )}
 
+            {onOpenBiometric && (
+              <button
+                type="button"
+                onClick={() => onOpenBiometric()}
+                className="px-3 py-2 rounded-lg bg-[#0A192F] border border-[#C9A227]/50 text-[#C9A227] hover:bg-[#C9A227]/15 text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                🔐 البصمة
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -594,10 +603,11 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => handleQuickBackup()}
-              className="bg-[#112240] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition-colors cursor-pointer"
+              disabled={backingUp}
+              onClick={() => void handleQuickBackup()}
+              className="bg-[#112240] border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition-colors cursor-pointer disabled:opacity-55"
             >
-              💾 النسخ الاحتياطي
+              {backingUp ? '⏳ جاري التصدير...' : '💾 نسخة بدر (.BADR)'}
             </button>
             <button
               type="button"

@@ -10,6 +10,7 @@ export interface ProTraderDrawerProps {
   tenantSlug: string;
   branchId: string;
   onNavigate?: (route: string) => void;
+  onOpenBiometric?: () => void;
 }
 
 interface TenantHeaderInfo {
@@ -61,6 +62,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
   tenantSlug,
   branchId,
   onNavigate,
+  onOpenBiometric,
 }) => {
   const cleanSlug = (tenantSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
@@ -99,7 +101,10 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => {
     if (typeof window === 'undefined' || !cleanSlug) return null;
     try {
-      return localStorage.getItem(`medo_pro_trader_backup_${cleanSlug}`);
+      return (
+        localStorage.getItem(`medo_pro_trader_backup_${cleanSlug}`) ||
+        localStorage.getItem(`medo_backup_${cleanSlug}`)
+      );
     } catch {
       return null;
     }
@@ -309,9 +314,8 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
       <aside
         dir="rtl"
         aria-label="قائمة نظام التاجر المحترف"
-        style={{ display: isOpen ? 'block' : 'none' }}
-        className={`fixed top-0 right-0 h-full w-80 max-w-[90vw] bg-[#112240] text-white z-[100] shadow-2xl border-l border-[#C9A227]/30 flex flex-col transform transition-transform duration-300 font-['Cairo','Tajawal',sans-serif] ${
-          isOpen ? 'translate-x-0' : 'translate-x-full pointer-events-none invisible'
+        className={`fixed top-0 right-0 h-full w-80 max-w-[90vw] bg-[#112240] text-white z-[100] shadow-2xl border-l border-[#C9A227]/30 flex-col transform transition-transform duration-300 font-['Cairo','Tajawal',sans-serif] ${
+          isOpen ? 'flex translate-x-0' : 'hidden translate-x-full pointer-events-none invisible'
         }`}
       >
         {/* Top Close Bar + أ) Shop Header */}
@@ -483,8 +487,21 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
           </button>
         </div>
 
-        {/* ح) عمل نسخة احتياطية */}
-        <div className="p-3 bg-[#0A192F] border-t border-[#C9A227]/30 shrink-0 space-y-1.5">
+        {/* ح) البصمة + عمل نسخة احتياطية BADR */}
+        <div className="p-3 bg-[#0A192F] border-t border-[#C9A227]/30 shrink-0 space-y-2">
+          {onOpenBiometric && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenBiometric();
+              }}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#112240] border border-[#C9A227]/50 hover:border-[#C9A227] text-[#C9A227] font-bold text-xs sm:text-sm transition-colors cursor-pointer"
+            >
+              <span aria-hidden="true">🔐</span>
+              <span>الدخول بالبصمة (WebAuthn)</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={backingUp}
@@ -492,7 +509,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
             className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-bold text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-lg"
           >
             <span aria-hidden="true">💾</span>
-            <span>{backingUp ? 'جاري عمل النسخة...' : 'عمل نسخة احتياطية'}</span>
+            <span>{backingUp ? 'جاري عمل النسخة...' : 'عمل نسخة احتياطية (.BADR)'}</span>
           </button>
           {formattedLastBackup && (
             <p className="text-[10px] text-center text-emerald-300">
