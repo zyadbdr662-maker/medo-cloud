@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
 import { TenantIsolationService } from '../../services/tenantIsolationService';
 import {
@@ -76,6 +77,35 @@ const VIEW_ALIASES: Record<string, ProTraderView> = {
   backup: 'reports',
 };
 
+const ROUTE_MAP: Record<string, string> = {
+  sales: '/sales',
+  'sales-returns': '/sales',
+  sales_return: '/sales',
+  purchases: '/purchases',
+  'purchase-returns': '/purchases',
+  purchases_return: '/purchases',
+  customers: '/customers',
+  suppliers: '/suppliers',
+  vendors: '/suppliers',
+  treasury: '/treasury',
+  cashbox: '/treasury',
+  receipt: '/treasury',
+  payment: '/treasury',
+  receipt_voucher: '/treasury',
+  payment_voucher: '/treasury',
+  inventory: '/inventory',
+  accounting: '/accounting',
+  expenses: '/accounting',
+  expense: '/accounting',
+  pnl: '/accounting',
+  reports: '/reports',
+  balance: '/reports',
+  balance_sheet: '/reports',
+  guide: '/reports',
+  backup: '/settings/backup',
+  'settings/backup': '/settings/backup',
+};
+
 const VIEW_LABELS_AR: Record<ProTraderView, string> = {
   home: 'تقارير النشاط',
   sales: '🛒 المبيعات',
@@ -90,6 +120,7 @@ const VIEW_LABELS_AR: Record<ProTraderView, string> = {
 };
 
 export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) => {
+  const navigate = useNavigate();
   const { activeSlug, activeBranchId } = useActiveBranch();
 
   const urlParams =
@@ -255,16 +286,26 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     };
   }, [tenantSlug, branchId]);
 
-  const handleNavigate = useCallback((target: string) => {
-    const cleaned = (target || '').trim().toLowerCase().replace(/^\//, '').split('?')[0];
-    const resolved = VIEW_ALIASES[cleaned] || 'home';
-    setIsDrawerOpen(false);
-    setIsMoreMenuOpen(false);
-    setActiveView(resolved);
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  useEffect(() => {
+    if (!isDrawerOpen) {
+      document.body.style.setProperty('overflow', 'visible', 'important');
     }
-  }, []);
+    return () => {
+      document.body.style.setProperty('overflow', 'visible', 'important');
+      document.body.style.setProperty('touch-action', 'auto', 'important');
+    };
+  }, [isDrawerOpen]);
+
+  const handleNavigate = useCallback(
+    (path: string) => {
+      setIsDrawerOpen(false);
+      setIsMoreMenuOpen(false);
+      const cleaned = (path || '').trim().toLowerCase().replace(/^\/+/, '').split('?')[0];
+      const targetPath = ROUTE_MAP[cleaned] || (path.startsWith('/') ? path : `/${cleaned}`);
+      navigate(targetPath);
+    },
+    [navigate]
+  );
 
   const handleBack = useCallback(() => {
     setActiveView('home');
@@ -279,14 +320,13 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       try {
         switch (action) {
           case 'restore_backup':
-            handleNavigate('reports');
-            showToast('info', 'يمكنك مراجعة التقارير والنسخ الاحتياطي من القائمة الجانبية');
+            handleNavigate('/settings/backup');
             break;
           case 'set_tax_discount':
             showToast('info', 'الإعدادات الضريبية والخصم — قريباً');
             break;
           case 'year_end_close':
-            handleNavigate('accounting');
+            handleNavigate('/accounting');
             break;
           case 'change_password':
             showToast('info', 'تغيير كلمة المرور — قريباً');
@@ -301,7 +341,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             showToast('success', '✅ تم إخفاء قائمة الدخل');
             break;
           case 'show_instructions':
-            handleNavigate('reports');
+            handleNavigate('/reports');
             break;
           case 'lock_screen':
           case 'logout':
