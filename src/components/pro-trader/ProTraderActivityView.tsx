@@ -473,7 +473,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
     <div
       dir="rtl"
       className="p-4 pb-24 w-full relative z-10 text-white font-['Cairo','Tajawal',sans-serif]"
-      style={{ WebkitOverflowScrolling: 'touch', touchAction: 'manipulation' }}
+      style={{ WebkitOverflowScrolling: 'touch', touchAction: 'auto' }}
     >
       {/* Internal Toast */}
       {toast && (
@@ -794,7 +794,10 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
                 </button>
               </div>
 
-              <div className="overflow-x-auto max-h-96 overflow-y-auto rounded-lg border border-[#C9A227]/20">
+              <div
+                className="overflow-x-auto rounded-lg border border-[#C9A227]/20"
+                style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x pan-y' }}
+              >
                 <table className="w-full text-right text-xs sm:text-sm">
                   <thead className="sticky top-0 bg-[#0A192F] text-[#C9A227] border-b border-[#C9A227]/30">
                     <tr>

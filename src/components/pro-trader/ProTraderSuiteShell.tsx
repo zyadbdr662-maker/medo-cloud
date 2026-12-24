@@ -138,16 +138,57 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   }, []);
 
   useEffect(() => {
-    document.documentElement.style.overflow = 'auto';
-    document.body.style.overflow = 'auto';
-    document.body.style.overscrollBehavior = 'auto';
-    document.body.style.touchAction = 'manipulation';
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    const rootEl = document.getElementById('root');
+
+    // Enforce a single native scroll container (documentElement / window) on /pro-trader
+    // to eliminate the nested overflow-y:auto + touch-action:pan-y trap from global CSS.
+    htmlEl.style.setProperty('overflow-y', 'auto', 'important');
+    htmlEl.style.setProperty('overflow-x', 'hidden', 'important');
+    htmlEl.style.setProperty('height', 'auto', 'important');
+    htmlEl.style.setProperty('touch-action', 'auto', 'important');
+    htmlEl.style.setProperty('overscroll-behavior-y', 'auto', 'important');
+    htmlEl.style.setProperty('-webkit-overflow-scrolling', 'touch', 'important');
+
+    bodyEl.style.setProperty('overflow', 'visible', 'important');
+    bodyEl.style.setProperty('height', 'auto', 'important');
+    bodyEl.style.setProperty('min-height', '100vh', 'important');
+    bodyEl.style.setProperty('touch-action', 'auto', 'important');
+    bodyEl.style.setProperty('overscroll-behavior-y', 'auto', 'important');
+    bodyEl.style.setProperty('-webkit-overflow-scrolling', 'touch', 'important');
+
+    if (rootEl) {
+      rootEl.style.setProperty('overflow', 'visible', 'important');
+      rootEl.style.setProperty('height', 'auto', 'important');
+      rootEl.style.setProperty('min-height', '100vh', 'important');
+      rootEl.style.setProperty('touch-action', 'auto', 'important');
+      rootEl.style.setProperty('overscroll-behavior-y', 'auto', 'important');
+    }
+
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      document.documentElement.style.overflow = '';
-      document.body.style.overflow = '';
-      document.body.style.overscrollBehavior = '';
-      document.body.style.touchAction = '';
+      htmlEl.style.removeProperty('overflow-y');
+      htmlEl.style.removeProperty('overflow-x');
+      htmlEl.style.removeProperty('height');
+      htmlEl.style.removeProperty('touch-action');
+      htmlEl.style.removeProperty('overscroll-behavior-y');
+      htmlEl.style.removeProperty('-webkit-overflow-scrolling');
+
+      bodyEl.style.removeProperty('overflow');
+      bodyEl.style.removeProperty('height');
+      bodyEl.style.removeProperty('min-height');
+      bodyEl.style.removeProperty('touch-action');
+      bodyEl.style.removeProperty('overscroll-behavior-y');
+      bodyEl.style.removeProperty('-webkit-overflow-scrolling');
+
+      if (rootEl) {
+        rootEl.style.removeProperty('overflow');
+        rootEl.style.removeProperty('height');
+        rootEl.style.removeProperty('min-height');
+        rootEl.style.removeProperty('touch-action');
+        rootEl.style.removeProperty('overscroll-behavior-y');
+      }
     };
   }, []);
 
@@ -349,6 +390,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   return (
     <div
       className="min-h-screen w-full relative z-10 bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
+      style={{ overflow: 'visible', touchAction: 'auto' }}
       dir="rtl"
       data-package={packageSlug}
       data-app-mode={appMode ? '1' : '0'}

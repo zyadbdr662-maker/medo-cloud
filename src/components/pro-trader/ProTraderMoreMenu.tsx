@@ -81,7 +81,8 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
       aria-label="قائمة المزيد"
       data-tenant={tenantSlug}
       data-branch={branchId}
-      className="fixed top-14 left-4 w-72 max-w-[90vw] bg-[#112240] border border-[#C9A227]/30 rounded-lg shadow-xl z-50 overflow-hidden font-['Cairo','Tajawal',sans-serif]"
+      className="fixed top-14 left-4 w-72 max-w-[90vw] max-h-[85vh] overflow-y-auto bg-[#112240] border border-[#C9A227]/30 rounded-lg shadow-xl z-50 font-['Cairo','Tajawal',sans-serif]"
+      style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
     >
       <div className="px-3.5 py-2.5 bg-[#0A192F] border-b border-[#C9A227]/25 flex items-center justify-between">
         <span className="text-xs font-bold text-[#C9A227]">المزيد من الإجراءات</span>

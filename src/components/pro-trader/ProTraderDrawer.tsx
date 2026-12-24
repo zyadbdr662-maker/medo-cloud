@@ -376,7 +376,10 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-4">
+        <div
+          className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4"
+          style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+        >
           {/* ب) دليل الاستخدام */}
           <button
             type="button"

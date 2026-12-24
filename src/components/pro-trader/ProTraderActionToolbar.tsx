@@ -160,7 +160,10 @@ export const ProTraderParentModal: React.FC<ProTraderParentModalProps> = ({
           ✕ إغلاق وتحديث
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto overflow-x-hidden bg-[#0A192F] p-2 sm:p-4">
+      <div
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden bg-[#0A192F] p-2 sm:p-4"
+        style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+      >
         {children}
       </div>
     </div>
