@@ -187,7 +187,7 @@ export const BiometricLoginModal: React.FC<BiometricLoginModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[260] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
       role="dialog"
       aria-modal="true"

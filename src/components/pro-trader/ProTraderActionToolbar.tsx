@@ -135,7 +135,7 @@ export const ProTraderParentModal: React.FC<ProTraderParentModalProps> = ({
   if (!isOpen) return null;
   return (
     <div
-      className="fixed inset-0 z-[150] bg-[#0A192F] flex flex-col font-['Cairo','Tajawal',sans-serif]"
+      className="fixed inset-0 z-50 bg-[#0A192F] flex flex-col font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
       data-tenant-slug={tenantSlug}
       data-branch-id={branchId || ''}

@@ -11,6 +11,7 @@ export interface ProTraderDrawerProps {
   branchId: string;
   onNavigate?: (route: string) => void;
   onOpenBiometric?: () => void;
+  onLockScreen?: () => void;
 }
 
 interface TenantHeaderInfo {
@@ -64,6 +65,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
   branchId,
   onNavigate,
   onOpenBiometric,
+  onLockScreen,
 }) => {
   const cleanSlug = (tenantSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
@@ -288,7 +290,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
       {/* Backdrop */}
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[99]"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -299,7 +301,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className={`fixed top-4 left-4 z-[200] px-4 py-3 rounded-lg shadow-xl text-xs font-bold border font-['Cairo','Tajawal',sans-serif] ${
+          className={`fixed top-4 left-4 z-50 px-4 py-3 rounded-lg shadow-xl text-xs font-bold border font-['Cairo','Tajawal',sans-serif] ${
             toast.type === 'success'
               ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-100'
               : toast.type === 'error'
@@ -311,13 +313,12 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
         </div>
       )}
 
-      {/* Drawer Panel */}
+      {/* Drawer Panel (unmounted when closed so no invisible layer can block touch) */}
+      {isOpen && (
       <aside
         dir="rtl"
         aria-label="قائمة نظام التاجر المحترف"
-        className={`fixed top-0 right-0 h-full w-80 max-w-[90vw] bg-[#112240] text-white z-[100] shadow-2xl border-l border-[#C9A227]/30 flex-col transform transition-transform duration-300 font-['Cairo','Tajawal',sans-serif] ${
-          isOpen ? 'flex translate-x-0' : 'hidden translate-x-full pointer-events-none invisible'
-        }`}
+        className="fixed top-0 right-0 h-full w-80 max-w-[90vw] bg-[#112240] text-white z-50 shadow-2xl border-l border-[#C9A227]/30 flex flex-col font-['Cairo','Tajawal',sans-serif]"
       >
         {/* Top Close Bar + أ) Shop Header */}
         <div className="bg-[#0A192F] p-4 border-b border-[#C9A227]/30 relative shrink-0">
@@ -512,11 +513,24 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
               <span>الدخول بالبصمة (WebAuthn)</span>
             </button>
           )}
+          {onLockScreen && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onLockScreen();
+              }}
+              className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0A192F] border border-red-400/40 hover:border-red-400 text-red-300 font-bold text-xs sm:text-sm transition-colors cursor-pointer"
+            >
+              <span aria-hidden="true">🔒</span>
+              <span>قفل الشاشة</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={backingUp}
             onClick={handleBackup}
-            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-bold text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-lg"
+            className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-bold text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-lg"
           >
             <span aria-hidden="true">💾</span>
             <span>{backingUp ? 'جاري عمل النسخة...' : 'عمل نسخة احتياطية (.BADR)'}</span>
@@ -528,6 +542,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
           )}
         </div>
       </aside>
+      )}
     </>
   );
 };

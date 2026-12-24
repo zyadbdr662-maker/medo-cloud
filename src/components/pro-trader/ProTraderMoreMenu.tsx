@@ -81,7 +81,7 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
       aria-label="قائمة المزيد"
       data-tenant={tenantSlug}
       data-branch={branchId}
-      className="fixed top-14 left-4 w-72 max-w-[90vw] bg-[#112240] border border-[#C9A227]/30 rounded-lg shadow-xl z-[150] overflow-hidden font-['Cairo','Tajawal',sans-serif]"
+      className="fixed top-14 left-4 w-72 max-w-[90vw] bg-[#112240] border border-[#C9A227]/30 rounded-lg shadow-xl z-50 overflow-hidden font-['Cairo','Tajawal',sans-serif]"
     >
       <div className="px-3.5 py-2.5 bg-[#0A192F] border-b border-[#C9A227]/25 flex items-center justify-between">
         <span className="text-xs font-bold text-[#C9A227]">المزيد من الإجراءات</span>
@@ -141,12 +141,25 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
           );
         })}
         <li>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => handleSelectItem('lock_screen')}
+            className="w-full min-h-[48px] flex items-center gap-3 px-4 py-2.5 text-right text-sm font-bold text-[#C9A227] hover:bg-[#C9A227]/10 transition-colors cursor-pointer"
+          >
+            <span className="text-base shrink-0" aria-hidden="true">
+              🔒
+            </span>
+            <span className="truncate">قفل الشاشة</span>
+          </button>
+        </li>
+        <li>
           <a
             href="/download"
             target="_blank"
             rel="noopener noreferrer"
             role="menuitem"
-            className="w-full flex items-center gap-3 px-4 py-2.5 text-right text-sm font-bold text-[#C9A227] hover:bg-[#C9A227]/10 transition-colors cursor-pointer"
+            className="w-full min-h-[48px] flex items-center gap-3 px-4 py-2.5 text-right text-sm font-bold text-[#C9A227] hover:bg-[#C9A227]/10 transition-colors cursor-pointer"
           >
             <span className="text-base shrink-0" aria-hidden="true">
               📱

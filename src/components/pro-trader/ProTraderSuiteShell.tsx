@@ -19,6 +19,7 @@ import { ProTraderAccountingView } from './ProTraderAccountingView';
 import { ProTraderExpensesView } from './ProTraderExpensesView';
 import { ProTraderReportsView } from './ProTraderReportsView';
 import { BiometricLoginModal } from './BiometricLoginModal';
+import { ProTraderLoginScreen } from './ProTraderLoginScreen';
 
 export interface ProTraderSuiteShellProps {
   packageSlug?: string;
@@ -120,40 +121,12 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
   const [isUnitsModalOpen, setIsUnitsModalOpen] = useState<boolean>(false);
   const [isBiometricModalOpen, setIsBiometricModalOpen] = useState<boolean>(false);
-  const [isLoginGatePassed, setIsLoginGatePassed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return localStorage.getItem('pro_trader_hide_login') === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [skipLoginNextTime, setSkipLoginNextTime] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return localStorage.getItem('pro_trader_hide_login') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [authenticated, setAuthenticated] = useState<boolean>(false);
   const [entitlement, setEntitlement] = useState<ProTraderEntitlement | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeView, setActiveView] = useState<ProTraderView>('home');
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hasAutoOpenedBiometricRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    if (
-      !loading &&
-      entitlement?.hasAccess &&
-      !isLoginGatePassed &&
-      !hasAutoOpenedBiometricRef.current
-    ) {
-      hasAutoOpenedBiometricRef.current = true;
-      setIsBiometricModalOpen(true);
-    }
-  }, [loading, entitlement?.hasAccess, isLoginGatePassed]);
 
   const showToast = useCallback((type: ToastState['type'], message: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -165,12 +138,16 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   }, []);
 
   useEffect(() => {
-    document.body.style.overflow = 'auto';
     document.documentElement.style.overflow = 'auto';
+    document.body.style.overflow = 'auto';
+    document.body.style.overscrollBehavior = 'auto';
+    document.body.style.touchAction = 'manipulation';
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      document.body.style.overflow = '';
       document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      document.body.style.overscrollBehavior = '';
+      document.body.style.touchAction = '';
     };
   }, []);
 
@@ -247,8 +224,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             break;
           case 'hide_login':
             localStorage.setItem('pro_trader_hide_login', 'true');
-            setSkipLoginNextTime(true);
-            setIsLoginGatePassed(true);
+            setAuthenticated(true);
             showToast('success', '✅ تم إخفاء شاشة الدخول');
             break;
           case 'hide_income_statement':
@@ -258,9 +234,10 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
           case 'show_instructions':
             handleNavigate('reports');
             break;
+          case 'lock_screen':
           case 'logout':
-            setIsLoginGatePassed(false);
-            showToast('info', 'تم قفل شاشة التاجر المحترف');
+            setAuthenticated(false);
+            showToast('info', '🔒 تم قفل شاشة التاجر المحترف');
             break;
           default:
             showToast('info', `الإجراء: ${action}`);
@@ -371,7 +348,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
 
   return (
     <div
-      className="min-h-screen bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen w-full relative z-10 bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
       data-package={packageSlug}
       data-app-mode={appMode ? '1' : '0'}
@@ -435,85 +412,16 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
         </div>
       )}
 
-      {/* Pro Trader Welcome & Biometric Login Screen */}
-      {!loading && entitlement?.hasAccess && !isLoginGatePassed && (
-        <div className="flex items-center justify-center min-h-screen p-6">
-          <div className="bg-[#112240] border-2 border-[#C9A227]/50 rounded-2xl p-7 max-w-md w-full text-center shadow-2xl space-y-5">
-            <div className="mx-auto w-20 h-20 rounded-2xl bg-[#0A192F] border-2 border-[#C9A227] flex items-center justify-center text-4xl shadow-inner">
-              🔐
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold tracking-wide text-[#C9A227]">
-                MeDo Cloud • البوابة المعزولة
-              </p>
-              <h1 className="text-2xl font-bold text-white">
-                {PRO_TRADER_CONFIG.packageNameAr}
-              </h1>
-              {tenantSlug && (
-                <p className="text-xs text-slate-300 font-mono" dir="ltr">
-                  {tenantSlug}
-                </p>
-              )}
-            </div>
-
-            <div className="bg-[#0A192F]/80 border border-[#C9A227]/25 rounded-xl p-3 text-xs text-slate-300 leading-relaxed">
-              سجّل دخولك بالبصمة (WebAuthn) أو ادخل مباشرة إلى تقارير النشاط والنسخ الاحتياطي <span className="font-mono text-[#C9A227]">.BADR</span>.
-            </div>
-
-            <div className="flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={() => setIsBiometricModalOpen(true)}
-                className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-xl transition-colors cursor-pointer text-sm shadow-lg"
-              >
-                🔐 الدخول بالبصمة
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    localStorage.setItem(
-                      'pro_trader_hide_login',
-                      skipLoginNextTime ? 'true' : 'false'
-                    );
-                  } catch {
-                    // ignore storage error
-                  }
-                  setIsLoginGatePassed(true);
-                }}
-                className="w-full bg-[#0A192F] border border-[#C9A227]/50 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold px-6 py-3 rounded-xl transition-colors cursor-pointer text-sm"
-              >
-                🚀 الدخول إلى تقارير النشاط
-              </button>
-            </div>
-
-            <label className="flex items-center justify-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={skipLoginNextTime}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setSkipLoginNextTime(checked);
-                  try {
-                    localStorage.setItem(
-                      'pro_trader_hide_login',
-                      checked ? 'true' : 'false'
-                    );
-                  } catch {
-                    // ignore storage error
-                  }
-                }}
-                className="accent-[#C9A227] w-4 h-4 rounded"
-              />
-              <span>تخطي شاشة الدخول في المرات القادمة</span>
-            </label>
-          </div>
-        </div>
+      {/* Unified Full-Screen Login (Biometric + Password) */}
+      {!loading && entitlement?.hasAccess && !authenticated && (
+        <ProTraderLoginScreen
+          tenantSlug={tenantSlug}
+          onAuthenticated={() => setAuthenticated(true)}
+        />
       )}
 
       {/* Access Granted — Full Suite (Internal Routing Only) */}
-      {!loading && entitlement?.hasAccess && isLoginGatePassed && (
+      {!loading && entitlement?.hasAccess && authenticated && (
         <>
           {activeView !== 'home' && (
             <div className="bg-[#112240] border-b border-[#C9A227]/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 max-w-7xl mx-auto">
@@ -569,6 +477,10 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             branchId={branchId}
             onNavigate={handleNavigate}
             onOpenBiometric={() => setIsBiometricModalOpen(true)}
+            onLockScreen={() => {
+              setIsDrawerOpen(false);
+              setAuthenticated(false);
+            }}
           />
 
           {/* ProTraderMoreMenu */}
@@ -592,7 +504,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             <div
               role="status"
               aria-live="polite"
-              className={`fixed top-4 right-4 z-[999] px-4 py-3 rounded-lg shadow-lg text-xs font-bold ${toastColorClass}`}
+              className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-lg shadow-lg text-xs font-bold ${toastColorClass}`}
             >
               {toast.message}
             </div>
@@ -608,7 +520,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
         onSuccess={() => {
           setIsBiometricModalOpen(false);
           setEntitlement({ hasAccess: true });
-          setIsLoginGatePassed(true);
+          setAuthenticated(true);
           showToast('success', '✅ تم التحقق بالبصمة وفتح النظام');
         }}
       />

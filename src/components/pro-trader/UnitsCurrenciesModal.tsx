@@ -221,7 +221,7 @@ export const UnitsCurrenciesModal: React.FC<UnitsCurrenciesModalProps> = ({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[180] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
       onClick={onClose}
     >
       {/* Internal Toast */}
@@ -229,7 +229,7 @@ export const UnitsCurrenciesModal: React.FC<UnitsCurrenciesModalProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className={`fixed top-4 right-4 z-[220] px-4 py-3 rounded-lg shadow-xl text-xs font-bold border ${
+          className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-lg shadow-xl text-xs font-bold border ${
             toast.type === 'success'
               ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-100'
               : toast.type === 'error'

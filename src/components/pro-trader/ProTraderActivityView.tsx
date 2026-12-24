@@ -472,14 +472,15 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
   return (
     <div
       dir="rtl"
-      className="p-4 pb-20 text-white font-['Cairo','Tajawal',sans-serif]"
+      className="p-4 pb-24 w-full relative z-10 text-white font-['Cairo','Tajawal',sans-serif]"
+      style={{ WebkitOverflowScrolling: 'touch', touchAction: 'manipulation' }}
     >
       {/* Internal Toast */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed top-4 left-4 z-[220] px-4 py-3 rounded-lg shadow-xl text-xs font-bold border ${
+          className={`fixed top-4 left-4 z-50 px-4 py-3 rounded-lg shadow-xl text-xs font-bold border ${
             toast.type === 'success'
               ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-100'
               : toast.type === 'error'
@@ -492,7 +493,7 @@ export const ProTraderActivityView: React.FC<ProTraderActivityViewProps> = ({
       )}
 
       {/* أ) الشريط العلوي (Top Bar) */}
-      <header className="sticky top-0 z-40 bg-[#112240]/95 backdrop-blur border-b border-[#C9A227]/30 px-4 py-3">
+      <header className="sticky top-0 z-30 bg-[#112240]/95 backdrop-blur border-b border-[#C9A227]/30 px-4 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
