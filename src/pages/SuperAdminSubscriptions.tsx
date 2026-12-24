@@ -1123,7 +1123,8 @@ export const SystemModulesTab: React.FC<{
 // ========================================================
 // 6B. المكون الفرعي: إدارة الباقات والوحدات والشروط (PlanPoliciesTab)
 // ========================================================
-const PLAN_TABS_ORDER: CorePlanType[] = ["SHOP", "TRIAL", "BASIC", "PRO", "ENTERPRISE"];
+const PLAN_ORDER = ['TRIAL', 'SHOP', 'BASIC', 'PRO', 'pro_trader_suite', 'ENTERPRISE', 'CUSTOM'] as const;
+const CORE_PLAN_KEYS: Set<string> = new Set<string>(['TRIAL', 'SHOP', 'BASIC', 'PRO', 'ENTERPRISE']);
 
 export const PlanPoliciesTab: React.FC<{
   onToast: (type: "success" | "error", message: string) => void;
@@ -1530,35 +1531,70 @@ export const PlanPoliciesTab: React.FC<{
       )}
 
       {/* شريط اختيار الباقة (يعرض السعر بالدولار وبجانبه السعر بالنقاط) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        {PLAN_TABS_ORDER.map((tierKey) => {
-          const meta = PLANS_CONFIG[tierKey];
-          const isSelected = selectedPlan === tierKey;
-          const count = getEffectivePlanConfig(tierKey, overridesMap).allowedModules.length;
-          const dbRow = planDbRows[tierKey];
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+        {PLAN_ORDER.map((tierKey) => {
+          const upperKey = tierKey.toUpperCase();
+          const isCore = CORE_PLAN_KEYS.has(upperKey);
+          const meta = isCore ? PLANS_CONFIG[upperKey as CorePlanType] : undefined;
+          const isSelected = isCore && selectedPlan === upperKey;
+          const dbRow =
+            planDbRows[tierKey] ||
+            planDbRows[upperKey] ||
+            planDbRows[tierKey.toLowerCase()];
+          const count = isCore
+            ? getEffectivePlanConfig(upperKey as CorePlanType, overridesMap).allowedModules.length
+            : planModulesRows.filter(
+                (pm) =>
+                  pm.included &&
+                  (pm.plan_id === String(dbRow?.id || dbRow?.plan_type || tierKey) ||
+                    pm.plan_id.toUpperCase() === upperKey)
+              ).length;
           const tierUsdPrice =
             dbRow?.price !== undefined && dbRow?.price !== null
               ? Number(dbRow.price)
-              : meta.priceMonthlyUSD;
+              : meta?.priceMonthlyUSD ?? 0;
           const tierPointsPrice = isSelected
             ? computedPointsPrice
             : Number(dbRow?.points_price ?? 0) || 0;
+          const displayName =
+            dbRow?.name_ar ||
+            meta?.nameAr ||
+            (tierKey === "pro_trader_suite"
+              ? "نظام التاجر المحترف"
+              : tierKey === "CUSTOM"
+              ? "باقة مخصصة"
+              : tierKey);
+          const badgeClass =
+            meta?.badgeColor ||
+            "bg-[#0A192F] border-[#C9A227]/40 text-[#C9A227]";
+
           return (
             <button
               key={tierKey}
               type="button"
-              onClick={() => setSelectedPlan(tierKey)}
+              onClick={() => {
+                if (isCore) {
+                  setSelectedPlan(upperKey as CorePlanType);
+                } else {
+                  const targetEl = document.getElementById("extra-plans-section");
+                  if (targetEl) {
+                    targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }
+                }
+              }}
               className={`p-4 rounded-2xl border text-right transition-all cursor-pointer ${
                 isSelected
                   ? "bg-[#162D50] border-[#C9A227] ring-2 ring-[#C9A227]/30 shadow-lg"
+                  : tierKey === "pro_trader_suite"
+                  ? "bg-[#112240] border-[#C9A227]/50 hover:border-[#C9A227]"
                   : "bg-[#112240] border-[#1E3A5F] hover:border-blue-500/50"
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-xs font-black text-white">{dbRow?.name_ar || meta.nameAr}</span>
+                <span className="text-xs font-black text-white">{displayName}</span>
               </div>
               <div className="flex items-center flex-wrap gap-1.5 mb-2">
-                <span className={`text-[10px] px-2 py-0.5 rounded-full border font-mono ${meta.badgeColor}`}>
+                <span className={`text-[10px] px-2 py-0.5 rounded-full border font-mono ${badgeClass}`}>
                   ${tierUsdPrice}
                 </span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full border bg-[#0A192F] border-[#C9A227]/40 text-[#C9A227] font-mono font-bold">
@@ -1575,13 +1611,12 @@ export const PlanPoliciesTab: React.FC<{
 
       {/* باقات إضافية من جدول plan_configurations (مثل pro_trader_suite) */}
       {(() => {
-        const standardKeys = new Set<string>(PLAN_TABS_ORDER as readonly string[]);
         const extraPlans = Object.entries(planDbRows).filter(
-          ([key]) => !standardKeys.has(key.toUpperCase())
+          ([key]) => !CORE_PLAN_KEYS.has(key.toUpperCase())
         );
         if (extraPlans.length === 0) return null;
         return (
-          <div className="space-y-3" dir="rtl">
+          <div id="extra-plans-section" className="space-y-3" dir="rtl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <p className="text-xs font-bold text-[#C9A227]">
                 باقات مخصصة إضافية عامة (من قاعدة البيانات — متاحة لأي منشأة)
