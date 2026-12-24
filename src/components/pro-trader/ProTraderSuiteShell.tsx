@@ -69,8 +69,11 @@ const VIEW_ALIASES: Record<string, ProTraderView> = {
   accounting: 'accounting',
   expenses: 'expenses',
   expense: 'expenses',
-  pnl: 'accounting',
+  revenues: 'reports',
+  expenses_revenues: 'reports',
+  pnl: 'reports',
   reports: 'reports',
+  financial_reports: 'reports',
   balance: 'reports',
   balance_sheet: 'reports',
   guide: 'reports',
@@ -95,13 +98,16 @@ const ROUTE_MAP: Record<string, string> = {
   payment_voucher: '/treasury',
   inventory: '/inventory',
   accounting: '/accounting',
-  expenses: '/expenses',
-  expense: '/expenses',
-  pnl: '/accounting',
-  reports: '/reports',
-  balance: '/reports',
-  balance_sheet: '/reports',
-  guide: '/reports',
+  expenses: 'expenses',
+  expense: 'expenses',
+  revenues: 'reports',
+  expenses_revenues: 'reports',
+  pnl: 'reports',
+  reports: 'reports',
+  financial_reports: 'reports',
+  balance: 'reports',
+  balance_sheet: 'reports',
+  guide: 'reports',
   backup: '/settings/backup',
   'settings/backup': '/settings/backup',
 };
@@ -332,10 +338,22 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     (path: string) => {
       setIsDrawerOpen(false);
       setIsMoreMenuOpen(false);
-      const cleaned = (path || '').trim().toLowerCase().replace(/^\/+/, '').split('?')[0];
-      const internalView = VIEW_ALIASES[cleaned];
-      if (internalView) {
-        setActiveView(internalView);
+      const raw = (path || '').trim();
+      const hasLeadingSlash = raw.startsWith('/');
+      const cleaned = raw.toLowerCase().replace(/^\/+/, '').split('?')[0];
+      if (!hasLeadingSlash) {
+        const internalView = VIEW_ALIASES[cleaned];
+        if (internalView) {
+          setActiveView(internalView);
+          if (typeof window !== 'undefined') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+          return;
+        }
+      }
+      const mapped = ROUTE_MAP[cleaned];
+      if (mapped && !mapped.startsWith('/') && VIEW_ALIASES[mapped]) {
+        setActiveView(VIEW_ALIASES[mapped]);
         if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -345,7 +363,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
         showToast('error', 'تعذر التنقل: معرّف المنشأة أو الفرع غير متوفر');
         return;
       }
-      const targetPath = ROUTE_MAP[cleaned] || (path.startsWith('/') ? path : `/${cleaned}`);
+      const targetPath = mapped || (hasLeadingSlash ? raw : `/${cleaned}`);
       navigate(
         `${targetPath}?tenant=${encodeURIComponent(tenantSlug)}&branch=${encodeURIComponent(branchId)}`
       );
@@ -372,7 +390,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             showToast('info', 'الإعدادات الضريبية والخصم — قريباً');
             break;
           case 'year_end_close':
-            handleNavigate('/accounting');
+            handleNavigate('accounting');
             break;
           case 'change_password':
             showToast('info', 'تغيير كلمة المرور — قريباً');
@@ -387,7 +405,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             showToast('success', '✅ تم إخفاء قائمة الدخل');
             break;
           case 'show_instructions':
-            handleNavigate('/reports');
+            handleNavigate('reports');
             break;
           case 'lock_screen':
           case 'logout':
