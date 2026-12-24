@@ -11,6 +11,10 @@ import { FarmerDashboard } from './FarmerDashboard';
 import { FarmCyclesView } from './FarmCyclesView';
 import { FarmWaterView } from './FarmWaterView';
 import { FarmInputsView } from './FarmInputsView';
+import { FarmDebtsView } from './FarmDebtsView';
+import { FarmWorkersView } from './FarmWorkersView';
+import { FarmSalesView } from './FarmSalesView';
+import { FarmerCommunityView } from './FarmerCommunityView';
 
 export interface QatFarmingSuiteShellProps {
   packageSlug?: string;
@@ -338,9 +342,36 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
           />
         );
       case 'debts':
+        return (
+          <FarmDebtsView
+            activeSlug={tenantSlug}
+            branchId={branchId}
+            onBack={() => handleNavigateView('dashboard')}
+          />
+        );
       case 'workers':
+        return (
+          <FarmWorkersView
+            activeSlug={tenantSlug}
+            branchId={branchId}
+            onBack={() => handleNavigateView('dashboard')}
+          />
+        );
       case 'sales':
+        return (
+          <FarmSalesView
+            activeSlug={tenantSlug}
+            branchId={branchId}
+            onBack={() => handleNavigateView('dashboard')}
+          />
+        );
       case 'community':
+        return (
+          <FarmerCommunityView
+            activeSlug={tenantSlug}
+            onBack={() => handleNavigateView('dashboard')}
+          />
+        );
       case 'reports':
       case 'settings':
         return renderPlaceholderView(activeView);
