@@ -621,7 +621,6 @@ export async function getActivePlans(): Promise<ActivePlanWithModules[]> {
     const pmRows = Array.isArray(pmRes.data) ? pmRes.data : [];
 
     return (Array.isArray(plansRes.data) ? plansRes.data : [])
-      .filter((row: any) => row.is_active !== false)
       .map((row: any) => {
         const planIdStr = String(row.id ?? row.plan_type ?? "");
         const planTypeStr = String(row.plan_type ?? row.id ?? "").toUpperCase();
@@ -650,12 +649,18 @@ export async function getActivePlans(): Promise<ActivePlanWithModules[]> {
         return {
           id: planIdStr,
           plan_type: planTypeStr,
-          name_ar: String(row.name_ar || row.name || fallbackMeta?.nameAr || planTypeStr),
+          name_ar: String(
+            row.name_ar ||
+              row.name ||
+              (planTypeStr.includes("PRO_TRADER") ? "نظام التاجر المحترف" : undefined) ||
+              fallbackMeta?.nameAr ||
+              planTypeStr
+          ),
           price_usd: Number(row.price ?? fallbackMeta?.priceMonthlyUSD ?? 0) || 0,
           points_price: finalPointsPrice,
           discount_percent: discountPct,
           billing_cycle: String(row.billing_cycle || "MONTHLY").toUpperCase(),
-          is_active: row.is_active !== false,
+          is_active: true,
           terms: typeof row.terms === "string" ? row.terms : fallbackMeta?.terms || null,
           modules: includedMods,
         };
@@ -704,7 +709,7 @@ export async function subscribeToPlan(params: {
     const byTypeRes = await supabase
       .from("plan_configurations")
       .select("*")
-      .eq("plan_type", cleanPlanId.toUpperCase())
+      .ilike("plan_type", cleanPlanId)
       .maybeSingle();
     if (!byTypeRes.error && byTypeRes.data) {
       planRow = byTypeRes.data;

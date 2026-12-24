@@ -318,6 +318,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode; defaultCompanyN
   ): Promise<boolean> => {
     const currentSlug = tenantSlug || resolveTenantSlug();
     try {
+      const startIso = new Date().toISOString();
       const endsAt = newTrialEndsAt || trialEndsAt || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
       const { error } = await supabase
         .from("subscriptions")
@@ -325,9 +326,10 @@ export const PlanProvider: React.FC<{ children: React.ReactNode; defaultCompanyN
           tenant_slug: currentSlug,
           plan_type: newPlan,
           status: newStatus,
+          start_date: startIso,
+          end_date: endsAt,
           expires_at: endsAt,
           trial_ends_at: endsAt,
-          updated_at: new Date().toISOString(),
         }, { onConflict: "tenant_slug" });
 
       if (error) return false;

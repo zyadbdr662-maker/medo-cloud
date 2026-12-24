@@ -142,7 +142,7 @@ import {
 // ========================================================
 // 1. الواجهات والأنواع المشتركة (Interfaces & Types)
 // ========================================================
-export type PlanType = "SHOP" | "TRIAL" | "BASIC" | "STARTER" | "PRO" | "ENTERPRISE";
+export type PlanType = "SHOP" | "TRIAL" | "BASIC" | "STARTER" | "PRO" | "ENTERPRISE" | "pro_trader_suite";
 export type SubscriptionStatus = "TRIAL" | "ACTIVE" | "EXPIRED" | "CANCELLED";
 export interface SubscriptionItem {
   id: string | number;
@@ -306,6 +306,13 @@ export const PLAN_CONFIG_MAP: Record<
     monthly: 199,
     yearly: 1990,
     badgeColor: "bg-purple-500/20 text-purple-300 border-purple-500/30",
+  },
+  pro_trader_suite: {
+    nameAr: "نظام التاجر المحترف (pro_trader_suite)",
+    maxPoints: 10000,
+    monthly: 100,
+    yearly: 1000,
+    badgeColor: "bg-[#C9A227]/20 text-[#C9A227] border-[#C9A227]/50",
   },
 };
 
@@ -1224,7 +1231,6 @@ export const PlanPoliciesTab: React.FC<{
           start_date: startDate.toISOString(),
           end_date: endDate.toISOString(),
           billing_cycle: "monthly",
-          updated_at: startDate.toISOString(),
         },
         { onConflict: "tenant_slug" }
       );
@@ -1285,7 +1291,8 @@ export const PlanPoliciesTab: React.FC<{
         const nextMap: Record<string, PlanDynamicOverride> = { ...getPlanOverridesFromStorage() };
         const rowsByPlan: Record<string, any> = {};
         planRes.data.forEach((row: any) => {
-          const key = String(row.plan_type || "").toUpperCase();
+          const rawKey = String(row.plan_type || row.id || "").trim();
+          const key = rawKey.toUpperCase();
           if (key) {
             rowsByPlan[key] = row;
             nextMap[key] = {
@@ -1614,9 +1621,16 @@ export const PlanPoliciesTab: React.FC<{
         const extraPlans = Object.entries(planDbRows).filter(
           ([key]) => !CORE_PLAN_KEYS.has(key.toUpperCase())
         );
-        if (extraPlans.length === 0) return null;
         return (
           <div id="extra-plans-section" className="space-y-3" dir="rtl">
+            {extraPlans.length === 0 ? (
+              !loadingRemote && (
+                <div className="p-4 rounded-2xl border border-[#C9A227]/30 bg-[#112240]/70 text-xs text-slate-300 text-right">
+                  لم يتم جلب باقات إضافية من جدول <code className="font-mono text-[#C9A227]">plan_configurations</code> بعد (مثل <code className="font-mono text-[#C9A227]">pro_trader_suite</code>). تأكد من صلاحيات القراءة (RLS) على الجدول ثم أعد التحديث.
+                </div>
+              )
+            ) : (
+            <>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <p className="text-xs font-bold text-[#C9A227]">
                 باقات مخصصة إضافية عامة (من قاعدة البيانات — متاحة لأي منشأة)
@@ -1694,6 +1708,8 @@ export const PlanPoliciesTab: React.FC<{
                 );
               })}
             </div>
+            </>
+            )}
           </div>
         );
       })()}
@@ -3659,7 +3675,7 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const [showRegSql, setShowRegSql] = useState<boolean>(false);
   const [approveModalReq, setApproveModalReq] = useState<RegistrationRequest | null>(null);
   const [approveSlugInput, setApproveSlugInput] = useState<string>("");
-  const [approvePlanInput, setApprovePlanInput] = useState<CorePlanType>("TRIAL");
+  const [approvePlanInput, setApprovePlanInput] = useState<PlanType>("TRIAL");
   const [approveDaysInput, setApproveDaysInput] = useState<number>(30);
   const [approvePasswordInput, setApprovePasswordInput] = useState<string>("");
   const [processingRegId, setProcessingRegId] = useState<string | null>(null);
@@ -4618,12 +4634,16 @@ export const SuperAdminSubscriptions: React.FC = () => {
       cleanSlug = `${cleanSlug}-${Date.now().toString(36).slice(-3)}`;
     }
 
-    const chosenPlan = normalizePlanKey(approvePlanInput);
+    const isProTrader = String(approvePlanInput).trim().toLowerCase() === "pro_trader_suite";
+    const chosenPlan: PlanType = isProTrader ? "pro_trader_suite" : normalizePlanKey(approvePlanInput);
     const chosenDays = Math.max(1, Number(approveDaysInput) || (chosenPlan === "TRIAL" ? 14 : 30));
     const endsAtIso = new Date(Date.now() + chosenDays * 24 * 60 * 60 * 1000).toISOString();
     const nowIso = new Date().toISOString();
     const subStatus: SubscriptionStatus = chosenPlan === "TRIAL" ? "TRIAL" : "ACTIVE";
-    const maxPoints = PLANS_CONFIG[chosenPlan]?.maxPoints || 10;
+    const maxPoints =
+      chosenPlan === "pro_trader_suite"
+        ? PLAN_CONFIG_MAP.pro_trader_suite.maxPoints
+        : PLANS_CONFIG[chosenPlan as CorePlanType]?.maxPoints || 10;
     const accessToken =
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
@@ -5826,7 +5846,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
   const filteredSubscriptions = useMemo(() => {
     return subscriptions.filter((sub) => {
       const matchSearch = sub.tenant_slug.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchPlan = planFilter === "ALL" || sub.plan_type === planFilter;
+      const matchPlan =
+        planFilter === "ALL" ||
+        String(sub.plan_type || "").toLowerCase() === String(planFilter || "").toLowerCase();
       const matchStatus = statusFilter === "ALL" || sub.status === statusFilter;
       return matchSearch && matchPlan && matchStatus;
     });
@@ -6449,7 +6471,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                 <option value="ALL">كافة الباقات</option>
                 <option value="SHOP">باقة المحل (Shop)</option>
                 <option value="TRIAL">تجريبية (Trial)</option>
+                <option value="BASIC">الأساسية (Basic)</option>
                 <option value="PRO">احترافية (Pro)</option>
+                <option value="pro_trader_suite">نظام التاجر المحترف (pro_trader_suite)</option>
                 <option value="ENTERPRISE">مؤسسية (Enterprise)</option>
               </select>
 
@@ -6500,7 +6524,11 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   ) : (
                     filteredSubscriptions.map((sub) => {
                       const isExpired = new Date(sub.trial_ends_at).getTime() < Date.now();
-                      const planConfig = PLAN_CONFIG_MAP[sub.plan_type] || PLAN_CONFIG_MAP.TRIAL;
+                      const planConfig =
+                        PLAN_CONFIG_MAP[sub.plan_type] ||
+                        (String(sub.plan_type || "").toLowerCase() === "pro_trader_suite"
+                          ? PLAN_CONFIG_MAP.pro_trader_suite
+                          : PLAN_CONFIG_MAP.TRIAL);
                       const isTenantActive = sub.is_active !== false;
 
                       return (
@@ -7963,7 +7991,11 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   <select
                     value={approvePlanInput}
                     onChange={(e) => {
-                      const val = normalizePlanKey(e.target.value);
+                      const raw = e.target.value;
+                      const val: PlanType =
+                        raw.toLowerCase() === "pro_trader_suite"
+                          ? "pro_trader_suite"
+                          : normalizePlanKey(raw);
                       setApprovePlanInput(val);
                       setApproveDaysInput(val === "TRIAL" ? 14 : 365);
                     }}
@@ -7973,6 +8005,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                     <option value="TRIAL">تجريبية (TRIAL)</option>
                     <option value="BASIC">الأساسية (BASIC)</option>
                     <option value="PRO">الاحترافية (PRO)</option>
+                    <option value="pro_trader_suite">نظام التاجر المحترف (pro_trader_suite)</option>
                     <option value="ENTERPRISE">المؤسسية (ENTERPRISE)</option>
                   </select>
                 </div>
@@ -8185,7 +8218,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                 >
                   <option value="SHOP">باقة المحل (Shop) - 5 نقاط FUE</option>
                   <option value="TRIAL">تجريبية (Trial) - 5 نقاط FUE</option>
+                  <option value="BASIC">الأساسية (Basic) - 10 نقاط FUE</option>
                   <option value="PRO">الاحترافية (Pro) - 25 نقطة FUE</option>
+                  <option value="pro_trader_suite">نظام التاجر المحترف (pro_trader_suite) - 10,000 نقطة</option>
                   <option value="ENTERPRISE">المؤسسية (Enterprise) - 60 نقطة FUE</option>
                 </select>
               </div>
@@ -8446,6 +8481,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   <option value="SHOP">باقة المحل (Shop) - 1,000 نقطة FUE</option>
                   <option value="STARTER">الباقة التأسيسية (Starter) - 5,000 نقطة FUE</option>
                   <option value="PRO">الاحترافية (Pro) - 25,000 نقطة FUE</option>
+                  <option value="pro_trader_suite">نظام التاجر المحترف (pro_trader_suite) - 10,000 نقطة</option>
                   <option value="ENTERPRISE">المؤسسية الشاملة (Enterprise) - 100,000 نقطة FUE</option>
                 </select>
               </div>
