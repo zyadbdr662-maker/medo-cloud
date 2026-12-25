@@ -139,6 +139,7 @@ import {
   type ImportEntityTarget,
 } from "./PharmacyImportModal";
 import { PharmacyBackupPanel } from "./PharmacyBackupPanel";
+import { exportBackupBADR } from "../../services/badrBackupService";
 import { WarehousesTab } from "../inventory/WarehousesTab";
 import { ProcurementCyclePanel } from "../procurement/ProcurementCyclePanel";
 import {
@@ -731,6 +732,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(displayCurrency);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
+  const [isExportingBadr, setIsExportingBadr] = useState<boolean>(false);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("ALL");
   const [medWarehouseMap, setMedWarehouseMap] = useState<Record<string, string>>(() =>
     getPharmacyMedicineWarehouseMap(activeSlug)
@@ -2616,6 +2618,8 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       });
       if (syncRes.synced && syncRes.entryNumber) {
         accountingNote = ` وتم ترحيل القيد (${syncRes.entryNumber})`;
+      } else if (autoSyncAccounting && !syncRes.synced && syncRes.error) {
+        pushToast("error", `تنبيه ربط محاسبي (فاتورة ${completedSale.invoice_number}): ${syncRes.error}`);
       }
 
       await recordAuditLog(
@@ -3206,6 +3210,8 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       });
       if (purchaseSyncRes.synced && purchaseSyncRes.entryNumber) {
         purchaseAccountingNote = ` وتم ترحيل القيد (${purchaseSyncRes.entryNumber})`;
+      } else if (autoSyncAccounting && !purchaseSyncRes.synced && purchaseSyncRes.error) {
+        pushToast("error", `تنبيه ربط محاسبي (توريد ${logEntry.referenceNumber}): ${purchaseSyncRes.error}`);
       }
 
       await recordAuditLog(
@@ -4002,7 +4008,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       setVoucherPartyName("");
 
       if (autoSyncAccounting) {
-        await syncPharmacyVoucherToAccounting({
+        const voucherSyncRes = await syncPharmacyVoucherToAccounting({
           tenantSlug: activeSlug,
           voucherType,
           amount: numericAmount,
@@ -4011,6 +4017,9 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           notes: createdVoucher.notes || undefined,
           currency: selectedCurrency,
         });
+        if (!voucherSyncRes.synced && voucherSyncRes.error) {
+          pushToast("error", `تنبيه ربط محاسبي (سند): ${voucherSyncRes.error}`);
+        }
       }
 
       await recordAuditLog(
@@ -4370,6 +4379,31 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       backupPayload
     );
     pushToast("success", "تم تحميل النسخة الاحتياطية الكاملة (JSON) بنجاح.");
+  };
+
+  const handleExportBackupBADR = async () => {
+    if (isExportingBadr) return;
+    setIsExportingBadr(true);
+    try {
+      const res = await exportBackupBADR(
+        "pro_trader",
+        activeSlug,
+        effectiveActiveBranchId || undefined
+      );
+      if (res.success) {
+        const warnNote =
+          res.warnings && res.warnings.length > 0
+            ? ` (مع ${res.warnings.length} تنبيه)`
+            : "";
+        pushToast("success", `تم تصدير ${res.filename || ".BADR"}${warnNote}`);
+      } else {
+        pushToast("error", res.error || "تعذر تصدير النسخة الاحتياطية BADR.");
+      }
+    } catch (err: any) {
+      pushToast("error", err?.message || "حدث خطأ غير متوقع أثناء تصدير نسخة BADR.");
+    } finally {
+      setIsExportingBadr(false);
+    }
   };
 
   const handleExportFullBackupExcel = () => {
@@ -8495,8 +8529,33 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                 )}
               </section>
 
-              {/* Task 5: Multi-Destination Backup (Local / Google Drive / Telegram) + Excel/CSV Import */}
+              {/* Task 5: Multi-Destination Backup (BADR / Local / Google Drive / Telegram) + Excel/CSV Import */}
               <section className="xl:col-span-6 bg-[#112240] border border-[#1E3A8A]/60 rounded-xl p-5 space-y-5">
+                <div className="bg-[#0A192F] border border-[#C9A227]/50 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-black text-white flex items-center gap-2">
+                      <span>💾</span>
+                      <span>النسخة الاحتياطية الموحدة (.BADR)</span>
+                    </h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      تشمل بيانات المنشأة والاشتراك والنقاط والوحدات والفواتير والقيود (مع حفظ نسخة في الخزنة)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isExportingBadr}
+                    onClick={() => handleExportBackupBADR()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] disabled:opacity-50 text-[#0A192F] text-xs font-black transition cursor-pointer shrink-0"
+                  >
+                    {isExportingBadr ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <DatabaseBackup className="w-4 h-4" />
+                    )}
+                    <span>{isExportingBadr ? "جاري التصدير..." : "نسخة احتياطية BADR"}</span>
+                  </button>
+                </div>
+
                 <ModuleErrorBoundary moduleName="النسخ الاحتياطي المتعدد">
                   <PharmacyBackupPanel
                     activeSlug={activeSlug}
