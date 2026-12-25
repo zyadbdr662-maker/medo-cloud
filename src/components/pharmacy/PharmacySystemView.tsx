@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BackButton } from "../common/BackButton";
 import {
@@ -83,7 +83,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { TenantIsolationService } from "../../services/tenantIsolationService";
 import { pharmacyOfflineSync } from "../../services/pharmacyOfflineSync";
 import { hashPassword } from "../../utils/encryption";
-import { usePlan } from "../../context/PlanContext";
+import { PlanContext, PlanProvider, usePlan } from "../../context/PlanContext";
 import { getEffectivePlanConfig, normalizePlanKey, PLANS_CONFIG, buildWhatsAppUpgradeUrl, ERP_MODULES_CATALOG, type PlanType } from "../../config/plans";
 import { deductPoints, FUE_POINTS_COST, INSUFFICIENT_POINTS_MESSAGE } from "../../services/fuePointsService";
 import type { Branch, CurrencyCode, InventoryItem, Vendor } from "../../types/erp";
@@ -610,7 +610,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
     isLowPoints,
     getPlanConfig,
     refreshPlanConfigurations,
-  } = usePlan();
+  } = usePlan("PharmacySystemInner");
   const [tenantPlanKey, setTenantPlanKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -10760,7 +10760,9 @@ export const PharmacySystemView: React.FC<PharmacySystemViewProps> = (props) => 
     return details?.nameAr || `منشأة (${activeSlug})`;
   }, [activeSlug]);
 
-  return (
+  const existingPlanCtx = useContext(PlanContext);
+
+  const content = (
     <PharmacyAuthGate activeSlug={activeSlug} pharmacyName={defaultTenantName}>
       {(auth) => (
         <PharmacySystemInner
@@ -10771,6 +10773,16 @@ export const PharmacySystemView: React.FC<PharmacySystemViewProps> = (props) => 
         />
       )}
     </PharmacyAuthGate>
+  );
+
+  if (existingPlanCtx) {
+    return content;
+  }
+
+  return (
+    <PlanProvider defaultCompanyName={defaultTenantName} tenantSlug={activeSlug}>
+      {content}
+    </PlanProvider>
   );
 };
 

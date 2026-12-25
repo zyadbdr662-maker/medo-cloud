@@ -59,7 +59,7 @@ export interface PlanContextType {
   lockedFeatureName: string | null;
 }
 
-const PlanContext = createContext<PlanContextType | undefined>(undefined);
+export const PlanContext = createContext<PlanContextType | undefined>(undefined);
 
 const resolveTenantSlug = (): string => {
   try {
