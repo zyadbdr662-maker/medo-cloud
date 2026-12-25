@@ -159,6 +159,24 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
     }
   };
 
+  const handleSubscribeSuite = (suiteType: string) => {
+    if (suiteType === "pro_trader_suite") {
+      navigate("/pro-trader");
+    } else if (suiteType === "qat_farming_suite") {
+      navigate("/qat-farm");
+    }
+  };
+
+  const getSuitePriceUsd = (suiteKey: "pro_trader_suite" | "qat_farming_suite"): number => {
+    const matched = plans.find(
+      (p) => String(p.plan_type || p.id || "").trim().toLowerCase() === suiteKey
+    ) as (ActivePlanWithModules & { price_usd?: number }) | undefined;
+    const raw = Number(matched?.price_usd);
+    return Number.isFinite(raw) && raw > 0 ? raw : 5;
+  };
+  const proTraderPriceUsd = getSuitePriceUsd("pro_trader_suite");
+  const qatFarmPriceUsd = getSuitePriceUsd("qat_farming_suite");
+
   const handleSendRechargeRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     setRechargeError(null);
@@ -334,6 +352,89 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
             >
               <Send className="w-3.5 h-3.5" />
               <span>طلب شحن نقاط</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ✨ الباقات المتخصصة */}
+      <div className="mb-8" dir="rtl">
+        <h3 className="text-2xl font-bold text-[#C9A227] mb-4 text-right">
+          ✨ الباقات المتخصصة
+        </h3>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* بطاقة التاجر المحترف */}
+          <div className="rounded-2xl border-2 border-[#C9A227] bg-[#112240] p-6 mb-4 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div className="text-4xl" aria-hidden="true">🏪</div>
+                <div className="text-right">
+                  <h4 className="text-xl font-bold text-white">
+                    نظام التاجر المحترف
+                  </h4>
+                  <p className="text-sm text-gray-400">
+                    Pro Trader Suite
+                  </p>
+                </div>
+              </div>
+              <p className="text-right text-gray-300 mb-4 leading-relaxed">
+                نظام متكامل لإدارة المتاجر: مبيعات، مشتريات،
+                مخزون، عملاء، موردين، صندوق، تقارير،
+                نسخ احتياطي BADR
+              </p>
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-2xl font-bold text-[#C9A227]">
+                  ${proTraderPriceUsd}<span className="text-sm">/شهر</span>
+                </span>
+                <span className="bg-green-500/20 text-green-400 text-sm px-3 py-1 rounded">
+                  14 يوم تجريبي مجاني
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSubscribeSuite("pro_trader_suite")}
+              className="w-full py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-bold transition-colors cursor-pointer"
+            >
+              اشترك الآن — التاجر المحترف
+            </button>
+          </div>
+
+          {/* بطاقة مزارع القات */}
+          <div className="rounded-2xl border-2 border-green-500 bg-[#112240] p-6 mb-4 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div className="text-4xl" aria-hidden="true">🌿</div>
+                <div className="text-right">
+                  <h4 className="text-xl font-bold text-white">
+                    نظام مزارع القات
+                  </h4>
+                  <p className="text-sm text-gray-400">
+                    Qat Farming Suite
+                  </p>
+                </div>
+              </div>
+              <p className="text-right text-gray-300 mb-4 leading-relaxed">
+                نظام متكامل لمزارعي القات: دورات، مياه، مدخلات،
+                ديون، عمال وأجور، مبيعات، مجتمع مزارعين،
+                10 تقارير + CSV
+              </p>
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-2xl font-bold text-[#C9A227]">
+                  ${qatFarmPriceUsd}<span className="text-sm">/شهر</span>
+                </span>
+                <span className="bg-green-500/20 text-green-400 text-sm px-3 py-1 rounded">
+                  14 يوم تجريبي مجاني
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSubscribeSuite("qat_farming_suite")}
+              className="w-full py-3 rounded-xl bg-green-600 hover:bg-green-500 text-white font-bold transition-colors cursor-pointer"
+            >
+              اشترك الآن — مزارع القات
             </button>
           </div>
         </div>
