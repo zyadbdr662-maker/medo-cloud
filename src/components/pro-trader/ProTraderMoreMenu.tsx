@@ -143,6 +143,19 @@ export const ProTraderMoreMenu: React.FC<ProTraderMoreMenuProps> = ({
             </li>
           );
         })}
+        <li>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => handleSelectItem('settings')}
+            className="w-full min-h-[48px] flex items-center gap-3 px-4 py-2.5 text-right text-sm font-bold text-[#C9A227] hover:bg-[#C9A227]/10 transition-colors cursor-pointer"
+          >
+            <span className="text-base shrink-0" aria-hidden="true">
+              ⚙️
+            </span>
+            <span className="truncate">الإعدادات</span>
+          </button>
+        </li>
         {onShowLogin && (
           <li>
             <button

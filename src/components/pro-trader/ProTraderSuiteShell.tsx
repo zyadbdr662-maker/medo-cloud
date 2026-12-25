@@ -21,6 +21,7 @@ import { ProTraderAccountingView } from './ProTraderAccountingView';
 import { ProTraderExpensesView } from './ProTraderExpensesView';
 import { ProTraderRevenuesView } from './ProTraderRevenuesView';
 import { ProTraderReportsView } from './ProTraderReportsView';
+import { SuiteSettingsView } from '../SuiteSettingsView';
 import { BiometricLoginModal } from './BiometricLoginModal';
 import { ProTraderLoginScreen } from './ProTraderLoginScreen';
 
@@ -47,7 +48,8 @@ type ProTraderView =
   | 'accounting'
   | 'expenses'
   | 'revenues'
-  | 'reports';
+  | 'reports'
+  | 'settings';
 
 const VIEW_ALIASES: Record<string, ProTraderView> = {
   home: 'home',
@@ -80,6 +82,7 @@ const VIEW_ALIASES: Record<string, ProTraderView> = {
   balance_sheet: 'reports',
   guide: 'reports',
   backup: 'reports',
+  settings: 'settings',
 };
 
 const ROUTE_MAP: Record<string, string> = {
@@ -112,6 +115,7 @@ const ROUTE_MAP: Record<string, string> = {
   guide: 'reports',
   backup: '/settings/backup',
   'settings/backup': '/settings/backup',
+  settings: 'settings',
 };
 
 const VIEW_LABELS_AR: Record<ProTraderView, string> = {
@@ -126,6 +130,7 @@ const VIEW_LABELS_AR: Record<ProTraderView, string> = {
   expenses: '💸 المصروفات',
   revenues: '📈 الإيرادات والمصروفات والصافي',
   reports: '📊 التقارير والميزانية',
+  settings: '⚙️ الإعدادات',
 };
 
 export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) => {
@@ -410,6 +415,9 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
           case 'show_instructions':
             handleNavigate('reports');
             break;
+          case 'settings':
+            handleNavigate('settings');
+            break;
           case 'lock_screen':
           case 'logout':
             localStorage.removeItem('pro_trader_authenticated');
@@ -437,6 +445,24 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     setAuthenticated(false);
     setIsMoreMenuOpen(false);
   }, []);
+
+  const handleLogout = useCallback(() => {
+    try {
+      localStorage.removeItem('pro_trader_authenticated');
+      localStorage.removeItem('pro_trader_hide_login');
+      sessionStorage.removeItem('pro_trader_authenticated');
+      localStorage.removeItem('activeTenantSlug');
+      sessionStorage.removeItem('activeTenantSlug');
+      localStorage.removeItem('activeBranchId');
+      localStorage.removeItem('medo_last_tenant');
+    } catch {
+      // ignore storage errors
+    }
+    setAuthenticated(false);
+    setIsMoreMenuOpen(false);
+    setIsDrawerOpen(false);
+    navigate('/');
+  }, [navigate]);
 
   const renderView = () => {
     switch (activeView) {
@@ -518,6 +544,17 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             onBack={handleBack}
             tenantSlug={tenantSlug}
             branchId={branchId}
+          />
+        );
+      case 'settings':
+        return (
+          <SuiteSettingsView
+            suiteType="pro_trader"
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+            onBack={handleBack}
+            onShowLogin={handleShowLogin}
+            onLogout={handleLogout}
           />
         );
       case 'home':

@@ -16,6 +16,7 @@ import { FarmWorkersView } from './FarmWorkersView';
 import { FarmSalesView } from './FarmSalesView';
 import { FarmerCommunityView } from './FarmerCommunityView';
 import { QatReportsView } from './QatReportsView';
+import { SuiteSettingsView } from '../SuiteSettingsView';
 
 export interface QatFarmingSuiteShellProps {
   packageSlug?: string;
@@ -415,7 +416,19 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
           />
         );
       case 'settings':
-        return renderPlaceholderView(activeView);
+        return (
+          <SuiteSettingsView
+            suiteType="qat_farmer"
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+            onBack={() => handleNavigateView('dashboard')}
+            onShowLogin={() => {
+              showToast('🔐 تم مسح حالة الدخول — أعد تسجيل الدخول');
+              navigate('/login');
+            }}
+            onLogout={() => navigate('/')}
+          />
+        );
       case 'dashboard':
       default:
         return (

@@ -490,6 +490,19 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
             </span>
             <span className="text-[#C9A227] text-xs">‹</span>
           </button>
+
+          {/* الإعدادات */}
+          <button
+            type="button"
+            onClick={() => handleNavigateAndClose('settings')}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#0A192F] border border-[#C9A227]/30 hover:border-[#C9A227] text-[#C9A227] text-sm font-bold transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5">
+              <span aria-hidden="true">⚙️</span>
+              <span>الإعدادات</span>
+            </span>
+            <span className="text-[#C9A227] text-xs">‹</span>
+          </button>
         </div>
 
         {/* ح) تحميل التطبيق + البصمة + عمل نسخة احتياطية BADR */}
