@@ -19,6 +19,7 @@ interface TenantHeaderInfo {
   phone: string;
   email: string;
   address: string;
+  logoUrl?: string;
 }
 
 interface ToastState {
@@ -97,6 +98,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
       phone: '',
       email: '',
       address: '',
+      logoUrl: '',
     };
   });
   const [tenantFetchError, setTenantFetchError] = useState<string | null>(null);
@@ -141,7 +143,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
       try {
         const { data, error } = await supabase
           .from('tenants')
-          .select('name_ar, phone, email, address')
+          .select('name_ar, phone, email, address, logo_url')
           .eq('tenant_slug', cleanSlug)
           .maybeSingle();
 
@@ -157,6 +159,7 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
             phone: String(data.phone || '').trim(),
             email: String(data.email || '').trim(),
             address: String(data.address || '').trim(),
+            logoUrl: String((data as any).logo_url || '').trim(),
           });
         }
       } catch (err: any) {
@@ -332,9 +335,26 @@ export const ProTraderDrawer: React.FC<ProTraderDrawerProps> = ({
           </button>
 
           <div className="flex items-center gap-3 pl-9">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#C9A227] to-amber-600 text-[#0A192F] flex items-center justify-center font-black text-base shadow-lg shrink-0">
-              MT
-            </div>
+            {tenantInfo.logoUrl ? (
+              <>
+                <img
+                  src={tenantInfo.logoUrl}
+                  alt={tenantInfo.nameAr}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                    e.currentTarget.nextElementSibling?.classList.remove('hidden');
+                  }}
+                  className="w-12 h-12 rounded-full object-cover bg-[#0A192F] border border-[#C9A227]/50 shadow-lg shrink-0"
+                />
+                <div className="hidden w-12 h-12 rounded-full bg-[#C9A227]/20 flex items-center justify-center text-2xl shrink-0">
+                  🏢
+                </div>
+              </>
+            ) : (
+              <div className="w-12 h-12 rounded-full bg-[#C9A227]/20 flex items-center justify-center text-2xl shrink-0">
+                🏢
+              </div>
+            )}
             <div className="min-w-0">
               <p className="text-[11px] font-bold text-[#C9A227] tracking-wide">
                 MeDo Tech

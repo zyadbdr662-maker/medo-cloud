@@ -1114,6 +1114,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
 
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                localStorage.removeItem("activeTenantSlug");
+                sessionStorage.removeItem("activeTenantSlug");
+                localStorage.removeItem("pro_trader_authenticated");
+                sessionStorage.removeItem("pro_trader_authenticated");
+              } catch {
+                // ignore storage errors
+              }
+              handleCloseDrawer();
+              navigate("/login");
+            }}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#C9A227]/40 text-[#C9A227] text-xs font-bold transition-colors cursor-pointer min-h-[40px]"
+            title="إظهار شاشة الدخول"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            {!isActuallyCollapsed && <span>🔐 إظهار شاشة الدخول</span>}
+          </button>
+
           {onLogout && (
             <button
               type="button"

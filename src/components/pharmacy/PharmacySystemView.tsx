@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { BackButton } from "../common/BackButton";
 import {
   Activity,
@@ -572,6 +573,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
   currentUserName,
   auth,
 }) => {
+  const navigate = useNavigate();
   const effectiveOperatorName = auth.currentUser.displayName || currentUserName || "مدير المنشأة";
   const {
     plan: contextPlan,
@@ -4913,14 +4915,23 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3.5">
             {settings.logo_url ? (
-              <img
-                src={settings.logo_url}
-                alt={settings.pharmacy_name}
-                className="w-12 h-12 rounded-xl object-cover bg-[#0A192F] border border-[#C9A227]/50 shrink-0"
-              />
+              <>
+                <img
+                  src={settings.logo_url}
+                  alt={settings.pharmacy_name}
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                    e.currentTarget.nextElementSibling?.classList.remove("hidden");
+                  }}
+                  className="w-12 h-12 rounded-full object-cover bg-[#0A192F] border border-[#C9A227]/50 shrink-0"
+                />
+                <div className="hidden w-12 h-12 rounded-full bg-[#C9A227]/20 flex items-center justify-center text-2xl shrink-0">
+                  🏢
+                </div>
+              </>
             ) : (
-              <div className="w-12 h-12 rounded-xl bg-[#0A192F] border border-[#C9A227]/50 flex items-center justify-center shrink-0">
-                <Pill className="w-6 h-6 text-[#C9A227]" />
+              <div className="w-12 h-12 rounded-full bg-[#C9A227]/20 flex items-center justify-center text-2xl shrink-0">
+                🏢
               </div>
             )}
             <div>
@@ -5090,9 +5101,29 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
 
             <button
               type="button"
-              onClick={auth.logout}
+              onClick={() => {
+                try {
+                  localStorage.removeItem("activeTenantSlug");
+                  sessionStorage.removeItem("activeTenantSlug");
+                  localStorage.removeItem("pro_trader_authenticated");
+                  sessionStorage.removeItem("pro_trader_authenticated");
+                } catch {
+                  // ignore storage errors
+                }
+                navigate("/login");
+              }}
+              title="إظهار شاشة الدخول"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A192F] hover:bg-[#1E3A8A]/60 border border-[#C9A227]/50 text-xs font-bold text-[#C9A227] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>🔐 إظهار شاشة الدخول</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => auth.logout()}
               title="تسجيل الخروج"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A192F] hover:bg-red-500/20 border border-[#1E3A8A] hover:border-red-400/60 text-xs font-semibold text-red-200 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A192F] hover:bg-red-500/20 border border-[#1E3A8A] hover:border-red-400/60 text-xs font-semibold text-red-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>خروج</span>
