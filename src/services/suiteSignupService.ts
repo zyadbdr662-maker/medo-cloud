@@ -287,8 +287,43 @@ export async function createIndependentTenant(
       return { success: false, error: `تعذر تسجيل المالك: ${userErr.message}` };
     }
 
-    // 8) INSERT tenant_modules
-    const moduleKeys =
+    // 8) قراءة allowed_modules ديناميكياً من plan_configurations وإدراجها في tenant_modules
+    const { data: planConfig, error: planConfigErr } = await supabase
+      .from('plan_configurations')
+      .select('allowed_modules')
+      .eq('plan_type', planType)
+      .maybeSingle();
+
+    if (planConfigErr) {
+      return {
+        success: false,
+        error: `تعذر قراءة وحدات الباقة من plan_configurations: ${planConfigErr.message}`,
+      };
+    }
+
+    const rawAllowed = planConfig?.allowed_modules;
+    let dynamicModules: string[] = [];
+    if (Array.isArray(rawAllowed)) {
+      dynamicModules = rawAllowed
+        .map((m) => String(m || '').trim())
+        .filter(Boolean);
+    } else if (typeof rawAllowed === 'string' && rawAllowed.trim()) {
+      try {
+        const parsed = JSON.parse(rawAllowed);
+        if (Array.isArray(parsed)) {
+          dynamicModules = parsed
+            .map((m) => String(m || '').trim())
+            .filter(Boolean);
+        }
+      } catch {
+        dynamicModules = rawAllowed
+          .split(',')
+          .map((m) => m.trim())
+          .filter(Boolean);
+      }
+    }
+
+    const fallbackKeys =
       suiteType === 'qat_farmer'
         ? QAT_FARMER_MODULE_KEYS
         : suiteType === 'pro_trader'
@@ -296,6 +331,11 @@ export async function createIndependentTenant(
         : suiteType === 'pharmacy'
         ? PHARMACY_MODULE_KEYS
         : GENERAL_TENANT_MODULE_KEYS;
+
+    const moduleKeys = Array.from(
+      new Set(dynamicModules.length > 0 ? dynamicModules : fallbackKeys)
+    );
+
     const moduleRows = moduleKeys.map((module_key) => ({
       tenant_slug: tenantSlug,
       module_key,
