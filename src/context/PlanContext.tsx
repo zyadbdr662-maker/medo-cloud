@@ -84,8 +84,21 @@ const calculateDaysRemaining = (endsAtString?: string | null): number => {
   }
 };
 
-export const PlanProvider: React.FC<{ children: React.ReactNode; defaultCompanyName?: string }> = ({ children }) => {
-  const [tenantSlug, setTenantSlug] = useState<string>(resolveTenantSlug);
+export const PlanProvider: React.FC<{
+  children: React.ReactNode;
+  defaultCompanyName?: string;
+  tenantSlug?: string;
+  branchId?: string;
+}> = ({ children, tenantSlug: propTenantSlug }) => {
+  const [tenantSlug, setTenantSlug] = useState<string>(() =>
+    propTenantSlug && propTenantSlug.trim() ? propTenantSlug.trim().toLowerCase() : resolveTenantSlug()
+  );
+  useEffect(() => {
+    const clean = (propTenantSlug || "").trim().toLowerCase();
+    if (clean && clean !== tenantSlug) {
+      setTenantSlug(clean);
+    }
+  }, [propTenantSlug, tenantSlug]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const [plan, setPlan] = useState<PlanType>(() => {
@@ -469,8 +482,11 @@ export const PlanProvider: React.FC<{ children: React.ReactNode; defaultCompanyN
   );
 };
 
-export const usePlan = (): PlanContextType => {
+export const usePlan = (componentName?: string): PlanContextType => {
   const context = useContext(PlanContext);
-  if (!context) throw new Error("usePlan must be used within PlanProvider");
+  if (!context) {
+    const suffix = componentName ? ` (called from ${componentName})` : "";
+    throw new Error(`usePlan must be used within PlanProvider${suffix}`);
+  }
   return context;
 };

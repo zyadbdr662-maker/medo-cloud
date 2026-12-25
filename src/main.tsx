@@ -16,6 +16,7 @@ import { PricingPage } from "./pages/marketing/PricingPage";
 import { DownloadPage } from "./pages/marketing/DownloadPage";
 import { LanguageProvider } from "./context/LanguageContext";
 import { AuthProvider } from "./context/AuthContext";
+import { PlanProvider } from "./context/PlanContext";
 import "./index.css";
 
 import { DynamicManifestProvider } from "./components/DynamicManifestProvider";
@@ -252,7 +253,9 @@ root.render(
               path="/pharmacy"
               element={
                 <ModuleErrorBoundary moduleName="تطبيق الصيدلية والمنشأة">
-                  <PharmacyAppPage />
+                  <PlanProvider defaultCompanyName="نظام المنشأة / الصيدلية">
+                    <PharmacyAppPage />
+                  </PlanProvider>
                 </ModuleErrorBoundary>
               }
             />

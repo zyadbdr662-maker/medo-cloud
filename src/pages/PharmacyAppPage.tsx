@@ -4,6 +4,7 @@ import { PharmacySystemView } from "../components/pharmacy/PharmacySystemView";
 import { SuiteEntryGate } from "../components/SuiteEntryGate";
 import { PWAInstallButton } from "../components/PWAInstallButton";
 import { TenantIsolationService } from "../services/tenantIsolationService";
+import { PlanProvider } from "../context/PlanContext";
 
 export const PharmacyAppPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -27,6 +28,17 @@ export const PharmacyAppPage: React.FC = () => {
   };
 
   const [tenantSlug, setTenantSlug] = useState<string>(resolveInitialSlug);
+  const branchId =
+    (searchParams.get("branch") || "").trim() ||
+    (typeof window !== "undefined"
+      ? (() => {
+          try {
+            return localStorage.getItem("activeBranchId") || "";
+          } catch {
+            return "";
+          }
+        })()
+      : "");
 
   // Switch document manifest to Pharmacy standalone PWA manifest while active
   useEffect(() => {
@@ -76,7 +88,13 @@ export const PharmacyAppPage: React.FC = () => {
         </span>
         <PWAInstallButton variant="header" />
       </div>
-      <PharmacySystemView tenantSlug={tenantSlug} />
+      <PlanProvider
+        defaultCompanyName="نظام المنشأة / الصيدلية"
+        tenantSlug={tenantSlug}
+        branchId={branchId || undefined}
+      >
+        <PharmacySystemView tenantSlug={tenantSlug} />
+      </PlanProvider>
     </div>
   );
 };

@@ -3,10 +3,32 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.medocloud.badr",
-      "sha256_cert_fingerprints": [
-        "79:92:6B:CD:B1:2A:01:52:18:12:A6:E0:AD:EE:2E:72:41:A3:40:A7:91:AF:B4:25:44:61:15:05:DB:74:A5:C5"
-      ]
+      "package_name": "com.medo.cloud.general",
+      "sha256_cert_fingerprints": ["4F:64:6D:46:69:01:AF:2B:E6:5F:F9:FD:5A:79:2B:1C:85:C9:3A:0D:5D:D3:2F:BB:AF:92:A3:D3:96:CD:E1:A0"]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.medo.cloud.pharmacy",
+      "sha256_cert_fingerprints": ["E1:86:0D:D4:28:E5:66:4E:12:B1:3E:A3:80:7C:DB:82:84:06:8A:B1:08:F3:11:25:5F:DF:C7:1B:76:01:5B:03"]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.medo.cloud.qatfarmm",
+      "sha256_cert_fingerprints": ["94:B2:3F:22:7D:29:BA:AF:F7:99:77:C1:9B:55:D9:DC:FE:6C:5B:D8:E7:CC:95:13:4A:7F:38:93:79:75:F5:F8"]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.medo_erp_cloud.twa",
+      "sha256_cert_fingerprints": ["F8:F3:2F:BE:FF:52:99:1A:8D:BD:28:25:68:A3:5F:51:94:DA:84:BC:8C:02:78:72:D3:9D:3E:D9:B7:BF:B5:7B"]
     }
   }
 ]
