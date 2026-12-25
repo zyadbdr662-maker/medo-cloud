@@ -19,6 +19,7 @@ import { ProTraderSuppliersView } from './ProTraderSuppliersView';
 import { ProTraderTreasuryView } from './ProTraderTreasuryView';
 import { ProTraderAccountingView } from './ProTraderAccountingView';
 import { ProTraderExpensesView } from './ProTraderExpensesView';
+import { ProTraderRevenuesView } from './ProTraderRevenuesView';
 import { ProTraderReportsView } from './ProTraderReportsView';
 import { BiometricLoginModal } from './BiometricLoginModal';
 import { ProTraderLoginScreen } from './ProTraderLoginScreen';
@@ -45,6 +46,7 @@ type ProTraderView =
   | 'treasury'
   | 'accounting'
   | 'expenses'
+  | 'revenues'
   | 'reports';
 
 const VIEW_ALIASES: Record<string, ProTraderView> = {
@@ -69,9 +71,9 @@ const VIEW_ALIASES: Record<string, ProTraderView> = {
   accounting: 'accounting',
   expenses: 'expenses',
   expense: 'expenses',
-  revenues: 'reports',
-  expenses_revenues: 'reports',
-  pnl: 'reports',
+  revenues: 'revenues',
+  expenses_revenues: 'revenues',
+  pnl: 'revenues',
   reports: 'reports',
   financial_reports: 'reports',
   balance: 'reports',
@@ -100,9 +102,9 @@ const ROUTE_MAP: Record<string, string> = {
   accounting: '/accounting',
   expenses: 'expenses',
   expense: 'expenses',
-  revenues: 'reports',
-  expenses_revenues: 'reports',
-  pnl: 'reports',
+  revenues: 'revenues',
+  expenses_revenues: 'revenues',
+  pnl: 'revenues',
   reports: 'reports',
   financial_reports: 'reports',
   balance: 'reports',
@@ -122,6 +124,7 @@ const VIEW_LABELS_AR: Record<ProTraderView, string> = {
   treasury: '💰 الصندوق والخزينة',
   accounting: '📒 القيود والمحاسبة',
   expenses: '💸 المصروفات',
+  revenues: '📈 الإيرادات والمصروفات والصافي',
   reports: '📊 التقارير والميزانية',
 };
 
@@ -496,6 +499,14 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       case 'expenses':
         return (
           <ProTraderExpensesView
+            onBack={handleBack}
+            tenantSlug={tenantSlug}
+            branchId={branchId}
+          />
+        );
+      case 'revenues':
+        return (
+          <ProTraderRevenuesView
             onBack={handleBack}
             tenantSlug={tenantSlug}
             branchId={branchId}

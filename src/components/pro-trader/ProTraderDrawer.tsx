@@ -37,7 +37,7 @@ const MAIN_MODULE_ITEMS = [
     id: 'pnl',
     label: 'الإيرادات والمصروفات والصافي',
     icon: '📊',
-    route: 'reports',
+    route: 'revenues',
   },
 ];
 

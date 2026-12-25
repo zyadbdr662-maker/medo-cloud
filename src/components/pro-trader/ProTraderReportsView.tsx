@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabaseClient';
-import { INITIAL_CURRENCIES } from '../../data/initialERPData';
-import { JournalEntriesView } from '../JournalEntriesView';
 import {
   PrintPortal,
   PrintableInvoiceTemplate,
@@ -230,8 +228,7 @@ export const ProTraderReportsView: React.FC<ProTraderReportsViewProps> = ({
 
       <ProTraderActionToolbar
         onAdd={() => {
-          setNotice(null);
-          setIsModalOpen(true);
+          setNotice('التقارير المالية تجميعية للقراءة فقط — يمكنك إضافة المصروفات أو الإيرادات من شاشاتها المخصصة');
         }}
         onEdit={() => {
           setNotice('التقرير تجميعي للقراءة — يمكنك إضافة قيد تسوية عبر زر إضافة');
@@ -317,25 +314,26 @@ export const ProTraderReportsView: React.FC<ProTraderReportsViewProps> = ({
 
       <ProTraderParentModal
         isOpen={isModalOpen}
-        title="📘 إضافة قيد تسوية (النظام الأم)"
+        title="📊 ملخص التقارير المالية"
         tenantSlug={tenantSlug}
         branchId={branchId}
-        onClose={() => {
-          setIsModalOpen(false);
-          void loadData();
-        }}
+        onClose={() => setIsModalOpen(false)}
       >
-        <JournalEntriesView
-          journalEntries={[]}
-          accounts={[]}
-          costCenters={[]}
-          currencies={INITIAL_CURRENCIES}
-          displayCurrency="YER_SANAA"
-          onSaveJournalEntry={() => void loadData()}
-          onPostJournalEntry={() => void loadData()}
-          onPrintDocument={() => triggerPortalPrint(setIsPrintMode)}
-          onOpenAi={() => {}}
-        />
+        <div className="max-w-lg mx-auto p-6 text-center space-y-3">
+          <p className="text-sm font-bold text-[#C9A227]">
+            التقارير المالية للعرض والطباعة فقط
+          </p>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            لتسجيل حركة جديدة، استخدم شاشة المصروفات أو الإيرادات أو المبيعات داخل نظام التاجر المحترف.
+          </p>
+          <button
+            type="button"
+            onClick={() => setIsModalOpen(false)}
+            className="px-5 py-2.5 rounded-xl bg-[#C9A227] text-[#0A192F] font-bold text-xs cursor-pointer"
+          >
+            إغلاق
+          </button>
+        </div>
       </ProTraderParentModal>
 
       <PrintPortal isOpen={isPrintMode} title="التقرير المالي المجمّع">
