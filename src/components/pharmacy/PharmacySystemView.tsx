@@ -195,23 +195,23 @@ type PharmacyCoreTab =
 type PharmacyTab = PharmacyCoreTab | PharmacyGeneralModuleTab;
 
 const PHARMACY_TAB_TO_PLAN_MODULES: Record<PharmacyTab, string[]> = {
-  DASHBOARD: ["DASHBOARD"],
+  DASHBOARD: ["DASHBOARD", "PHARMACY"],
   POS: ["POS", "SALES", "SALES_RETURNS"],
   INVENTORY: ["INVENTORY"],
-  WAREHOUSES: ["INVENTORY", "WAREHOUSES"],
+  WAREHOUSES: ["WAREHOUSES"],
   PURCHASES: ["PURCHASES", "PURCHASES_RETURNS"],
-  PURCHASE_REQUESTS: ["PURCHASES", "PURCHASES_RETURNS", "PURCHASE_REQUESTS"],
-  PURCHASE_ORDERS: ["PURCHASES", "PURCHASES_RETURNS", "PURCHASE_ORDERS"],
-  GOODS_RECEIPTS: ["INVENTORY", "PURCHASES", "GOODS_RECEIPTS"],
+  PURCHASE_REQUESTS: ["PURCHASE_REQUESTS"],
+  PURCHASE_ORDERS: ["PURCHASE_ORDERS"],
+  GOODS_RECEIPTS: ["GOODS_RECEIPTS"],
   CUSTOMERS: ["CUSTOMERS", "CUSTOMERS_AR"],
-  CUSTOMERS_AR: ["CUSTOMERS", "CUSTOMERS_AR"],
+  CUSTOMERS_AR: ["CUSTOMERS_AR", "CUSTOMERS"],
   SUPPLIERS: ["SUPPLIERS", "VENDORS_AP"],
-  INVOICES: ["INVOICES", "SALES", "RETURNS", "SALES_RETURNS"],
+  INVOICES: ["INVOICES"],
   VOUCHERS: ["VOUCHERS"],
   EXPENSES_REVENUES: ["EXPENSES_REVENUES", "EXPENSES_AND_REVENUES"],
   REPORTS: ["REPORTS", "FINANCIAL_REPORTS"],
-  SETTINGS: ["SETTINGS"],
-  // وحدات النظام العام المرتبطة بالباقات (ERP_MODULES_CATALOG)
+  SETTINGS: ["SETTINGS", "PHARMACY"],
+  // وحدات النظام العام المرتبطة بالباقات (تظهر فقط إن كانت ضمن allowed_modules لباقة الصيدلية)
   HUMAN_RESOURCES: ["HR", "HUMAN_RESOURCES", "PAYROLL"],
   TEAM_MANAGEMENT: ["TEAM_MANAGEMENT"],
   FIXED_ASSETS: ["FIXED_ASSETS"],
@@ -240,15 +240,27 @@ const PHARMACY_TAB_TO_PLAN_MODULES: Record<PharmacyTab, string[]> = {
   LEGAL_DOCUMENTS: ["LEGAL_DOCUMENTS"],
 };
 
+const PHARMACY_CORE_DEFAULT_MODULE_KEYS: string[] = [
+  "pharmacy",
+  "pos",
+  "inventory",
+  "purchases",
+  "customers",
+  "customers_ar",
+  "suppliers",
+  "vouchers",
+  "reports",
+];
+
 const PHARMACY_FALLBACK_TABS: PharmacyTab[] = [
   "DASHBOARD",
   "POS",
   "INVENTORY",
-  "WAREHOUSES",
-  "PURCHASE_REQUESTS",
-  "PURCHASE_ORDERS",
-  "GOODS_RECEIPTS",
+  "PURCHASES",
   "CUSTOMERS_AR",
+  "SUPPLIERS",
+  "VOUCHERS",
+  "REPORTS",
   "SETTINGS",
 ];
 
@@ -612,6 +624,9 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
     refreshPlanConfigurations,
   } = usePlan("PharmacySystemInner");
   const [tenantPlanKey, setTenantPlanKey] = useState<string | null>(null);
+  const [rawSubscriptionPlanType, setRawSubscriptionPlanType] = useState<string | null>(null);
+  const [pharmacyPlanAllowedModules, setPharmacyPlanAllowedModules] = useState<string[] | null>(null);
+  const [nonPharmacyPlanType, setNonPharmacyPlanType] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -621,7 +636,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           .from("subscriptions")
           .select("plan_type, status, expires_at, trial_ends_at")
           .eq("tenant_slug", activeSlug)
-          .order("created_at", { ascending: false })
+          .order("start_date", { ascending: false })
           .limit(1)
           .maybeSingle();
 
@@ -636,14 +651,55 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           error = fallback.error;
         }
 
-        if (!mounted || error || !data?.plan_type) return;
+        if (!mounted) return;
+        if (error) {
+          console.error("[PharmacySystemView] subscription fetch error:", error.message);
+          return;
+        }
+        if (!data?.plan_type) return;
+
+        const rawPlan = String(data.plan_type).trim();
+        setRawSubscriptionPlanType(rawPlan);
+
+        const isPharmacyPlan = /^pharmacy_/i.test(rawPlan);
+        if (!isPharmacyPlan) {
+          setNonPharmacyPlanType(rawPlan);
+          setPharmacyPlanAllowedModules(PHARMACY_CORE_DEFAULT_MODULE_KEYS);
+          setTenantPlanKey("TRIAL");
+          return;
+        }
+
+        setNonPharmacyPlanType(null);
         const expiryRaw = (data as any).expires_at || (data as any).trial_ends_at;
         const isExpired = expiryRaw ? new Date(expiryRaw) < new Date() : false;
+        const upperStatus = String(data.status || "").trim().toUpperCase();
         const resolved =
-          isExpired || (data.status && data.status !== "ACTIVE" && data.status !== "TRIAL")
+          isExpired || (upperStatus && upperStatus !== "ACTIVE" && upperStatus !== "TRIAL")
             ? "TRIAL"
-            : normalizePlanKey(data.plan_type);
+            : normalizePlanKey(rawPlan.replace(/^pharmacy_/i, ""));
         setTenantPlanKey(resolved);
+
+        // قراءة allowed_modules الفعلية لباقة الصيدلية من plan_configurations
+        const { data: planCfg, error: planCfgErr } = await supabase
+          .from("plan_configurations")
+          .select("allowed_modules")
+          .eq("plan_type", rawPlan)
+          .maybeSingle();
+
+        if (!mounted) return;
+        if (planCfgErr) {
+          console.error("[PharmacySystemView] plan_configurations fetch error:", planCfgErr.message);
+          setPharmacyPlanAllowedModules(PHARMACY_CORE_DEFAULT_MODULE_KEYS);
+          return;
+        }
+
+        const rawMods = planCfg?.allowed_modules;
+        const parsedMods = Array.isArray(rawMods)
+          ? rawMods.map((m) => String(m || "").trim()).filter(Boolean)
+          : [];
+        setPharmacyPlanAllowedModules(
+          parsedMods.length > 0 ? parsedMods : PHARMACY_CORE_DEFAULT_MODULE_KEYS
+        );
       } catch (err) {
         console.warn("[PharmacySystemView] subscription plan fetch fallback:", err);
       }
@@ -665,7 +721,11 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
     getEffectivePlanConfig(effectivePlanKey, planOverrides, tenantModuleOverrides) ||
     getPlanConfig(effectivePlanKey);
   const planDisplayName =
-    effectivePlanConfig?.nameAr || PLANS_CONFIG[effectivePlanKey]?.nameAr || effectivePlanKey || "باقة المحل";
+    rawSubscriptionPlanType ||
+    effectivePlanConfig?.nameAr ||
+    PLANS_CONFIG[effectivePlanKey]?.nameAr ||
+    effectivePlanKey ||
+    "pharmacy_SHOP";
 
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState<boolean>(false);
   const [selectedPlanForUpgrade, setSelectedPlanForUpgrade] = useState<PlanType | null>(null);
@@ -723,42 +783,33 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
   }, [planOverrides]);
 
   const effectiveAllowedModules = useMemo<string[]>(() => {
-    if (Array.isArray(effectivePlanConfig?.allowedModules) && effectivePlanConfig.allowedModules.length > 0) {
-      return effectivePlanConfig.allowedModules;
+    if (Array.isArray(pharmacyPlanAllowedModules) && pharmacyPlanAllowedModules.length > 0) {
+      return pharmacyPlanAllowedModules;
     }
-    return PLANS_CONFIG[effectivePlanKey]?.allowedTabs || PLANS_CONFIG.TRIAL.allowedTabs;
-  }, [effectivePlanConfig, effectivePlanKey]);
+    return PHARMACY_CORE_DEFAULT_MODULE_KEYS;
+  }, [pharmacyPlanAllowedModules]);
 
   const [tenantModuleKeys, setTenantModuleKeys] = useState<string[] | null>(null);
 
   const isPharmacyTabAllowed = useCallback(
     (tabId: PharmacyTab): boolean => {
-      if (
-        tabId === "DASHBOARD" ||
-        tabId === "SETTINGS" ||
-        tabId === "WAREHOUSES" ||
-        tabId === "PURCHASE_REQUESTS" ||
-        tabId === "PURCHASE_ORDERS" ||
-        tabId === "GOODS_RECEIPTS"
-      ) {
+      if (tabId === "DASHBOARD" || tabId === "SETTINGS") {
         return true;
       }
       const mappedKeys = PHARMACY_TAB_TO_PLAN_MODULES[tabId] || [tabId];
       const normalizedMapped = mappedKeys.map((k) => k.toUpperCase());
 
-      // إذا كانت tenant_modules محملة وتحتوي بيانات، نتحقق منها إلى جانب allowed_modules للباقة
+      // إذا كانت وحدات باقة الصيدلية أو tenant_modules تحتوي على المفتاح (سواء lowercase أو UPPERCASE)
+      const combinedKeys = new Set<string>();
+      (effectiveAllowedModules || []).forEach((k) => combinedKeys.add(String(k).toUpperCase()));
       if (Array.isArray(tenantModuleKeys) && tenantModuleKeys.length > 0) {
-        const tenantSet = new Set(tenantModuleKeys.map((k) => k.toUpperCase()));
-        if (normalizedMapped.some((key) => tenantSet.has(key))) {
-          return true;
-        }
+        tenantModuleKeys.forEach((k) => combinedKeys.add(String(k).toUpperCase()));
       }
 
-      if (!Array.isArray(effectiveAllowedModules) || effectiveAllowedModules.length === 0) {
+      if (combinedKeys.size === 0) {
         return PHARMACY_FALLBACK_TABS.includes(tabId);
       }
-      const planSet = new Set(effectiveAllowedModules.map((k) => String(k).toUpperCase()));
-      return normalizedMapped.some((key) => planSet.has(key));
+      return normalizedMapped.some((key) => combinedKeys.has(key));
     },
     [effectiveAllowedModules, tenantModuleKeys]
   );
@@ -1008,6 +1059,26 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
   }, []);
+
+  const clearPharmacySessionStorageOnly = useCallback(
+    (clearTenantSlug: boolean) => {
+      try {
+        localStorage.removeItem("pharmacy_authenticated");
+        sessionStorage.removeItem("pharmacy_authenticated");
+        sessionStorage.removeItem(`medo_pharmacy_session_${activeSlug}`);
+        if (clearTenantSlug) {
+          localStorage.removeItem("pharmacy_activeTenantSlug");
+          sessionStorage.removeItem("pharmacy_activeTenantSlug");
+          localStorage.removeItem("pharmacy_activeBranchId");
+          sessionStorage.removeItem("pharmacy_activeBranchId");
+        }
+        window.dispatchEvent(new CustomEvent("medo:pharmacy_session_cleared"));
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [activeSlug]
+  );
 
   // تحميل وحدات المنشأة المفعلة من tenant_modules لربط تبويبات النظام والإدارة والذكاء
   useEffect(() => {
@@ -5026,6 +5097,50 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
         </div>
       )}
 
+      {/* Non-Pharmacy Plan Guard — prevents mixing general SHOP/ERP plans with pharmacy */}
+      {nonPharmacyPlanType && (
+        <div className="bg-[#112240] border-2 border-[#C9A227]/60 rounded-2xl p-6 space-y-4 shadow-xl">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-6 h-6 text-[#C9A227] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="text-lg font-black text-white">
+                هذه المنشأة غير مفعّلة على باقة الصيدلية (pharmacy_*)
+              </h2>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                الباقة المسجلة حالياً للمنشأة <strong className="font-mono text-[#C9A227]">{activeSlug}</strong> هي{" "}
+                <strong className="font-mono text-sky-300">{nonPharmacyPlanType}</strong>. لحماية عزل الوحدات ومنع خلط وحدات النظام العام مع نظام الصيدلية، يرجى اختيار باقة الصيدلية أو فتح النظام العام للمنشأة.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate("/marketing/pharmacy")}
+              className="px-4 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black cursor-pointer"
+            >
+              💊 استعراض باقات الصيدلية والترقية
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(`/?tenant=${encodeURIComponent(activeSlug)}`)}
+              className="px-4 py-2 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-sky-500/40 text-sky-200 text-xs font-bold cursor-pointer"
+            >
+              🏢 فتح النظام العام للمنشأة
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearPharmacySessionStorageOnly(true);
+                navigate("/pharmacy");
+              }}
+              className="px-4 py-2 rounded-xl bg-[#0A192F] hover:bg-rose-500/20 border border-[#1E3A8A] text-slate-200 text-xs font-bold cursor-pointer"
+            >
+              🔐 دخول بمنشأة صيدلية أخرى
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top SAP Fiori Header Bar */}
       <header className="bg-[#112240] border border-[#1E3A8A]/70 rounded-xl p-4 md:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -5225,15 +5340,12 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
             <button
               type="button"
               onClick={() => {
-                try {
-                  localStorage.removeItem("activeTenantSlug");
-                  sessionStorage.removeItem("activeTenantSlug");
-                  localStorage.removeItem("pro_trader_authenticated");
-                  sessionStorage.removeItem("pro_trader_authenticated");
-                } catch {
-                  // ignore storage errors
+                clearPharmacySessionStorageOnly(true);
+                if (typeof window !== "undefined" && window.location.pathname.startsWith("/pharmacy")) {
+                  navigate("/pharmacy");
+                } else {
+                  navigate("/login");
                 }
-                navigate("/login");
               }}
               title="إظهار شاشة الدخول"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A192F] hover:bg-[#1E3A8A]/60 border border-[#C9A227]/50 text-xs font-bold text-[#C9A227] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -5244,7 +5356,10 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
 
             <button
               type="button"
-              onClick={() => auth.logout()}
+              onClick={() => {
+                clearPharmacySessionStorageOnly(true);
+                auth.logout();
+              }}
               title="تسجيل الخروج"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A192F] hover:bg-red-500/20 border border-[#1E3A8A] hover:border-red-400/60 text-xs font-semibold text-red-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -8512,22 +8627,22 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
             <div className="space-y-6">
               <ModuleErrorBoundary moduleName="الإعدادات الموحدة">
                 <SuiteSettingsView
-                  suiteType="pro_trader"
+                  suiteType="pharmacy"
                   tenantSlug={activeSlug}
                   branchId={effectiveActiveBranchId || undefined}
                   onBack={() => setActiveTab("DASHBOARD")}
                   onShowLogin={() => {
-                    try {
-                      localStorage.removeItem("activeTenantSlug");
-                      sessionStorage.removeItem("activeTenantSlug");
-                      localStorage.removeItem("pro_trader_authenticated");
-                      sessionStorage.removeItem("pro_trader_authenticated");
-                    } catch {
-                      // ignore storage errors
+                    clearPharmacySessionStorageOnly(true);
+                    if (typeof window !== "undefined" && window.location.pathname.startsWith("/pharmacy")) {
+                      navigate("/pharmacy");
+                    } else {
+                      navigate("/login");
                     }
-                    navigate("/login");
                   }}
-                  onLogout={() => auth.logout()}
+                  onLogout={() => {
+                    clearPharmacySessionStorageOnly(true);
+                    auth.logout();
+                  }}
                 />
               </ModuleErrorBoundary>
 
@@ -10746,11 +10861,30 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
 
 export const PharmacySystemView: React.FC<PharmacySystemViewProps> = (props) => {
   const activeSlug = useMemo(() => {
+    const isStandalonePharmacy =
+      typeof window !== "undefined" && window.location.pathname.startsWith("/pharmacy");
+    const urlSlug =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("tenant") ||
+          new URLSearchParams(window.location.search).get("client") ||
+          ""
+        : "";
+    const pharmacyStored =
+      typeof window !== "undefined"
+        ? localStorage.getItem("pharmacy_activeTenantSlug") ||
+          sessionStorage.getItem("pharmacy_activeTenantSlug") ||
+          ""
+        : "";
     const resolved =
       props.tenantSlug ||
-      TenantIsolationService.resolveActiveTenant() ||
-      TenantIsolationService.getActiveTenant() ||
-      (typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_slug") : "") ||
+      urlSlug ||
+      pharmacyStored ||
+      (isStandalonePharmacy
+        ? ""
+        : TenantIsolationService.resolveActiveTenant() ||
+          TenantIsolationService.getActiveTenant() ||
+          (typeof window !== "undefined" ? localStorage.getItem("medo_active_tenant_slug") : "") ||
+          "") ||
       "pharmacy";
     return resolved.trim().toLowerCase() || "pharmacy";
   }, [props.tenantSlug]);

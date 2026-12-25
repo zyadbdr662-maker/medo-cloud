@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabaseClient';
 import { exportBackupBADR } from '../services/badrBackupService';
 
 export interface SuiteSettingsViewProps {
-  suiteType: 'pro_trader' | 'qat_farmer';
+  suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy';
   tenantSlug: string;
   branchId?: string;
   onBack: () => void;
@@ -37,7 +37,7 @@ const QAT_FARM_BACKUP_TABLES = [
 const QAT_UNITS = ['قرف', 'ربط', 'كيس'];
 const TRADER_UNITS = ['قطعة', 'وحدة', 'حبة', 'كرتون'];
 
-function getDefaultSettings(suiteType: 'pro_trader' | 'qat_farmer'): GeneralSettings {
+function getDefaultSettings(suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy'): GeneralSettings {
   return {
     defaultCurrency: 'YER',
     usdRate: '530',
@@ -48,7 +48,7 @@ function getDefaultSettings(suiteType: 'pro_trader' | 'qat_farmer'): GeneralSett
 
 function readStoredSettings(
   storageKey: string,
-  suiteType: 'pro_trader' | 'qat_farmer'
+  suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy'
 ): GeneralSettings {
   const fallback = getDefaultSettings(suiteType);
   if (typeof window === 'undefined') return fallback;
@@ -81,9 +81,18 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
   const cleanBranchId = (branchId || '').trim();
   const storageKey = `suite_settings_${suiteType}_${cleanSlug || 'default'}`;
   const isQat = suiteType === 'qat_farmer';
-  const packageKey = isQat ? 'qat_farming_suite' : 'pro_trader_suite';
+  const isPharmacy = suiteType === 'pharmacy';
+  const packageKey = isQat
+    ? 'qat_farming_suite'
+    : isPharmacy
+    ? 'pharmacy_SHOP'
+    : 'pro_trader_suite';
   const unitOptions = isQat ? QAT_UNITS : TRADER_UNITS;
-  const backLabel = isQat ? '← العودة للوحة المزرعة' : '← العودة لتقارير النشاط';
+  const backLabel = isQat
+    ? '← العودة للوحة المزرعة'
+    : isPharmacy
+    ? '← العودة للوحة الصيدلية'
+    : '← العودة لتقارير النشاط';
 
   const [settings, setSettings] = useState<GeneralSettings>(() =>
     readStoredSettings(storageKey, suiteType)
@@ -218,7 +227,11 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
 
     setBackingUp(true);
     try {
-      const res = await exportBackupBADR(suiteType, cleanSlug, cleanBranchId);
+      const res = await exportBackupBADR(
+        suiteType === 'pharmacy' ? 'pro_trader' : suiteType,
+        cleanSlug,
+        cleanBranchId
+      );
       if (res.success && res.filename) {
         if (res.warnings && res.warnings.length > 0) {
           setErrors((prev) => [...prev, ...res.warnings!.map((w) => `تحذير نسخة احتياطية: ${w}`)]);
@@ -256,6 +269,17 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
 
   const clearAuthKeys = (clearTenant: boolean) => {
     try {
+      if (isPharmacy) {
+        localStorage.removeItem('pharmacy_authenticated');
+        sessionStorage.removeItem('pharmacy_authenticated');
+        if (clearTenant) {
+          localStorage.removeItem('pharmacy_activeTenantSlug');
+          sessionStorage.removeItem('pharmacy_activeTenantSlug');
+          localStorage.removeItem('pharmacy_activeBranchId');
+          sessionStorage.removeItem('pharmacy_activeBranchId');
+        }
+        return;
+      }
       localStorage.removeItem('pro_trader_authenticated');
       localStorage.removeItem('pro_trader_hide_login');
       sessionStorage.removeItem('pro_trader_authenticated');

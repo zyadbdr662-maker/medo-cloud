@@ -10,17 +10,27 @@ export const PharmacyAppPage: React.FC = () => {
   const [searchParams] = useSearchParams();
 
   const resolveInitialSlug = (): string => {
-    const urlTenant = searchParams.get("tenant") || searchParams.get("client") || "";
-    if (urlTenant.trim()) return urlTenant.trim().toLowerCase();
+    const urlTenant = (searchParams.get("tenant") || searchParams.get("client") || "")
+      .trim()
+      .toLowerCase();
+    if (urlTenant) return urlTenant;
     try {
-      const fromIsolation = TenantIsolationService.getActiveTenant();
-      if (fromIsolation && fromIsolation !== "medo-tech") return fromIsolation.trim().toLowerCase();
-      const stored =
-        localStorage.getItem("activeTenantSlug") ||
-        sessionStorage.getItem("activeTenantSlug") ||
-        localStorage.getItem("medo_last_tenant") ||
-        "";
-      if (stored && stored !== "medo-tech") return stored.trim().toLowerCase();
+      const pharmacyStored = (
+        localStorage.getItem("pharmacy_activeTenantSlug") ||
+        sessionStorage.getItem("pharmacy_activeTenantSlug") ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
+      const isAuthed =
+        localStorage.getItem("pharmacy_authenticated") === "1" ||
+        sessionStorage.getItem("pharmacy_authenticated") === "1";
+      if (pharmacyStored && pharmacyStored !== "medo-tech" && isAuthed) {
+        return pharmacyStored;
+      }
+      if (pharmacyStored && pharmacyStored !== "medo-tech") {
+        return pharmacyStored;
+      }
     } catch {
       // ignore storage errors
     }
@@ -28,17 +38,55 @@ export const PharmacyAppPage: React.FC = () => {
   };
 
   const [tenantSlug, setTenantSlug] = useState<string>(resolveInitialSlug);
+  const urlBranch = (searchParams.get("branch") || "").trim();
   const branchId =
-    (searchParams.get("branch") || "").trim() ||
+    urlBranch ||
     (typeof window !== "undefined"
       ? (() => {
           try {
-            return localStorage.getItem("activeBranchId") || "";
+            return (
+              localStorage.getItem("pharmacy_activeBranchId") ||
+              sessionStorage.getItem("pharmacy_activeBranchId") ||
+              ""
+            );
           } catch {
             return "";
           }
         })()
       : "");
+
+  // Save URL tenant/branch strictly into pharmacy_* keys without touching general activeTenantSlug
+  useEffect(() => {
+    const urlTenant = (searchParams.get("tenant") || searchParams.get("client") || "")
+      .trim()
+      .toLowerCase();
+    try {
+      if (urlTenant) {
+        localStorage.setItem("pharmacy_activeTenantSlug", urlTenant);
+        sessionStorage.setItem("pharmacy_activeTenantSlug", urlTenant);
+        localStorage.setItem("pharmacy_authenticated", "1");
+        sessionStorage.setItem("pharmacy_authenticated", "1");
+        setTenantSlug(urlTenant);
+      }
+      if (urlBranch) {
+        localStorage.setItem("pharmacy_activeBranchId", urlBranch);
+        sessionStorage.setItem("pharmacy_activeBranchId", urlBranch);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [searchParams, urlBranch]);
+
+  // Listen for isolated pharmacy logout / show-login event with cleanup
+  useEffect(() => {
+    const handleCleared = () => {
+      setTenantSlug("");
+    };
+    window.addEventListener("medo:pharmacy_session_cleared", handleCleared);
+    return () => {
+      window.removeEventListener("medo:pharmacy_session_cleared", handleCleared);
+    };
+  }, []);
 
   // Switch document manifest to Pharmacy standalone PWA manifest while active
   useEffect(() => {
@@ -65,12 +113,13 @@ export const PharmacyAppPage: React.FC = () => {
         <SuiteEntryGate
           suiteType="pharmacy"
           onAuthenticated={(slug) => {
-            setTenantSlug(slug);
+            const clean = slug.trim().toLowerCase();
+            setTenantSlug(clean);
             try {
-              TenantIsolationService.setActiveTenant(slug);
-              localStorage.setItem("activeTenantSlug", slug);
-              sessionStorage.setItem("activeTenantSlug", slug);
-              localStorage.setItem("medo_last_tenant", slug);
+              localStorage.setItem("pharmacy_activeTenantSlug", clean);
+              sessionStorage.setItem("pharmacy_activeTenantSlug", clean);
+              localStorage.setItem("pharmacy_authenticated", "1");
+              sessionStorage.setItem("pharmacy_authenticated", "1");
             } catch {
               // ignore storage errors
             }

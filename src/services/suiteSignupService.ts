@@ -132,14 +132,21 @@ function saveSuiteSession(
 ): void {
   if (typeof window === 'undefined') return;
   try {
-    TenantIsolationService.setActiveTenant(tenantSlug);
-    localStorage.setItem('activeTenantSlug', tenantSlug);
-    sessionStorage.setItem('activeTenantSlug', tenantSlug);
-    localStorage.setItem('medo_last_tenant', tenantSlug);
-    localStorage.setItem(
-      suiteType === 'qat_farmer' ? 'qat_farmer_authenticated' : 'pro_trader_authenticated',
-      '1'
-    );
+    if (suiteType === 'pharmacy') {
+      localStorage.setItem('pharmacy_activeTenantSlug', tenantSlug);
+      sessionStorage.setItem('pharmacy_activeTenantSlug', tenantSlug);
+      localStorage.setItem('pharmacy_authenticated', '1');
+      sessionStorage.setItem('pharmacy_authenticated', '1');
+    } else {
+      TenantIsolationService.setActiveTenant(tenantSlug);
+      localStorage.setItem('activeTenantSlug', tenantSlug);
+      sessionStorage.setItem('activeTenantSlug', tenantSlug);
+      localStorage.setItem('medo_last_tenant', tenantSlug);
+      localStorage.setItem(
+        suiteType === 'qat_farmer' ? 'qat_farmer_authenticated' : 'pro_trader_authenticated',
+        '1'
+      );
+    }
     if (currency) {
       const settingsKey = `suite_settings_${suiteType}_${tenantSlug}`;
       localStorage.setItem(
@@ -422,7 +429,12 @@ export async function signInIndependentSuite(params: {
     saveSuiteSession(params.suiteType, slug);
     if (userRow?.default_branch_id) {
       try {
-        localStorage.setItem('activeBranchId', String(userRow.default_branch_id));
+        if (params.suiteType === 'pharmacy') {
+          localStorage.setItem('pharmacy_activeBranchId', String(userRow.default_branch_id));
+          sessionStorage.setItem('pharmacy_activeBranchId', String(userRow.default_branch_id));
+        } else {
+          localStorage.setItem('activeBranchId', String(userRow.default_branch_id));
+        }
       } catch {
         // ignore storage errors
       }
