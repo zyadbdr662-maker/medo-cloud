@@ -17,6 +17,7 @@ import { FarmSalesView } from './FarmSalesView';
 import { FarmerCommunityView } from './FarmerCommunityView';
 import { QatReportsView } from './QatReportsView';
 import { SuiteSettingsView } from '../SuiteSettingsView';
+import { PWAInstallButton } from '../PWAInstallButton';
 
 export interface QatFarmingSuiteShellProps {
   packageSlug?: string;
@@ -162,6 +163,25 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
       setToast(null);
       toastTimerRef.current = null;
     }, 3000);
+  }, []);
+
+  // Dynamic PWA manifest for Qat Farm standalone app
+  useEffect(() => {
+    const existing = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    const prevHref = existing?.getAttribute('href') || '/manifest_general.json';
+    const link = existing || document.createElement('link');
+    if (!existing) {
+      link.setAttribute('rel', 'manifest');
+      document.head.appendChild(link);
+    }
+    link.setAttribute('href', '/manifest_qat.json');
+    return () => {
+      if (existing) {
+        existing.setAttribute('href', prevHref);
+      } else if (link.parentNode) {
+        link.parentNode.removeChild(link);
+      }
+    };
   }, []);
 
   // Ensure smooth page scrolling (no overflow-hidden or h-screen trap)
@@ -505,6 +525,7 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton variant="header" />
               {activeView !== 'dashboard' && (
                 <button
                   type="button"

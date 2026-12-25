@@ -1015,47 +1015,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             );
           })}
-
-          {(isProTraderOwnerOrAdmin || hasProTraderModule) && (
-            <div className="pt-2 mt-2 border-t border-[#C9A227]/25">
-              <Link
-                to={`/pro-trader?package=pro_trader_suite&tenant=${encodeURIComponent(
-                  activeTenantSlug ||
-                    branchActiveSlug ||
-                    TenantIsolationService.getActiveTenant() ||
-                    ""
-                )}&branch=${encodeURIComponent(activeBranchId || "")}&app_mode=1`}
-                onClick={() => handleCloseDrawer()}
-                className="flex items-center gap-3 px-4 py-2.5 text-[#C9A227] hover:bg-[#C9A227]/10 border border-[#C9A227]/30 rounded-lg transition font-bold text-xs sm:text-sm"
-                title="نظام التاجر المحترف"
-              >
-                <span className="text-lg shrink-0" aria-hidden="true">
-                  🏪
-                </span>
-                {!isActuallyCollapsed && (
-                  <span className="truncate">نظام التاجر المحترف</span>
-                )}
-              </Link>
-            </div>
-          )}
-
-          {(isProTraderOwnerOrAdmin || hasQatFarmingModule) && (
-            <div className="pt-2 mt-2 border-t border-[#C9A227]/20">
-              <Link
-                to="/qat-farm"
-                onClick={() => handleCloseDrawer()}
-                className="flex items-center gap-3 px-4 py-2.5 text-[#C9A227] hover:bg-[#C9A227]/10 border border-[#C9A227]/30 rounded-lg transition font-bold text-xs sm:text-sm"
-                title="نظام مزارع القات"
-              >
-                <span className="text-xl shrink-0" aria-hidden="true">
-                  🌿
-                </span>
-                {!isActuallyCollapsed && (
-                  <span className="truncate">نظام مزارع القات</span>
-                )}
-              </Link>
-            </div>
-          )}
         </nav>
 
         {/* Footer */}

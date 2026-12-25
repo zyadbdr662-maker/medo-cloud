@@ -9,15 +9,26 @@ interface ClientSubscriptionViewProps {
   companyName: string;
   currentPlan: string;
   expiresAt: string;
+  entityType?: "tenant" | "pharmacy" | "pro_trader" | "qat_farmer";
 }
 
 export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
   tenantSlug,
   companyName,
   currentPlan,
-  expiresAt
+  expiresAt,
+  entityType,
 }) => {
   const navigate = useNavigate();
+  const resolvedEntityType: "tenant" | "pharmacy" | "pro_trader" | "qat_farmer" =
+    entityType ||
+    (currentPlan.toLowerCase().startsWith("pharmacy")
+      ? "pharmacy"
+      : currentPlan.toLowerCase().includes("pro_trader")
+      ? "pro_trader"
+      : currentPlan.toLowerCase().includes("qat_farm")
+      ? "qat_farmer"
+      : "tenant");
   const [selectedPlan, setSelectedPlan] = useState<string>("PRO");
   const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -103,12 +114,29 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
   });
 
   // 🟢 الباقات الأربع (تشمل باقة السوق اليمني)
-  const plans = [
+  const generalPlans = [
     { id: "SHOP", name: "باقة المحل", icon: Store, priceMonthly: 5, priceYearly: 50, features: ["مستخدم واحد فقط", "1,000 نقطة FUE", "نقطة بيع (POS) ومخزون", "تقارير مبيعات يومية"] },
     { id: "STARTER", name: "الباقة التأسيسية", icon: Rocket, priceMonthly: 29, priceYearly: 290, features: ["3 مستخدمين", "5,000 نقطة FUE", "المبيعات والمخزون", "دعم فني واتساب"] },
     { id: "PRO", name: "الباقة الاحترافية", icon: Crown, priceMonthly: 79, priceYearly: 790, features: ["10 مستخدمين", "25,000 نقطة FUE", "التقارير المالية والرواتب", "دعم فني أولوية"] },
     { id: "ENTERPRISE", name: "الباقة المؤسسية", icon: Building, priceMonthly: 199, priceYearly: 1990, features: ["مستخدمين غير محدود", "100,000 نقطة FUE", "الفروع المتعددة والأصول", "مدير حساب VIP"] }
   ];
+
+  const pharmacyPlans = [
+    { id: "pharmacy_SHOP", name: "باقة المحل / الصيدلية", icon: Store, priceMonthly: 5, priceYearly: 50, features: ["نقطة بيع POS ومخزون دوائي", "مبيعات ومشتريات ومرتجعات", "العملاء والموردون", "تقارير يومية"] },
+    { id: "pharmacy_BASIC", name: "صيدلية — التأسيسية", icon: Rocket, priceMonthly: 29, priceYearly: 290, features: ["كل ميزات المحل", "المدينون والذمم (AR)", "شجرة الحسابات والقيود", "سندات القبض والصرف"] },
+    { id: "pharmacy_PRO", name: "صيدلية — الاحترافية", icon: Crown, priceMonthly: 79, priceYearly: 790, features: ["كل ميزات التأسيسية", "الفروع المتعددة", "الموارد البشرية والرواتب", "الأصول ومراكز التكلفة"] },
+    { id: "pharmacy_ENTERPRISE", name: "صيدلية — المؤسسية", icon: Building, priceMonthly: 199, priceYearly: 1990, features: ["وصول كامل لجميع الوحدات", "فروع ومستخدمون غير محدود", "تعدد العملات والذكاء الاصطناعي", "نسخ BADR ودعم VIP"] }
+  ];
+
+  const plans = resolvedEntityType === "pharmacy" ? pharmacyPlans : generalPlans;
+  const visibleSpecializedPlans =
+    resolvedEntityType === "pro_trader"
+      ? specializedPlans.filter((p) => p.id === "pro_trader_suite")
+      : resolvedEntityType === "qat_farmer"
+      ? specializedPlans.filter((p) => p.id === "qat_farming_suite")
+      : resolvedEntityType === "pharmacy"
+      ? []
+      : specializedPlans;
 
   const convertToBase64 = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -229,6 +257,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
       </div>
 
       {/* الباقات المتخصصة */}
+      {visibleSpecializedPlans.length > 0 && (
       <div className="space-y-4">
         <div className="text-right">
           <h2 className="text-xl font-black text-white">الباقات المتخصصة</h2>
@@ -243,7 +272,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {specializedPlans.map((suite) => {
+          {visibleSpecializedPlans.map((suite) => {
             const isEmerald = suite.color === "emerald";
             const price = billingCycle === "YEARLY" ? suite.priceYearly : suite.priceMonthly;
             return (
@@ -324,11 +353,15 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
           })}
         </div>
       </div>
+      )}
 
       {/* شبكة الباقات الأربع */}
+      {(resolvedEntityType === "tenant" || resolvedEntityType === "pharmacy") && (
       <div className="space-y-4">
         <div className="text-right">
-          <h2 className="text-xl font-black text-white">الباقات العامة</h2>
+          <h2 className="text-xl font-black text-white">
+            {resolvedEntityType === "pharmacy" ? "💊 باقات الصيدلية والمنشأة" : "الباقات العامة"}
+          </h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {plans.map((plan) => {
@@ -374,6 +407,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
         })}
         </div>
       </div>
+      )}
 
       {/* 🟢 قسم بيانات التحويل وطرق الدفع */}
       <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-6 space-y-4">

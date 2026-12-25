@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   IndependentSuiteType,
+  SUITE_PRODUCT_META,
   signInIndependentSuite,
 } from '../services/suiteSignupService';
 import { SuiteSignupForm } from './SuiteSignupForm';
@@ -17,7 +18,7 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
 }) => {
   const navigate = useNavigate();
   const isQat = suiteType === 'qat_farmer';
-  const targetRoute = isQat ? '/qat-farm' : '/pro-trader';
+  const targetRoute = SUITE_PRODUCT_META[suiteType]?.targetRoute || '/pro-trader';
 
   const [mode, setMode] = useState<'choice' | 'signup' | 'login'>('choice');
   const [email, setEmail] = useState<string>('');
@@ -25,11 +26,13 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
   const [busy, setBusy] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleComplete = (tenantSlug: string) => {
+  const handleComplete = (tenantSlug: string, selectedSuite?: IndependentSuiteType) => {
     if (onAuthenticated) {
       onAuthenticated(tenantSlug);
     }
-    navigate(targetRoute, { replace: true });
+    const route =
+      (selectedSuite && SUITE_PRODUCT_META[selectedSuite]?.targetRoute) || targetRoute;
+    navigate(route, { replace: true });
   };
 
   const handleLogin = async () => {
@@ -53,7 +56,7 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
     return (
       <SuiteSignupForm
         suiteType={suiteType}
-        onSuccess={(slug) => handleComplete(slug)}
+        onSuccess={(slug, selectedSuite) => handleComplete(slug, selectedSuite)}
         onBack={() => setMode('choice')}
       />
     );

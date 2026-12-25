@@ -22,6 +22,7 @@ import { ProTraderExpensesView } from './ProTraderExpensesView';
 import { ProTraderRevenuesView } from './ProTraderRevenuesView';
 import { ProTraderReportsView } from './ProTraderReportsView';
 import { SuiteSettingsView } from '../SuiteSettingsView';
+import { PWAInstallButton } from '../PWAInstallButton';
 import { BiometricLoginModal } from './BiometricLoginModal';
 import { ProTraderLoginScreen } from './ProTraderLoginScreen';
 
@@ -221,6 +222,25 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
       setToast(null);
       toastTimerRef.current = null;
     }, 3000);
+  }, []);
+
+  // Dynamic PWA manifest for Pro Trader standalone app
+  useEffect(() => {
+    const existing = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    const prevHref = existing?.getAttribute('href') || '/manifest_general.json';
+    const link = existing || document.createElement('link');
+    if (!existing) {
+      link.setAttribute('rel', 'manifest');
+      document.head.appendChild(link);
+    }
+    link.setAttribute('href', '/manifest_pro.json');
+    return () => {
+      if (existing) {
+        existing.setAttribute('href', prevHref);
+      } else if (link.parentNode) {
+        link.parentNode.removeChild(link);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -712,6 +732,7 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                <PWAInstallButton variant="header" />
                 <button
                   type="button"
                   onClick={() => setIsBiometricModalOpen(true)}

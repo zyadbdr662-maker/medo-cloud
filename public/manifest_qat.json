@@ -1,0 +1,34 @@
+{
+  "id": "/qat-farm",
+  "name": "نظام مزارع القات — MeDo ERP",
+  "short_name": "مزارع القات",
+  "description": "تطبيق مستقل لإدارة مزارع القات والدورات والمياه والعمال والمبيعات",
+  "start_url": "/qat-farm",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A192F",
+  "theme_color": "#10B981",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

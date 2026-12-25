@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import {
   createIndependentTenant,
   IndependentSuiteType,
+  SUITE_PRODUCT_META,
 } from '../services/suiteSignupService';
 
 export interface SuiteSignupFormProps {
   suiteType: IndependentSuiteType;
-  onSuccess: (tenantSlug: string) => void;
+  onSuccess: (tenantSlug: string, selectedSuite?: IndependentSuiteType) => void;
   onBack: () => void;
 }
 
@@ -28,7 +29,9 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
   onSuccess,
   onBack,
 }) => {
-  const isQat = suiteType === 'qat_farmer';
+  const [selectedSuite, setSelectedSuite] = useState<IndependentSuiteType>(suiteType);
+  const meta = SUITE_PRODUCT_META[selectedSuite] || SUITE_PRODUCT_META.pro_trader;
+  const isQat = selectedSuite === 'qat_farmer';
   const [tenantName, setTenantName] = useState<string>('');
   const [ownerName, setOwnerName] = useState<string>('');
   const [email, setEmail] = useState<string>('');
@@ -77,7 +80,7 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
     setSubmitting(true);
     try {
       const res = await createIndependentTenant({
-        suiteType,
+        suiteType: selectedSuite,
         tenantName,
         ownerName,
         email,
@@ -94,7 +97,7 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
         return;
       }
 
-      onSuccess(res.tenantSlug);
+      onSuccess(res.tenantSlug, selectedSuite);
     } catch (err: any) {
       setErrorMsg(err?.message || 'حدث خطأ غير متوقع أثناء التسجيل');
     } finally {
@@ -112,14 +115,14 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
         <div className="flex items-start justify-between gap-3 border-b border-[#C9A227]/25 pb-4">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-xl bg-[#0A192F] border border-[#C9A227] flex items-center justify-center text-2xl shrink-0">
-              {isQat ? '🌿' : '🏪'}
+              {meta.emoji}
             </div>
             <div>
               <h1 className="text-lg sm:text-xl font-black text-[#C9A227]">
-                تسجيل منشأة جديدة — {isQat ? 'نظام مزارع القات' : 'نظام التاجر المحترف'}
+                تسجيل منشأة جديدة — {meta.labelAr}
               </h1>
               <p className="text-xs text-slate-300 mt-0.5">
-                $5/شهر - 14 يوم تجريبي مجاني
+                الباقة الافتراضية: <span className="font-mono text-[#C9A227]">{meta.defaultPlan}</span> • ${meta.priceUsd}/شهر - 14 يوم تجريبي مجاني
               </p>
             </div>
           </div>
@@ -145,6 +148,22 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
 
         {/* Form Fields */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1 sm:col-span-2">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              نوع المنشأة / المنتج *
+            </label>
+            <select
+              value={selectedSuite}
+              onChange={(e) => setSelectedSuite(e.target.value as IndependentSuiteType)}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/50 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white font-bold focus:outline-none"
+            >
+              <option value="tenant">🏢 منشأة عامة — النظام العام الكامل (SHOP → /)</option>
+              <option value="pharmacy">💊 نظام المنشأة / الصيدلية (pharmacy_SHOP → /pharmacy)</option>
+              <option value="pro_trader">🏪 نظام التاجر المحترف (pro_trader_suite → /pro-trader)</option>
+              <option value="qat_farmer">🌿 نظام مزارع القات (qat_farming_suite → /qat-farm)</option>
+            </select>
+          </div>
+
           <div className="space-y-1">
             <label className="block text-xs font-bold text-[#C9A227]">
               اسم المنشأة *

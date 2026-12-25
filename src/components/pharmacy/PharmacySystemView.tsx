@@ -142,6 +142,7 @@ import { PharmacyBackupPanel } from "./PharmacyBackupPanel";
 import { exportBackupBADR } from "../../services/badrBackupService";
 import { SuiteSettingsView } from "../SuiteSettingsView";
 import { UnifiedARPanel } from "./UnifiedARPanel";
+import { PWAInstallButton } from "../PWAInstallButton";
 import { WarehousesTab } from "../inventory/WarehousesTab";
 import { ProcurementCyclePanel } from "../procurement/ProcurementCyclePanel";
 import {
@@ -5138,6 +5139,8 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
               <Sparkles className="w-3.5 h-3.5" />
               <span>ترقية</span>
             </button>
+
+            <PWAInstallButton variant="header" />
 
             <button
               type="button"

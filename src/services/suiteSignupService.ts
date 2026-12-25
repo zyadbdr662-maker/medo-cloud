@@ -1,7 +1,45 @@
 import { supabase } from '../lib/supabaseClient';
 import { TenantIsolationService } from './tenantIsolationService';
 
-export type IndependentSuiteType = 'pro_trader' | 'qat_farmer';
+export type IndependentSuiteType =
+  | 'tenant'
+  | 'pharmacy'
+  | 'pro_trader'
+  | 'qat_farmer';
+
+export const SUITE_PRODUCT_META: Record<
+  IndependentSuiteType,
+  { labelAr: string; emoji: string; defaultPlan: string; targetRoute: string; priceUsd: number }
+> = {
+  tenant: {
+    labelAr: 'منشأة عامة (النظام العام الكامل)',
+    emoji: '🏢',
+    defaultPlan: 'SHOP',
+    targetRoute: '/',
+    priceUsd: 5,
+  },
+  pharmacy: {
+    labelAr: 'نظام المنشأة / الصيدلية',
+    emoji: '💊',
+    defaultPlan: 'pharmacy_SHOP',
+    targetRoute: '/pharmacy',
+    priceUsd: 5,
+  },
+  pro_trader: {
+    labelAr: 'نظام التاجر المحترف',
+    emoji: '🏪',
+    defaultPlan: 'pro_trader_suite',
+    targetRoute: '/pro-trader',
+    priceUsd: 5,
+  },
+  qat_farmer: {
+    labelAr: 'نظام مزارع القات',
+    emoji: '🌿',
+    defaultPlan: 'qat_farming_suite',
+    targetRoute: '/qat-farm',
+    priceUsd: 5,
+  },
+};
 
 export interface CreateIndependentTenantInput {
   suiteType: IndependentSuiteType;
@@ -47,6 +85,30 @@ const PRO_TRADER_MODULE_KEYS = [
   'expenses',
   'revenues',
   'reports',
+];
+
+const PHARMACY_MODULE_KEYS = [
+  'pharmacy',
+  'pos',
+  'inventory',
+  'purchases',
+  'customers',
+  'customers_ar',
+  'suppliers',
+  'vouchers',
+  'reports',
+];
+
+const GENERAL_TENANT_MODULE_KEYS = [
+  'DASHBOARD',
+  'SALES_RETURNS',
+  'PURCHASES_RETURNS',
+  'INVENTORY',
+  'CUSTOMERS_AR',
+  'VENDORS_AP',
+  'CASH_AND_BANK',
+  'VOUCHERS',
+  'FINANCIAL_REPORTS',
 ];
 
 function slugifyTenantName(name: string): string {
@@ -104,7 +166,7 @@ export async function createIndependentTenant(
   const cleanPhone = (input.phone || '').trim();
   const cleanCr = (input.crNumber || '').trim();
   const suiteType = input.suiteType;
-  const planType = suiteType === 'qat_farmer' ? 'qat_farming_suite' : 'pro_trader_suite';
+  const planType = SUITE_PRODUCT_META[suiteType]?.defaultPlan || 'SHOP';
 
   if (!cleanName || !cleanOwner || !cleanEmail || !cleanPhone) {
     return { success: false, error: 'يرجى تعبئة جميع الحقول الإلزامية' };
@@ -227,7 +289,13 @@ export async function createIndependentTenant(
 
     // 8) INSERT tenant_modules
     const moduleKeys =
-      suiteType === 'qat_farmer' ? QAT_FARMER_MODULE_KEYS : PRO_TRADER_MODULE_KEYS;
+      suiteType === 'qat_farmer'
+        ? QAT_FARMER_MODULE_KEYS
+        : suiteType === 'pro_trader'
+        ? PRO_TRADER_MODULE_KEYS
+        : suiteType === 'pharmacy'
+        ? PHARMACY_MODULE_KEYS
+        : GENERAL_TENANT_MODULE_KEYS;
     const moduleRows = moduleKeys.map((module_key) => ({
       tenant_slug: tenantSlug,
       module_key,
@@ -253,8 +321,8 @@ export async function createIndependentTenant(
       tenant_name: cleanName,
       status: 'pending',
       request_date: nowIso,
-      amount_usd: 5,
-      entity_type: suiteType === 'qat_farmer' ? 'qat_farmer' : 'pro_trader',
+      amount_usd: SUITE_PRODUCT_META[suiteType]?.priceUsd || 5,
+      entity_type: suiteType,
     });
     if (reqErr) {
       return { success: false, error: `تعذر تسجيل طلب المراجعة: ${reqErr.message}` };

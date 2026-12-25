@@ -352,6 +352,54 @@ export const PricingPage: React.FC = () => {
               );
             })}
           </div>
+
+          {/* Pharmacy Suite 4 Plans */}
+          <div className="bg-[#112240] p-6 sm:p-7 rounded-2xl border-2 border-sky-500/60 hover:border-sky-400 shadow-xl space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl bg-[#0A192F] border border-sky-500/50">
+                  <span aria-hidden="true">💊</span>
+                </div>
+                <div>
+                  <h3 className="text-xl font-black text-white">نظام الصيدلية والمنشأة</h3>
+                  <p className="text-xs text-slate-400">
+                    4 باقات مطابقة للنظام العام مع تطبيق PWA مستقل ونظام الذمم المدينة (AR)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/marketing/pharmacy")}
+                className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-[#0A192F] font-black text-xs flex items-center gap-2 cursor-pointer"
+              >
+                <span>عرض باقات الصيدلية</span>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-center">
+              {[
+                { id: "pharmacy_SHOP", name: "المحل / الصيدلية", price: 5 },
+                { id: "pharmacy_BASIC", name: "التأسيسية", price: 29 },
+                { id: "pharmacy_PRO", name: "الاحترافية", price: 79 },
+                { id: "pharmacy_ENTERPRISE", name: "المؤسسية", price: 199 },
+              ].map((pp) => (
+                <div
+                  key={pp.id}
+                  className="bg-[#0A192F] border border-sky-500/35 rounded-xl p-3.5 space-y-1"
+                >
+                  <p className="text-xs font-bold text-slate-200">{pp.name}</p>
+                  <p className="text-2xl font-black text-[#C9A227] tabular-nums">
+                    ${billingCycle === "MONTHLY" ? pp.price : pp.price * 10}
+                    <span className="text-[11px] font-normal text-slate-400">
+                      {" "}
+                      / {billingCycle === "MONTHLY" ? "شهر" : "سنة"}
+                    </span>
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
         </section>
 
         {/* General Plans Section */}

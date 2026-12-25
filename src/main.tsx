@@ -31,6 +31,9 @@ import { ModuleErrorBoundary } from "./components/common/ModuleErrorBoundary";
 import { PosPage } from "./pages/PosPage";
 import ProTraderPage from "./pages/ProTraderPage";
 import QatFarmPage from "./pages/QatFarmPage";
+import PharmacyAppPage from "./pages/PharmacyAppPage";
+import MarketingHubPage from "./pages/marketing/MarketingHubPage";
+import MarketingPharmacyPage from "./pages/marketing/MarketingPharmacyPage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
 
@@ -245,6 +248,17 @@ root.render(
                 </ModuleErrorBoundary>
               }
             />
+            <Route
+              path="/pharmacy"
+              element={
+                <ModuleErrorBoundary moduleName="تطبيق الصيدلية والمنشأة">
+                  <PharmacyAppPage />
+                </ModuleErrorBoundary>
+              }
+            />
+            <Route path="/marketing" element={<MarketingHubPage />} />
+            <Route path="/marketing/pharmacy" element={<MarketingPharmacyPage />} />
+            <Route path="/marketing/general" element={<PricingPage />} />
             <Route path="/sales" element={<ErpTabRedirect tab="SALES_RETURNS" />} />
             <Route path="/sales/returns" element={<ErpTabRedirect tab="SALES_RETURNS" />} />
             <Route path="/purchases" element={<ErpTabRedirect tab="PURCHASES_RETURNS" />} />
