@@ -1,0 +1,320 @@
+import React, { useState } from 'react';
+import {
+  createIndependentTenant,
+  IndependentSuiteType,
+} from '../services/suiteSignupService';
+
+export interface SuiteSignupFormProps {
+  suiteType: IndependentSuiteType;
+  onSuccess: (tenantSlug: string) => void;
+  onBack: () => void;
+}
+
+const COUNTRIES = [
+  'اليمن',
+  'السعودية',
+  'الإمارات',
+  'مصر',
+  'عمان',
+  'الكويت',
+  'قطر',
+  'البحرين',
+  'الأردن',
+  'أخرى',
+];
+
+export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
+  suiteType,
+  onSuccess,
+  onBack,
+}) => {
+  const isQat = suiteType === 'qat_farmer';
+  const [tenantName, setTenantName] = useState<string>('');
+  const [ownerName, setOwnerName] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
+  const [phone, setPhone] = useState<string>('');
+  const [country, setCountry] = useState<string>('اليمن');
+  const [currency, setCurrency] = useState<'YER' | 'USD' | 'SAR'>('YER');
+  const [password, setPassword] = useState<string>('');
+  const [confirmPassword, setConfirmPassword] = useState<string>('');
+  const [crNumber, setCrNumber] = useState<string>('');
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [acceptedTerms, setAcceptedTerms] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleSubmit = async () => {
+    setErrorMsg(null);
+    if (!tenantName.trim()) {
+      setErrorMsg('يرجى إدخال اسم المنشأة');
+      return;
+    }
+    if (!ownerName.trim()) {
+      setErrorMsg('يرجى إدخال اسم المالك');
+      return;
+    }
+    if (!email.trim() || !email.includes('@')) {
+      setErrorMsg('يرجى إدخال بريد إلكتروني صحيح');
+      return;
+    }
+    if (!phone.trim()) {
+      setErrorMsg('يرجى إدخال رقم الجوال');
+      return;
+    }
+    if (password.length < 6) {
+      setErrorMsg('كلمة المرور يجب أن لا تقل عن 6 أحرف أو أرقام');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMsg('كلمتا المرور غير متطابقتين');
+      return;
+    }
+    if (!acceptedTerms) {
+      setErrorMsg('يرجى الموافقة على الشروط والأحكام للمتابعة');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await createIndependentTenant({
+        suiteType,
+        tenantName,
+        ownerName,
+        email,
+        phone,
+        country,
+        currency,
+        password,
+        logoFile,
+        crNumber,
+      });
+
+      if (!res.success || !res.tenantSlug) {
+        setErrorMsg(res.error || 'تعذر إنشاء المنشأة');
+        return;
+      }
+
+      onSuccess(res.tenantSlug);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'حدث خطأ غير متوقع أثناء التسجيل');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      dir="rtl"
+      className="min-h-screen w-full bg-[#0A192F] text-white flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
+    >
+      <div className="w-full max-w-2xl bg-[#112240] border-2 border-[#C9A227]/40 rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-[#C9A227]/25 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-[#0A192F] border border-[#C9A227] flex items-center justify-center text-2xl shrink-0">
+              {isQat ? '🌿' : '🏪'}
+            </div>
+            <div>
+              <h1 className="text-lg sm:text-xl font-black text-[#C9A227]">
+                تسجيل منشأة جديدة — {isQat ? 'نظام مزارع القات' : 'نظام التاجر المحترف'}
+              </h1>
+              <p className="text-xs text-slate-300 mt-0.5">
+                $5/شهر - 14 يوم تجريبي مجاني
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => onBack()}
+            className="px-3 py-1.5 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-[#C9A227] text-xs font-bold cursor-pointer shrink-0"
+          >
+            ← رجوع
+          </button>
+        </div>
+
+        {/* Error Banner */}
+        {errorMsg && (
+          <div
+            role="alert"
+            className="bg-red-950/75 border border-red-400/60 rounded-xl p-3 text-xs font-bold text-red-200"
+          >
+            ⚠️ {errorMsg}
+          </div>
+        )}
+
+        {/* Form Fields */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              اسم المنشأة *
+            </label>
+            <input
+              type="text"
+              value={tenantName}
+              onChange={(e) => setTenantName(e.target.value)}
+              placeholder={isQat ? 'مثال: مزرعة الوادي الأخضر' : 'مثال: شركة النور للتجارة'}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              اسم المالك *
+            </label>
+            <input
+              type="text"
+              value={ownerName}
+              onChange={(e) => setOwnerName(e.target.value)}
+              placeholder="الاسم الكامل"
+              className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              البريد الإلكتروني *
+            </label>
+            <input
+              type="email"
+              dir="ltr"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@example.com"
+              className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              رقم الجوال *
+            </label>
+            <input
+              type="tel"
+              dir="ltr"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+967 770 000 000"
+              className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              الدولة
+            </label>
+            <select
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            >
+              {COUNTRIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              العملة الافتراضية
+            </label>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as 'YER' | 'USD' | 'SAR')}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            >
+              <option value="YER">ريال يمني (YER)</option>
+              <option value="USD">دولار أمريكي (USD)</option>
+              <option value="SAR">ريال سعودي (SAR)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              كلمة المرور * (6 أحرف على الأقل)
+            </label>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••"
+              className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              تأكيد كلمة المرور *
+            </label>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="••••••"
+              className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-slate-300">
+              شعار المنشأة (اختياري)
+            </label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => setLogoFile(e.target.files?.[0] || null)}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/25 rounded-xl px-3 py-2 text-xs text-slate-200 file:ml-3 file:rounded-lg file:border-0 file:bg-[#C9A227] file:px-3 file:py-1 file:text-xs file:font-bold file:text-[#0A192F] cursor-pointer"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-slate-300">
+              السجل التجاري (اختياري)
+            </label>
+            <input
+              type="text"
+              value={crNumber}
+              onChange={(e) => setCrNumber(e.target.value)}
+              placeholder="رقم السجل التجاري"
+              className="w-full bg-[#0A192F] border border-[#C9A227]/25 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Terms */}
+        <label className="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer pt-1">
+          <input
+            type="checkbox"
+            checked={acceptedTerms}
+            onChange={(e) => setAcceptedTerms(e.target.checked)}
+            className="w-4 h-4 accent-[#C9A227] cursor-pointer"
+          />
+          <span>أوافق على شروط الاستخدام وسياسة الخصوصية الخاصة بالنظام</span>
+        </label>
+
+        {/* Submit */}
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => void handleSubmit()}
+          className="w-full min-h-[50px] bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-black text-sm rounded-xl px-6 py-3 transition-colors cursor-pointer disabled:opacity-55 flex items-center justify-center gap-2"
+        >
+          {submitting ? (
+            <>
+              <span className="inline-block w-4 h-4 border-2 border-[#0A192F]/30 border-t-[#0A192F] rounded-full animate-spin" />
+              <span>جاري إنشاء المنشأة...</span>
+            </>
+          ) : (
+            <span>إنشاء المنشأة والبدء</span>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default SuiteSignupForm;
