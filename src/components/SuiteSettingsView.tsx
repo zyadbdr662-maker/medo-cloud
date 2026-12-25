@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
-import { exportProTraderBackup } from '../services/proTraderBackupService';
+import { exportBackupBADR } from '../services/badrBackupService';
 
 export interface SuiteSettingsViewProps {
   suiteType: 'pro_trader' | 'qat_farmer';
@@ -209,7 +209,7 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
     }
   };
 
-  const handleExportBackup = async () => {
+  const handleBackup = async () => {
     if (backingUp) return;
     if (!cleanSlug) {
       showToast('error', 'معرّف المنشأة (tenant_slug) مفقود');
@@ -218,60 +218,17 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
 
     setBackingUp(true);
     try {
-      if (!isQat) {
-        const res = await exportProTraderBackup(cleanSlug, cleanBranchId);
-        if (res.success && res.filename) {
-          showToast('success', `✅ تم تصدير النسخة الاحتياطية: ${res.filename}`);
-        } else {
-          showToast('error', `❌ ${res.error || 'فشل تصدير النسخة الاحتياطية'}`);
+      const res = await exportBackupBADR(suiteType, cleanSlug, cleanBranchId);
+      if (res.success && res.filename) {
+        if (res.warnings && res.warnings.length > 0) {
+          setErrors((prev) => [...prev, ...res.warnings!.map((w) => `تحذير نسخة احتياطية: ${w}`)]);
         }
-        return;
-      }
-
-      const exportedAt = new Date().toISOString();
-      const backupPayload: Record<string, any> = {
-        suite: 'qat_farming_suite',
-        tenant_slug: cleanSlug,
-        branch_id: cleanBranchId || null,
-        exported_at: exportedAt,
-        tables: {},
-      };
-      const warnings: string[] = [];
-
-      for (const table of QAT_FARM_BACKUP_TABLES) {
-        const { data, error } = await supabase
-          .from(table)
-          .select('*')
-          .eq('tenant_slug', cleanSlug);
-        if (error) {
-          warnings.push(`${table}: ${error.message}`);
-          backupPayload.tables[table] = [];
-        } else {
-          backupPayload.tables[table] = Array.isArray(data) ? data : [];
-        }
-      }
-
-      const jsonText = JSON.stringify(backupPayload, null, 2);
-      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const dateTag = exportedAt.slice(0, 10);
-      const filename = `QAT_FARM_${cleanSlug}_${dateTag}.BADR`;
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
-
-      if (warnings.length > 0) {
-        setErrors(warnings.map((w) => `تحذير نسخة احتياطية (${w})`));
-        showToast('info', `⚠️ تم التصدير مع تحذيرات: ${filename}`);
+        showToast('success', `تم تصدير ${res.filename}`);
       } else {
-        showToast('success', `✅ تم تصدير النسخة الاحتياطية: ${filename}`);
+        showToast('error', res.error || 'فشل التصدير');
       }
     } catch (err: any) {
-      showToast('error', `❌ فشل تصدير النسخة الاحتياطية: ${err?.message || 'خطأ غير متوقع'}`);
+      showToast('error', err?.message || 'فشل التصدير');
     } finally {
       setBackingUp(false);
     }
@@ -560,10 +517,10 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
             <button
               type="button"
               disabled={backingUp}
-              onClick={() => void handleExportBackup()}
+              onClick={() => void handleBackup()}
               className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-bold text-sm cursor-pointer disabled:opacity-55 transition-colors"
             >
-              {backingUp ? 'جاري تصدير النسخة...' : '💾 نسخة احتياطية BADR'}
+              {backingUp ? 'جاري التصدير...' : '💾 نسخة احتياطية BADR'}
             </button>
 
             <button
