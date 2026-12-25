@@ -252,6 +252,25 @@ const PHARMACY_FALLBACK_TABS: PharmacyTab[] = [
   "SETTINGS",
 ];
 
+// قسم «النظام والإدارة والذكاء» الموحد مع النظام العام (Sidebar.tsx)
+const SYSTEM_ADMIN_AI_TABS: PharmacyTab[] = [
+  "AI_ASSISTANT",
+  "THEME_STUDIO",
+  "USER_MANUAL",
+  "SCHEDULED_BACKUP",
+  "DATA_MIGRATION",
+  "INTEGRATED_ERP",
+  "COLLABORATION",
+];
+
+// تبويبات مخصصة قديمة مخفية من العرض فقط (بدون حذف كودها) بعد توحيدها مع النظام العام
+const HIDDEN_CUSTOM_LEGACY_TABS: PharmacyTab[] = [
+  "CUSTOMERS",
+  "MEDO_BROCHURE",
+  "LEGAL_DOCUMENTS",
+  "TRUST_CENTER",
+];
+
 type PaymentMethod = "CASH" | "CARD" | "TRANSFER" | "CREDIT";
 type InventoryFilter = "ALL" | "LOW" | "OUT" | "EXPIRING";
 type VoucherType = "RECEIPT" | "PAYMENT";
@@ -710,10 +729,13 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
     return PLANS_CONFIG[effectivePlanKey]?.allowedTabs || PLANS_CONFIG.TRIAL.allowedTabs;
   }, [effectivePlanConfig, effectivePlanKey]);
 
+  const [tenantModuleKeys, setTenantModuleKeys] = useState<string[] | null>(null);
+
   const isPharmacyTabAllowed = useCallback(
     (tabId: PharmacyTab): boolean => {
       if (
         tabId === "DASHBOARD" ||
+        tabId === "SETTINGS" ||
         tabId === "WAREHOUSES" ||
         tabId === "PURCHASE_REQUESTS" ||
         tabId === "PURCHASE_ORDERS" ||
@@ -721,18 +743,29 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       ) {
         return true;
       }
+      const mappedKeys = PHARMACY_TAB_TO_PLAN_MODULES[tabId] || [tabId];
+      const normalizedMapped = mappedKeys.map((k) => k.toUpperCase());
+
+      // إذا كانت tenant_modules محملة وتحتوي بيانات، نتحقق منها إلى جانب allowed_modules للباقة
+      if (Array.isArray(tenantModuleKeys) && tenantModuleKeys.length > 0) {
+        const tenantSet = new Set(tenantModuleKeys.map((k) => k.toUpperCase()));
+        if (normalizedMapped.some((key) => tenantSet.has(key))) {
+          return true;
+        }
+      }
+
       if (!Array.isArray(effectiveAllowedModules) || effectiveAllowedModules.length === 0) {
         return PHARMACY_FALLBACK_TABS.includes(tabId);
       }
-      const mappedKeys = PHARMACY_TAB_TO_PLAN_MODULES[tabId] || [tabId];
-      return mappedKeys.some((key) => effectiveAllowedModules.includes(key));
+      const planSet = new Set(effectiveAllowedModules.map((k) => String(k).toUpperCase()));
+      return normalizedMapped.some((key) => planSet.has(key));
     },
-    [effectiveAllowedModules]
+    [effectiveAllowedModules, tenantModuleKeys]
   );
 
   // 2. Core UI & Data State
   const [activeTab, setActiveTab] = useState<PharmacyTab>("DASHBOARD");
-  const [navSectionFilter, setNavSectionFilter] = useState<"ALL" | "PHARMACY" | "GENERAL">("ALL");
+  const [navSectionFilter, setNavSectionFilter] = useState<"ALL" | "PHARMACY" | "GENERAL" | "SYSTEM_AI">("ALL");
   const [isMoreModulesOpen, setIsMoreModulesOpen] = useState<boolean>(false);
   const moreModulesDropdownRef = useRef<HTMLDivElement | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(displayCurrency);
@@ -975,6 +1008,37 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
   }, []);
+
+  // تحميل وحدات المنشأة المفعلة من tenant_modules لربط تبويبات النظام والإدارة والذكاء
+  useEffect(() => {
+    if (!activeSlug) return;
+    let isMounted = true;
+    const loadTenantModules = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("tenant_modules")
+          .select("*")
+          .eq("tenant_slug", activeSlug);
+        if (!isMounted) return;
+        if (error) {
+          pushToast("error", `تعذر جلب وحدات المنشأة (tenant_modules): ${error.message}`);
+          return;
+        }
+        const enabledKeys = (Array.isArray(data) ? data : [])
+          .filter((row: any) => row?.is_enabled === true || row?.enabled === true)
+          .map((row: any) => String(row?.module_key || row?.module_id || "").trim())
+          .filter(Boolean);
+        setTenantModuleKeys(enabledKeys);
+      } catch (err: any) {
+        if (!isMounted) return;
+        pushToast("error", `خطأ في قراءة وحدات المنشأة: ${err?.message || "غير متوقع"}`);
+      }
+    };
+    void loadTenantModules();
+    return () => {
+      isMounted = false;
+    };
+  }, [activeSlug, pushToast]);
 
   // Audit logger helper (strictly scoped by activeSlug)
   const recordAuditLog = useCallback(
@@ -4849,30 +4913,41 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
   );
 
   const visibleNavTabs = useMemo(() => {
-    const filtered = navTabs.filter((tab) => isPharmacyTabAllowed(tab.id));
+    const filtered = navTabs.filter(
+      (tab) => !HIDDEN_CUSTOM_LEGACY_TABS.includes(tab.id) && isPharmacyTabAllowed(tab.id)
+    );
     if (filtered.length <= 1) {
-      return navTabs.filter((tab) => PHARMACY_FALLBACK_TABS.includes(tab.id));
+      return navTabs.filter(
+        (tab) => !HIDDEN_CUSTOM_LEGACY_TABS.includes(tab.id) && PHARMACY_FALLBACK_TABS.includes(tab.id)
+      );
     }
     return filtered;
   }, [navTabs, isPharmacyTabAllowed]);
 
   const unlockedGeneralTabs = useMemo(
-    () => visibleNavTabs.filter((t) => t.isGeneral),
+    () => visibleNavTabs.filter((t) => t.isGeneral && !SYSTEM_ADMIN_AI_TABS.includes(t.id)),
     [visibleNavTabs]
   );
 
-  const hasUnlockedGeneralTabs = unlockedGeneralTabs.length > 0;
+  const unlockedSystemAiTabs = useMemo(
+    () => visibleNavTabs.filter((t) => SYSTEM_ADMIN_AI_TABS.includes(t.id)),
+    [visibleNavTabs]
+  );
+
+  const hasUnlockedGeneralTabs = unlockedGeneralTabs.length > 0 || unlockedSystemAiTabs.length > 0;
 
   const activeGeneralTab = useMemo(
-    () => unlockedGeneralTabs.find((t) => t.id === activeTab) || null,
-    [unlockedGeneralTabs, activeTab]
+    () =>
+      [...unlockedGeneralTabs, ...unlockedSystemAiTabs].find((t) => t.id === activeTab) || null,
+    [unlockedGeneralTabs, unlockedSystemAiTabs, activeTab]
   );
 
   const displayedNavTabs = useMemo(() => {
     if (navSectionFilter === "PHARMACY") return visibleNavTabs.filter((t) => !t.isGeneral);
     if (navSectionFilter === "GENERAL") return unlockedGeneralTabs;
+    if (navSectionFilter === "SYSTEM_AI") return unlockedSystemAiTabs;
     return visibleNavTabs;
-  }, [navSectionFilter, visibleNavTabs, unlockedGeneralTabs]);
+  }, [navSectionFilter, visibleNavTabs, unlockedGeneralTabs, unlockedSystemAiTabs]);
 
   useEffect(() => {
     if (!isMoreModulesOpen) return;
@@ -5063,12 +5138,17 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
 
             <button
               type="button"
-              onClick={handleExportFullBackupJSON}
-              title="تنزيل نسخة احتياطية سريعة (JSON)"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A] text-xs font-semibold text-slate-100 transition-colors whitespace-nowrap shrink-0"
+              disabled={isExportingBadr}
+              onClick={() => handleExportBackupBADR()}
+              title="تنزيل نسخة احتياطية موحدة (.BADR)"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0A192F] hover:bg-[#1E3A8A]/40 disabled:opacity-50 border border-[#C9A227]/50 text-xs font-bold text-[#C9A227] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Database className="w-3.5 h-3.5 text-[#C9A227]" />
-              <span>النسخ الاحتياطي</span>
+              {isExportingBadr ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <DatabaseBackup className="w-3.5 h-3.5 text-[#C9A227]" />
+              )}
+              <span>{isExportingBadr ? "جاري التصدير..." : "💾 نسخة احتياطية BADR"}</span>
             </button>
 
             <div
@@ -5213,6 +5293,19 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                   >
                     الوحدات المحاسبية ({unlockedGeneralTabs.length})
                   </button>
+                  {unlockedSystemAiTabs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setNavSectionFilter("SYSTEM_AI")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                        navSectionFilter === "SYSTEM_AI"
+                          ? "bg-[#C9A227] text-[#0A192F]"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      🧠 النظام والإدارة والذكاء ({unlockedSystemAiTabs.length})
+                    </button>
+                  )}
                 </div>
 
                 {/* القائمة المنسدلة السريعة للوحدات المحاسبية والإدارية (مثالية للهاتف) */}
