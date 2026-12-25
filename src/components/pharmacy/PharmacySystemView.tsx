@@ -140,6 +140,8 @@ import {
 } from "./PharmacyImportModal";
 import { PharmacyBackupPanel } from "./PharmacyBackupPanel";
 import { exportBackupBADR } from "../../services/badrBackupService";
+import { SuiteSettingsView } from "../SuiteSettingsView";
+import { UnifiedARPanel } from "./UnifiedARPanel";
 import { WarehousesTab } from "../inventory/WarehousesTab";
 import { ProcurementCyclePanel } from "../procurement/ProcurementCyclePanel";
 import {
@@ -181,6 +183,7 @@ type PharmacyCoreTab =
   | "PURCHASE_ORDERS"
   | "GOODS_RECEIPTS"
   | "CUSTOMERS"
+  | "CUSTOMERS_AR"
   | "SUPPLIERS"
   | "INVOICES"
   | "VOUCHERS"
@@ -200,6 +203,7 @@ const PHARMACY_TAB_TO_PLAN_MODULES: Record<PharmacyTab, string[]> = {
   PURCHASE_ORDERS: ["PURCHASES", "PURCHASES_RETURNS", "PURCHASE_ORDERS"],
   GOODS_RECEIPTS: ["INVENTORY", "PURCHASES", "GOODS_RECEIPTS"],
   CUSTOMERS: ["CUSTOMERS", "CUSTOMERS_AR"],
+  CUSTOMERS_AR: ["CUSTOMERS", "CUSTOMERS_AR"],
   SUPPLIERS: ["SUPPLIERS", "VENDORS_AP"],
   INVOICES: ["INVOICES", "SALES", "RETURNS", "SALES_RETURNS"],
   VOUCHERS: ["VOUCHERS"],
@@ -243,6 +247,7 @@ const PHARMACY_FALLBACK_TABS: PharmacyTab[] = [
   "PURCHASE_REQUESTS",
   "PURCHASE_ORDERS",
   "GOODS_RECEIPTS",
+  "CUSTOMERS_AR",
   "SETTINGS",
 ];
 
@@ -4798,6 +4803,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       { id: "POS", label: "نقطة البيع", icon: ShoppingCart, badge: cart.length > 0 ? cart.length : undefined },
       { id: "INVENTORY", label: "المخزون", icon: Package },
       { id: "PURCHASES", label: "المشتريات", icon: Truck },
+      { id: "CUSTOMERS_AR", label: "المدينون والذمم (AR)", icon: Users },
       { id: "CUSTOMERS", label: "العملاء", icon: Users },
       { id: "SUPPLIERS", label: "الموردين", icon: Building2 },
       { id: "INVOICES", label: "الفواتير", icon: Receipt },
@@ -4886,7 +4892,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       const aliasMap: Record<string, PharmacyTab> = {
         SALES_RETURNS: "POS",
         PURCHASES_RETURNS: "PURCHASES",
-        CUSTOMERS_AR: "CUSTOMERS",
+        CUSTOMERS_AR: "CUSTOMERS_AR",
         VENDORS_AP: "SUPPLIERS",
         EXPENSES_AND_REVENUES: "EXPENSES_REVENUES",
         FINANCIAL_REPORTS: "REPORTS",
@@ -6836,6 +6842,20 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           )}
 
           {/* ============================================================
+              TAB 5B: UNIFIED ACCOUNTS RECEIVABLE (المدينون والذمم AR)
+             ============================================================ */}
+          {activeTab === "CUSTOMERS_AR" && (
+            <ModuleErrorBoundary moduleName="المدينون والذمم (AR)">
+              <UnifiedARPanel
+                activeSlug={activeSlug}
+                branchId={effectiveActiveBranchId || undefined}
+                defaultCurrency={selectedCurrency}
+                onNotify={pushToast}
+              />
+            </ModuleErrorBoundary>
+          )}
+
+          {/* ============================================================
               TAB 5: CUSTOMERS (العملاء)
              ============================================================ */}
           {activeTab === "CUSTOMERS" && (
@@ -8393,7 +8413,33 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
               TAB 10: SETTINGS & AUDIT LOGS (الإعدادات وسجل التدقيق)
              ============================================================ */}
           {activeTab === "SETTINGS" && (
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <div className="space-y-6">
+              <ModuleErrorBoundary moduleName="الإعدادات الموحدة">
+                <SuiteSettingsView
+                  suiteType="pro_trader"
+                  tenantSlug={activeSlug}
+                  branchId={effectiveActiveBranchId || undefined}
+                  onBack={() => setActiveTab("DASHBOARD")}
+                  onShowLogin={() => {
+                    try {
+                      localStorage.removeItem("activeTenantSlug");
+                      sessionStorage.removeItem("activeTenantSlug");
+                      localStorage.removeItem("pro_trader_authenticated");
+                      sessionStorage.removeItem("pro_trader_authenticated");
+                    } catch {
+                      // ignore storage errors
+                    }
+                    navigate("/login");
+                  }}
+                  onLogout={() => auth.logout()}
+                />
+              </ModuleErrorBoundary>
+
+              <details className="bg-[#112240]/60 border border-[#1E3A8A]/60 rounded-2xl p-4">
+                <summary className="cursor-pointer text-sm font-bold text-[#C9A227] select-none">
+                  إعدادات الهوية المتقدمة، المستخدمين وسجل التدقيق
+                </summary>
+                <div className="mt-4 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
               {/* Settings Form */}
               <form
                 onSubmit={handleSaveSettings}
@@ -8556,26 +8602,33 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                   </button>
                 </div>
 
-                <ModuleErrorBoundary moduleName="النسخ الاحتياطي المتعدد">
-                  <PharmacyBackupPanel
-                    activeSlug={activeSlug}
-                    buildBackupPayload={() => ({
-                      exportedAt: new Date().toISOString(),
-                      tenant_slug: activeSlug,
-                      settings,
-                      medicines,
-                      customers,
-                      suppliers,
-                      sales,
-                      vouchers,
-                      purchaseLogs,
-                    })}
-                    onExportLocalJson={handleExportFullBackupJSON}
-                    onExportLocalExcel={handleExportFullBackupExcel}
-                    onRestoreBackupJson={handleRestoreBackupJson}
-                    onNotify={pushToast}
-                  />
-                </ModuleErrorBoundary>
+                <details className="bg-[#0A192F] border border-[#1E3A8A]/50 rounded-xl p-3">
+                  <summary className="cursor-pointer text-xs font-bold text-slate-400 select-none">
+                    خيارات النسخ الاحتياطي القديمة (pharmacy_backup / JSON / Excel)
+                  </summary>
+                  <div className="mt-3">
+                    <ModuleErrorBoundary moduleName="النسخ الاحتياطي المتعدد">
+                      <PharmacyBackupPanel
+                        activeSlug={activeSlug}
+                        buildBackupPayload={() => ({
+                          exportedAt: new Date().toISOString(),
+                          tenant_slug: activeSlug,
+                          settings,
+                          medicines,
+                          customers,
+                          suppliers,
+                          sales,
+                          vouchers,
+                          purchaseLogs,
+                        })}
+                        onExportLocalJson={handleExportFullBackupJSON}
+                        onExportLocalExcel={handleExportFullBackupExcel}
+                        onRestoreBackupJson={handleRestoreBackupJson}
+                        onNotify={pushToast}
+                      />
+                    </ModuleErrorBoundary>
+                  </div>
+                </details>
 
                 <div className="bg-[#0A192F] border border-[#1E3A8A]/60 rounded-lg p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -8790,6 +8843,8 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                   </div>
                 )}
               </section>
+                </div>
+              </details>
             </div>
           )}
 
