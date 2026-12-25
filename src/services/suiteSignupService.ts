@@ -323,20 +323,25 @@ export async function createIndependentTenant(
       }
     }
 
-    const fallbackKeys =
-      suiteType === 'qat_farmer'
-        ? QAT_FARMER_MODULE_KEYS
-        : suiteType === 'pro_trader'
-        ? PRO_TRADER_MODULE_KEYS
-        : suiteType === 'pharmacy'
-        ? PHARMACY_MODULE_KEYS
-        : GENERAL_TENANT_MODULE_KEYS;
+    const moduleKeys = Array.from(new Set(dynamicModules));
+    if (moduleKeys.length === 0) {
+      return {
+        success: false,
+        error: `لا توجد وحدات مفعلة (allowed_modules) للباقة "${planType}" في جدول plan_configurations`,
+      };
+    }
 
-    const moduleKeys = Array.from(
-      new Set(dynamicModules.length > 0 ? dynamicModules : fallbackKeys)
-    );
+    const createUuid = (): string =>
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+            const r = (Math.random() * 16) | 0;
+            const v = c === 'x' ? r : (r & 0x3) | 0x8;
+            return v.toString(16);
+          });
 
     const moduleRows = moduleKeys.map((module_key) => ({
+      id: createUuid(),
       tenant_slug: tenantSlug,
       module_key,
       is_enabled: true,

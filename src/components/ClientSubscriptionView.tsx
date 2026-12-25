@@ -42,6 +42,23 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
   const [transferNumber, setTransferNumber] = useState("");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [toast, setToast] = useState<{ type: "error" | "success" | "info"; message: string } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (type: "error" | "success" | "info", message: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ type, message });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -149,7 +166,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
 
   const handleRenewRequest = async () => {
     if (!transferNumber.trim()) {
-      alert("يرجى إدخال رقم الحوالة أو العملية.");
+      showToast("error", "يرجى إدخال رقم الحوالة أو العملية.");
       return;
     }
 
@@ -159,7 +176,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
 
       if (receiptFile) {
         if (receiptFile.size > 2 * 1024 * 1024) {
-          alert("حجم الصورة كبير جداً. يرجى اختيار صورة أقل من 2 ميجابايت.");
+          showToast("error", "حجم الصورة كبير جداً. يرجى اختيار صورة أقل من 2 ميجابايت.");
           setIsSubmitting(false);
           return;
         }
@@ -186,7 +203,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
       setSuccess(true);
     } catch (err) {
       console.error(err);
-      alert("حدث خطأ أثناء إرسال الطلب. يرجى المحاولة لاحقاً.");
+      showToast("error", "حدث خطأ أثناء إرسال الطلب. يرجى المحاولة لاحقاً.");
     } finally {
       setIsSubmitting(false);
     }
@@ -210,6 +227,19 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-8 animate-fadeIn" dir="rtl">
+      {toast && (
+        <div
+          className={`fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl border text-xs font-bold shadow-2xl ${
+            toast.type === "error"
+              ? "bg-rose-950/95 border-rose-500/60 text-rose-200"
+              : toast.type === "success"
+              ? "bg-emerald-950/95 border-emerald-500/60 text-emerald-200"
+              : "bg-[#112240] border-[#C9A227]/60 text-[#C9A227]"
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
       <div className="text-center">
         <h1 className="text-3xl font-black text-white mb-2">إدارة اشتراكك</h1>
         <p className="text-slate-400">تحكم في باقة منشأتك ({companyName}) وقم بالتجديد بسهولة.</p>
