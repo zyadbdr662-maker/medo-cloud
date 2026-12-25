@@ -70,6 +70,7 @@ import { ModulesPointsTab } from "../components/owner/ModulesPointsTab";
 import { TenantPointsBalanceTab } from "../components/owner/TenantPointsBalanceTab";
 import { PasswordManagementView } from "../components/owner/PasswordManagementView";
 import { ModuleAppsManager } from "../components/owner/ModuleAppsManager";
+import { OwnerAppDistributionTab } from "../components/OwnerAppDistributionTab";
 import { useActiveBranch } from "../hooks/useActiveBranch";
 import {
   listSystemModules,
@@ -3630,12 +3631,13 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const { activeSlug, activeBranchId } = useActiveBranch();
   // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام وتطبيقات الوحدات)
   const [activeMainTab, setActiveMainTab] = useState<
-    "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "users_roles" | "billing" | "finance" | "modules" | "module-apps" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
+    "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "app_distribution" | "users_roles" | "billing" | "finance" | "modules" | "module-apps" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
   >(() => {
     const tab = searchParams.get("tab");
     if (tab === "project-map") return "project_map";
     if (tab === "marketing") return "marketing";
     if (tab === "module-apps") return "module-apps";
+    if (tab === "app-distribution") return "app_distribution";
     return "overview";
   });
 
@@ -3645,6 +3647,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
       setActiveMainTab("project_map");
     } else if (tab === "marketing") {
       setActiveMainTab("marketing");
+    } else if (tab === "app-distribution") {
+      setActiveMainTab("app_distribution");
     }
   }, [searchParams]);
 
@@ -6034,6 +6038,13 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   badgeClass: "bg-red-500 text-white",
                 },
                 {
+                  id: "app_distribution",
+                  label: "اعتماد وتوزيع التطبيقات",
+                  icon: <span className="text-sm leading-none shrink-0" aria-hidden="true">📲</span>,
+                  badge: publishRequests.length > 0 ? publishRequests.length : undefined,
+                  badgeClass: "bg-[#C9A227] text-[#0A192F]",
+                },
+                {
                   id: "users_roles",
                   label: "المستخدمون والأدوار",
                   icon: <Users className="w-4 h-4 shrink-0" />,
@@ -6224,6 +6235,24 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           <span>طلبات نشر المتاجر</span>
           {publishRequests.length > 0 && (
             <span className="bg-red-500 text-white rounded-full px-2 py-0.5 text-xs font-black tabular-nums">
+              {publishRequests.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveMainTab("app_distribution")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "app_distribution"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <span className="text-sm leading-none" aria-hidden="true">📲</span>
+          <span>اعتماد وتوزيع التطبيقات</span>
+          {publishRequests.length > 0 && (
+            <span className="bg-[#C9A227] text-[#0A192F] rounded-full px-2 py-0.5 text-xs font-black tabular-nums">
               {publishRequests.length}
             </span>
           )}
@@ -7203,6 +7232,15 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       {activeMainTab === "store_publish_requests" && (
         <ModuleErrorBoundary moduleName="طلبات نشر المتاجر">
           <StorePublishRequestsView />
+        </ModuleErrorBoundary>
+      )}
+
+      {/* ========================================================
+          تبويب 3B-3: اعتماد وتوزيع التطبيقات (PWA / APK / QR)
+          ======================================================== */}
+      {activeMainTab === "app_distribution" && (
+        <ModuleErrorBoundary moduleName="اعتماد وتوزيع التطبيقات">
+          <OwnerAppDistributionTab onToast={showToast} />
         </ModuleErrorBoundary>
       )}
 
