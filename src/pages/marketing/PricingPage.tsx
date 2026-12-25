@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Check,
   X,
@@ -11,11 +11,15 @@ import {
   Zap,
   Clock,
   ArrowLeft,
+  AlertTriangle,
 } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import {
   PlanType,
   PlanDynamicOverride,
+  SpecializedSuiteKey,
+  SPECIALIZED_PLANS_CONFIG,
+  SPECIALIZED_PLAN_ORDER,
   getEffectivePlanConfig,
   getPlanOverridesFromStorage,
   savePlanOverridesToStorage,
@@ -24,7 +28,26 @@ import {
 import { MarketingHeader } from "../../components/marketing/MarketingHeader";
 import { MarketingFooter } from "../../components/marketing/MarketingFooter";
 
-const PLAN_ORDER: PlanType[] = ["SHOP", "TRIAL", "BASIC", "PRO", "ENTERPRISE"];
+const PLAN_ORDER: Array<SpecializedSuiteKey | PlanType> = [
+  "pro_trader_suite",
+  "qat_farming_suite",
+  "SHOP",
+  "TRIAL",
+  "BASIC",
+  "PRO",
+  "ENTERPRISE",
+];
+
+const CORE_PLAN_ORDER: PlanType[] = PLAN_ORDER.filter(
+  (key): key is PlanType => !SPECIALIZED_PLAN_ORDER.includes(key as SpecializedSuiteKey)
+);
+
+interface SpecializedLiveMeta {
+  priceMonthlyUSD: number;
+  priceYearlyUSD: number;
+  pointsCost: number;
+  billingCycle: string;
+}
 
 const COMPARISON_MODULE_ROWS: Array<{ label: string; moduleKey: string }> = [
   { label: "نقاط البيع والمبيعات والمرتجعات", moduleKey: "SALES_RETURNS" },
@@ -59,10 +82,13 @@ const PLAN_SUPPORT_LABEL: Record<PlanType, string> = {
 };
 
 export const PricingPage: React.FC = () => {
+  const navigate = useNavigate();
   const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
   const [planOverrides, setPlanOverrides] = useState<Record<string, PlanDynamicOverride>>(() =>
     getPlanOverridesFromStorage()
   );
+  const [specializedLive, setSpecializedLive] = useState<Partial<Record<SpecializedSuiteKey, SpecializedLiveMeta>>>({});
+  const [planLoadError, setPlanLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -70,12 +96,40 @@ export const PricingPage: React.FC = () => {
       try {
         const { data, error } = await supabase
           .from("plan_configurations")
-          .select("plan_type, allowed_modules, terms, updated_at");
-        if (!mounted || error || !Array.isArray(data) || data.length === 0) return;
+          .select("*");
+        if (!mounted) return;
+        if (error) {
+          setPlanLoadError(`تعذر تحديث الأسعار المباشرة من الخادم: ${error.message}`);
+          return;
+        }
+        if (!Array.isArray(data) || data.length === 0) return;
 
         const nextMap: Record<string, PlanDynamicOverride> = { ...getPlanOverridesFromStorage() };
+        const nextSpecialized: Partial<Record<SpecializedSuiteKey, SpecializedLiveMeta>> = {};
+
         data.forEach((row: any) => {
-          const key = normalizePlanKey(row.plan_type);
+          const rawPlanType = String(row.plan_type || "").trim();
+          const lowerType = rawPlanType.toLowerCase();
+
+          if (lowerType === "pro_trader_suite" || lowerType === "qat_farming_suite") {
+            const suiteKey = lowerType as SpecializedSuiteKey;
+            const defaults = SPECIALIZED_PLANS_CONFIG[suiteKey];
+            const rawPrice = Number(row.price_usd ?? row.price);
+            const monthlyPrice =
+              Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : defaults.priceMonthlyUSD;
+            const rawPoints = Number(row.points_cost ?? row.points_price);
+            const pointsCost =
+              Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : defaults.defaultPoints;
+            nextSpecialized[suiteKey] = {
+              priceMonthlyUSD: monthlyPrice,
+              priceYearlyUSD: monthlyPrice > 0 ? monthlyPrice * 10 : defaults.priceYearlyUSD,
+              pointsCost,
+              billingCycle: String(row.billing_cycle || "MONTHLY").toUpperCase(),
+            };
+            return;
+          }
+
+          const key = normalizePlanKey(rawPlanType);
           nextMap[key] = {
             plan_type: key,
             allowed_modules: Array.isArray(row.allowed_modules) ? row.allowed_modules : undefined,
@@ -83,10 +137,14 @@ export const PricingPage: React.FC = () => {
             updated_at: row.updated_at,
           };
         });
+
+        setPlanLoadError(null);
+        setSpecializedLive(nextSpecialized);
         setPlanOverrides(nextMap);
         savePlanOverridesToStorage(nextMap);
-      } catch {
-        // fallback gracefully to local defaults
+      } catch (err: any) {
+        if (!mounted) return;
+        setPlanLoadError(`تعذر تحديث الأسعار المباشرة: ${err?.message || "خطأ غير متوقع"}`);
       }
     };
     loadPlanConfigurations();
@@ -95,8 +153,24 @@ export const PricingPage: React.FC = () => {
     };
   }, []);
 
+  const specializedPlans = useMemo(
+    () =>
+      SPECIALIZED_PLAN_ORDER.map((key) => {
+        const base = SPECIALIZED_PLANS_CONFIG[key];
+        const live = specializedLive[key];
+        return {
+          ...base,
+          priceMonthlyUSD: live?.priceMonthlyUSD ?? base.priceMonthlyUSD,
+          priceYearlyUSD: live?.priceYearlyUSD ?? base.priceYearlyUSD,
+          pointsCost: live?.pointsCost ?? base.defaultPoints,
+          billingCycle: live?.billingCycle ?? "MONTHLY",
+        };
+      }),
+    [specializedLive]
+  );
+
   const plans = useMemo(
-    () => PLAN_ORDER.map((key) => getEffectivePlanConfig(key, planOverrides)),
+    () => CORE_PLAN_ORDER.map((key) => getEffectivePlanConfig(key, planOverrides)),
     [planOverrides]
   );
 
@@ -174,8 +248,121 @@ export const PricingPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 5 Dynamic Plan Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5 items-stretch">
+        {planLoadError && (
+          <div className="bg-amber-500/10 border border-amber-500/40 text-amber-200 rounded-xl p-3.5 text-xs sm:text-sm flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{planLoadError}</span>
+          </div>
+        )}
+
+        {/* Specialized Suites Section */}
+        <section className="space-y-6">
+          <div className="text-center space-y-1.5">
+            <p className="text-xs font-black text-[#C9A227]">أنظمة مستقلة متخصصة</p>
+            <h2 className="text-2xl sm:text-3xl font-black text-white">الباقات المتخصصة</h2>
+            <p className="text-xs sm:text-sm text-slate-400">
+              ابدأ فوراً بحساب مستقل ومعزول تماماً مع 14 يوم تجريبي مجاني
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {specializedPlans.map((suite) => {
+              const isEmerald = suite.color === "emerald";
+              const price = billingCycle === "MONTHLY" ? suite.priceMonthlyUSD : suite.priceYearlyUSD;
+              return (
+                <div
+                  key={suite.id}
+                  className={`bg-[#112240] p-6 sm:p-7 rounded-2xl border-2 flex flex-col justify-between transition-colors shadow-xl ${
+                    isEmerald
+                      ? "border-emerald-500/60 hover:border-emerald-400"
+                      : "border-[#C9A227]/70 hover:border-[#C9A227]"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3 mb-4">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl bg-[#0A192F] border ${
+                            isEmerald ? "border-emerald-500/50" : "border-[#C9A227]/50"
+                          }`}
+                        >
+                          <span aria-hidden="true">{suite.emoji}</span>
+                        </div>
+                        <div>
+                          <h3 className="text-xl font-black text-white">{suite.name_ar}</h3>
+                          <p className="text-xs text-slate-400">{suite.description}</p>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[11px] font-black px-3 py-1 rounded-full shrink-0 border ${
+                          isEmerald
+                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                            : "bg-[#C9A227]/15 text-[#C9A227] border-[#C9A227]/40"
+                        }`}
+                      >
+                        {suite.badge}
+                      </span>
+                    </div>
+
+                    <div className="pb-5 mb-5 border-b border-[#1E3A8A]/50 flex flex-wrap items-end justify-between gap-3">
+                      <div className="text-3xl font-black text-white tabular-nums">
+                        ${price}{" "}
+                        <span className="text-xs font-normal text-slate-400">
+                          / {billingCycle === "MONTHLY" ? "شهر" : "سنة"}
+                        </span>
+                      </div>
+                      <div
+                        className={`text-xs font-bold px-3 py-1.5 rounded-lg bg-[#0A192F] border tabular-nums ${
+                          isEmerald
+                            ? "border-emerald-500/40 text-emerald-300"
+                            : "border-[#C9A227]/40 text-[#C9A227]"
+                        }`}
+                      >
+                        {suite.pointsCost.toLocaleString("en-US")} نقطة
+                      </div>
+                    </div>
+
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-6 text-right">
+                      {suite.features.map((feat, idx) => (
+                        <li key={idx} className="flex items-start gap-2 text-xs text-slate-200 leading-relaxed">
+                          <Check
+                            className={`w-4 h-4 shrink-0 mt-0.5 ${
+                              isEmerald ? "text-emerald-400" : "text-[#C9A227]"
+                            }`}
+                          />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate(suite.targetRoute)}
+                    className={`w-full min-h-[46px] rounded-xl text-center font-black text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                      isEmerald
+                        ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                        : "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
+                    }`}
+                  >
+                    <span>اشترك الآن</span>
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* General Plans Section */}
+        <section className="space-y-6">
+          <div className="text-center space-y-1.5">
+            <p className="text-xs font-black text-[#C9A227]">منظومة MeDo ERP الشاملة</p>
+            <h2 className="text-2xl sm:text-3xl font-black text-white">الباقات العامة</h2>
+          </div>
+
+          {/* 5 Dynamic Plan Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5 items-stretch">
           {plans.map((plan) => {
             const price = billingCycle === "MONTHLY" ? plan.priceMonthlyUSD : plan.priceYearlyUSD;
             const isFree = price === 0;
@@ -254,7 +441,8 @@ export const PricingPage: React.FC = () => {
               </div>
             );
           })}
-        </div>
+          </div>
+        </section>
 
         {/* Detailed Feature Comparison Table across all 5 plans */}
         <section className="bg-[#112240] rounded-2xl border border-[#1E3A8A]/60 shadow-xl overflow-hidden">

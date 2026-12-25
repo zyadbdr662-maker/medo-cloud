@@ -339,6 +339,77 @@ export const PLANS_CONFIG: Record<PlanType, PlanConfig> = {
   },
 };
 
+export type SpecializedSuiteKey = "pro_trader_suite" | "qat_farming_suite";
+
+export interface SpecializedPlanConfig {
+  id: SpecializedSuiteKey;
+  name_ar: string;
+  name_en: string;
+  emoji: string;
+  description: string;
+  priceMonthlyUSD: number;
+  priceYearlyUSD: number;
+  defaultPoints: number;
+  features: string[];
+  badge: string;
+  targetRoute: string;
+  color: "gold" | "emerald";
+}
+
+export const SPECIALIZED_PLAN_ORDER: SpecializedSuiteKey[] = [
+  "pro_trader_suite",
+  "qat_farming_suite",
+];
+
+export const SPECIALIZED_PLANS_CONFIG: Record<SpecializedSuiteKey, SpecializedPlanConfig> = {
+  pro_trader_suite: {
+    id: "pro_trader_suite",
+    name_ar: "نظام التاجر المحترف",
+    name_en: "Pro Trader Suite",
+    emoji: "🏪",
+    description: "نظام متكامل لإدارة المتاجر",
+    priceMonthlyUSD: 5,
+    priceYearlyUSD: 50,
+    defaultPoints: 10000,
+    features: [
+      "مبيعات ومشتريات",
+      "مخزون ذكي",
+      "عملاء وموردون",
+      "صندوق وبنوك",
+      "تقارير مالية",
+      "نسخ BADR",
+      "POS + QR",
+      "عزل تام",
+    ],
+    badge: "14 يوم تجريبي مجاني",
+    targetRoute: "/pro-trader",
+    color: "gold",
+  },
+  qat_farming_suite: {
+    id: "qat_farming_suite",
+    name_ar: "نظام مزارع القات",
+    name_en: "Qat Farming Suite",
+    emoji: "🌿",
+    description: "نظام متكامل لإدارة مزارع القات",
+    priceMonthlyUSD: 5,
+    priceYearlyUSD: 50,
+    defaultPoints: 8000,
+    features: [
+      "دورات القات (5 أنواع)",
+      "إدارة المياه",
+      "المدخلات",
+      "الديون والرهن",
+      "العمال والأجور",
+      "المبيعات (قرف=8 ربط)",
+      "10 تقارير + CSV",
+      "مجتمع المزارعين",
+    ],
+    badge: "14 يوم تجريبي مجاني",
+    targetRoute: "/qat-farm",
+    color: "emerald",
+  },
+};
+
 export function normalizePlanKey(rawPlan?: string | null): PlanType {
   const upper = (rawPlan || "TRIAL").trim().toUpperCase();
   if (upper === "STARTER") return "BASIC";

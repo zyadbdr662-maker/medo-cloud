@@ -1,6 +1,8 @@
-import React, { useState, useRef } from "react";
-import { CreditCard, CheckCircle2, ShieldCheck, Clock, Building2, UploadCloud, Image as ImageIcon, Smartphone, Wallet, Globe, Rocket, Crown, Building, Store } from "lucide-react";
+import React, { useState, useRef, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { CreditCard, CheckCircle2, ShieldCheck, Clock, Building2, UploadCloud, Image as ImageIcon, Smartphone, Wallet, Globe, Rocket, Crown, Building, Store, AlertTriangle, ArrowLeft } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
+import { SPECIALIZED_PLANS_CONFIG, SPECIALIZED_PLAN_ORDER, type SpecializedSuiteKey } from "../config/plans";
 
 interface ClientSubscriptionViewProps {
   tenantSlug: string;
@@ -15,15 +17,90 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
   currentPlan,
   expiresAt
 }) => {
+  const navigate = useNavigate();
   const [selectedPlan, setSelectedPlan] = useState<string>("PRO");
   const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [specializedMeta, setSpecializedMeta] = useState<
+    Partial<Record<SpecializedSuiteKey, { priceMonthly: number; priceYearly: number; points: number }>>
+  >({});
+  const [specializedError, setSpecializedError] = useState<string | null>(null);
   
   // حالات بيانات التحويل
   const [transferNumber, setTransferNumber] = useState("");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const fetchSpecializedPlans = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("plan_configurations")
+          .select("*")
+          .in("plan_type", [
+            "pro_trader_suite",
+            "qat_farming_suite",
+            "PRO_TRADER_SUITE",
+            "QAT_FARMING_SUITE",
+          ]);
+        if (!mounted) return;
+        if (error) {
+          setSpecializedError(`تعذر جلب أسعار الباقات المتخصصة من الخادم: ${error.message}`);
+          return;
+        }
+        if (!Array.isArray(data)) return;
+
+        const nextMeta: Partial<
+          Record<SpecializedSuiteKey, { priceMonthly: number; priceYearly: number; points: number }>
+        > = {};
+        data.forEach((row: any) => {
+          const key = String(row.plan_type || "").trim().toLowerCase() as SpecializedSuiteKey;
+          if (key !== "pro_trader_suite" && key !== "qat_farming_suite") return;
+          const defaults = SPECIALIZED_PLANS_CONFIG[key];
+          const rawPrice = Number(row.price_usd ?? row.price);
+          const priceMonthly =
+            Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : defaults.priceMonthlyUSD;
+          const rawPoints = Number(row.points_cost ?? row.points_price);
+          const points =
+            Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : defaults.defaultPoints;
+          nextMeta[key] = {
+            priceMonthly,
+            priceYearly: priceMonthly > 0 ? priceMonthly * 10 : defaults.priceYearlyUSD,
+            points,
+          };
+        });
+        setSpecializedError(null);
+        setSpecializedMeta(nextMeta);
+      } catch (err: any) {
+        if (!mounted) return;
+        setSpecializedError(`تعذر جلب الباقات المتخصصة: ${err?.message || "خطأ غير متوقع"}`);
+      }
+    };
+    fetchSpecializedPlans();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const specializedPlans = SPECIALIZED_PLAN_ORDER.map((key) => {
+    const base = SPECIALIZED_PLANS_CONFIG[key];
+    const live = specializedMeta[key];
+    return {
+      id: base.id,
+      name: base.name_ar,
+      emoji: base.emoji,
+      description: base.description,
+      badge: base.badge,
+      priceMonthly: live?.priceMonthly ?? base.priceMonthlyUSD,
+      priceYearly: live?.priceYearly ?? base.priceYearlyUSD,
+      points: live?.points ?? base.defaultPoints,
+      features: base.features,
+      targetRoute: base.targetRoute,
+      color: base.color,
+    };
+  });
 
   // 🟢 الباقات الأربع (تشمل باقة السوق اليمني)
   const plans = [
@@ -151,8 +228,109 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
         </div>
       </div>
 
+      {/* الباقات المتخصصة */}
+      <div className="space-y-4">
+        <div className="text-right">
+          <h2 className="text-xl font-black text-white">الباقات المتخصصة</h2>
+          <p className="text-xs text-slate-400">أنظمة مستقلة بتسجيل منفصل وعزل بيانات تام</p>
+        </div>
+
+        {specializedError && (
+          <div className="bg-amber-500/10 border border-amber-500/40 text-amber-200 rounded-xl p-3 text-xs flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{specializedError}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {specializedPlans.map((suite) => {
+            const isEmerald = suite.color === "emerald";
+            const price = billingCycle === "YEARLY" ? suite.priceYearly : suite.priceMonthly;
+            return (
+              <div
+                key={suite.id}
+                className={`bg-[#112240] rounded-2xl p-6 border-2 flex flex-col justify-between transition-all ${
+                  isEmerald
+                    ? "border-emerald-500/60 hover:border-emerald-400"
+                    : "border-[#C9A227]/70 hover:border-[#C9A227]"
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-4">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className="w-11 h-11 rounded-xl bg-[#0A192F] border border-[#1E3A5F] flex items-center justify-center text-2xl"
+                        aria-hidden="true"
+                      >
+                        {suite.emoji}
+                      </span>
+                      <div>
+                        <h3 className="text-lg font-black text-white">{suite.name}</h3>
+                        <p className="text-xs text-slate-400">{suite.description}</p>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[10px] font-black px-2.5 py-1 rounded-full shrink-0 border ${
+                        isEmerald
+                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                          : "bg-[#C9A227]/15 text-[#C9A227] border-[#C9A227]/40"
+                      }`}
+                    >
+                      {suite.badge}
+                    </span>
+                  </div>
+
+                  <div className="flex items-end justify-between gap-2 pb-4 mb-4 border-b border-[#1E3A5F]">
+                    <div>
+                      <span className="text-3xl font-black text-[#C9A227] tabular-nums">${price}</span>
+                      <span className="text-slate-400 text-xs">
+                        {" "}
+                        / {billingCycle === "YEARLY" ? "سنوياً" : "شهرياً"}
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-slate-200 bg-[#0A192F] border border-[#1E3A5F] px-2.5 py-1 rounded-lg tabular-nums">
+                      {suite.points.toLocaleString("en-US")} نقطة
+                    </span>
+                  </div>
+
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-5">
+                    {suite.features.map((f, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-slate-300">
+                        <CheckCircle2
+                          className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
+                            isEmerald ? "text-emerald-400" : "text-[#C9A227]"
+                          }`}
+                        />
+                        <span className="leading-tight">{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => navigate(suite.targetRoute)}
+                  className={`w-full py-3 rounded-xl font-black text-sm transition flex items-center justify-center gap-2 cursor-pointer ${
+                    isEmerald
+                      ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                      : "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
+                  }`}
+                >
+                  <span>اشترك الآن</span>
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* شبكة الباقات الأربع */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="space-y-4">
+        <div className="text-right">
+          <h2 className="text-xl font-black text-white">الباقات العامة</h2>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {plans.map((plan) => {
           const Icon = plan.icon;
           const price = billingCycle === "YEARLY" ? plan.priceYearly : plan.priceMonthly;
@@ -194,6 +372,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
             </div>
           );
         })}
+        </div>
       </div>
 
       {/* 🟢 قسم بيانات التحويل وطرق الدفع */}
