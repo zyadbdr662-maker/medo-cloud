@@ -339,7 +339,7 @@ export const PLANS_CONFIG: Record<PlanType, PlanConfig> = {
   },
 };
 
-export type SpecializedSuiteKey = "pro_trader_suite" | "qat_farming_suite";
+export type SpecializedSuiteKey = "pro_trader_suite" | "qat_farming_suite" | "civil_defense_suite";
 
 export interface SpecializedPlanConfig {
   id: SpecializedSuiteKey;
@@ -353,12 +353,13 @@ export interface SpecializedPlanConfig {
   features: string[];
   badge: string;
   targetRoute: string;
-  color: "gold" | "emerald";
+  color: "gold" | "emerald" | "crimson";
 }
 
 export const SPECIALIZED_PLAN_ORDER: SpecializedSuiteKey[] = [
   "pro_trader_suite",
   "qat_farming_suite",
+  "civil_defense_suite",
 ];
 
 export const SPECIALIZED_PLANS_CONFIG: Record<SpecializedSuiteKey, SpecializedPlanConfig> = {
@@ -407,6 +408,29 @@ export const SPECIALIZED_PLANS_CONFIG: Record<SpecializedSuiteKey, SpecializedPl
     badge: "14 يوم تجريبي مجاني",
     targetRoute: "/qat-farm",
     color: "emerald",
+  },
+  civil_defense_suite: {
+    id: "civil_defense_suite",
+    name_ar: "نظام الإنذار المدني",
+    name_en: "Civil Defense Suite",
+    emoji: "🛡️",
+    description: "منظومة البلاغات الميدانية والطوارئ والمنشآت الحيوية",
+    priceMonthlyUSD: 5,
+    priceYearlyUSD: 50,
+    defaultPoints: 5000,
+    features: [
+      "بلاغات الطوارئ (5 أنواع)",
+      "تحديد الموقع GPS + يدوي",
+      "طابور Offline ومزامنة فورية",
+      "المنشآت الحيوية (اتصال + خريطة)",
+      "تأكيد وحل ورفض البلاغات",
+      "تصدير CSV + تنبيه صوتي",
+      "عزل تام لكل منشأة",
+      "تطبيق PWA / APK مستقل",
+    ],
+    badge: "14 يوم تجريبي مجاني",
+    targetRoute: "/civil-defense",
+    color: "crimson",
   },
 };
 

@@ -53,6 +53,18 @@ const PRODUCTS = [
     appRoute: "/qat-farm",
     features: ["دورات القات والمياه والمدخلات", "الديون والرهن والعمال", "قرف = 8 ربط + تقارير", "تطبيق PWA مستقل"],
   },
+  {
+    id: "civil_defense",
+    emoji: "🛡️",
+    title: "الإنذار المدني",
+    subtitle: "منظومة البلاغات الميدانية والطوارئ والمنشآت الحيوية",
+    priceLabel: "$5 / شهر — 14 يوم تجريبي مجاني",
+    borderCls: "border-rose-500/60 hover:border-rose-400",
+    btnCls: "bg-rose-600 hover:bg-rose-500 text-white",
+    targetRoute: "/marketing/civil-defense",
+    appRoute: "/civil-defense",
+    features: ["بلاغات طوارئ + GPS فوري", "طابور Offline ومزامنة تلقائية", "دليل المنشآت الحيوية", "تطبيق PWA / APK مستقل"],
+  },
 ];
 
 export const MarketingHubPage: React.FC = () => {
@@ -70,7 +82,7 @@ export const MarketingHubPage: React.FC = () => {
           <p className="text-xs font-black text-[#C9A227]">منظومة منتجات MeDo Cloud SaaS</p>
           <h1 className="text-3xl sm:text-5xl font-black text-white">اختر النظام المناسب لنشاطك</h1>
           <p className="text-slate-400 text-sm sm:text-base max-w-2xl mx-auto">
-            أربعة منتجات مستقلة بعزل بيانات تام وتطبيقات PWA قابلة للتثبيت على الهاتف والكمبيوتر.
+            خمسة منتجات مستقلة بعزل بيانات تام وتطبيقات PWA قابلة للتثبيت على الهاتف والكمبيوتر.
           </p>
         </div>
 

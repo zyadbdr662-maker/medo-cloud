@@ -30,7 +30,8 @@ export type DistributionEntityType =
   | "tenant"
   | "pharmacy"
   | "pro_trader"
-  | "qat_farmer";
+  | "qat_farmer"
+  | "civil_defense";
 
 interface StorePublishRequestRow {
   id: string | number;
@@ -124,6 +125,13 @@ const ENTITY_META: Record<
     defaultManifest: "/manifest_qat.json",
     defaultPlan: "qat_farming_suite",
   },
+  civil_defense: {
+    label: "الإنذار المدني",
+    icon: "🛡️",
+    badgeClass: "bg-rose-500/15 text-rose-300 border-rose-500/40",
+    defaultManifest: "/manifest_civil.json",
+    defaultPlan: "civil_defense_suite",
+  },
 };
 
 const normalizeEntityType = (
@@ -136,10 +144,14 @@ const normalizeEntityType = (
   if (clean === "qat_farmer" || clean === "qat_farming" || clean === "qat_farming_suite") {
     return "qat_farmer";
   }
+  if (clean === "civil_defense" || clean === "civil_defense_suite") {
+    return "civil_defense";
+  }
   const p = (planType || "").trim().toLowerCase();
   if (p.startsWith("pharmacy_")) return "pharmacy";
   if (p.includes("pro_trader")) return "pro_trader";
   if (p.includes("qat_farm")) return "qat_farmer";
+  if (p.includes("civil_defense")) return "civil_defense";
   return "tenant";
 };
 
@@ -173,6 +185,8 @@ const buildDistributionUrl = (params: {
       return `${base}/pro-trader?package=pro_trader_suite&tenant=${safeSlug}&branch=${safeBranch}&app_mode=1&token=${safeToken}`;
     case "qat_farmer":
       return `${base}/qat-farm?package=qat_farming_suite&tenant=${safeSlug}&branch=${safeBranch}&app_mode=1&token=${safeToken}`;
+    case "civil_defense":
+      return `${base}/civil-defense?tenant=${safeSlug}&branch=${safeBranch}&app_mode=1&token=${safeToken}`;
     case "tenant":
     default:
       return `${base}/?tenant=${safeSlug}&branch=${safeBranch}&token=${safeToken}`;
@@ -953,6 +967,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
             <option value="pharmacy">💊 صيدلية (pharmacy)</option>
             <option value="pro_trader">🏪 تاجر محترف (pro_trader)</option>
             <option value="qat_farmer">🌿 مزارع قات (qat_farmer)</option>
+            <option value="civil_defense">🛡️ الإنذار المدني (civil_defense)</option>
           </select>
         </div>
       </div>

@@ -231,7 +231,8 @@ export const PlanProvider: React.FC<{
 
   // مزامنة Supabase
   const syncWithSupabase = useCallback(async (slugToSync?: string) => {
-    const currentSlug = (slugToSync || resolveTenantSlug()).trim().toLowerCase();
+    const cleanPropSlug = (propTenantSlug || "").trim().toLowerCase();
+    const currentSlug = (slugToSync || cleanPropSlug || resolveTenantSlug()).trim().toLowerCase();
     setTenantSlug(currentSlug);
     setIsLoading(true);
 
@@ -322,7 +323,7 @@ export const PlanProvider: React.FC<{
     } finally {
       setIsLoading(false);
     }
-  }, [plan]);
+  }, [plan, propTenantSlug]);
 
   const updatePlan = async (
     newPlan: PlanType,
@@ -426,7 +427,8 @@ export const PlanProvider: React.FC<{
     const fetchRealPlan = async () => {
       try {
         // جلب معرف المنشأة الحالية
-        const activeSlug = resolveTenantSlug();
+        const cleanPropSlug = (propTenantSlug || "").trim().toLowerCase();
+        const activeSlug = cleanPropSlug || resolveTenantSlug();
         
         // جلب الاشتراك من Supabase
         const { data, error } = await supabase
@@ -458,7 +460,7 @@ export const PlanProvider: React.FC<{
     };
 
     fetchRealPlan();
-  }, []);
+  }, [propTenantSlug]);
 
   const currentPlanConfig = getEffectivePlanConfig(plan, planOverrides, tenantModuleOverrides);
   const isLowPoints = fueMaxPoints > 0 && currentPoints < fueMaxPoints * 0.1;

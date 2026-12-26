@@ -33,8 +33,10 @@ import { PosPage } from "./pages/PosPage";
 import ProTraderPage from "./pages/ProTraderPage";
 import QatFarmPage from "./pages/QatFarmPage";
 import PharmacyAppPage from "./pages/PharmacyAppPage";
+import CivilDefenseAppPage from "./pages/CivilDefenseAppPage";
 import MarketingHubPage from "./pages/marketing/MarketingHubPage";
 import MarketingPharmacyPage from "./pages/marketing/MarketingPharmacyPage";
+import MarketingCivilDefensePage from "./pages/marketing/MarketingCivilDefensePage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
 
@@ -58,12 +60,15 @@ const TokenRedirectGuard: React.FC<{ children: React.ReactNode }> = ({ children 
   const params = new URLSearchParams(location.search);
   const tokenParam = params.get("token")?.trim();
 
+  const hasTenantParam = Boolean(params.get("tenant")?.trim());
+
   if (
     tokenParam &&
     location.pathname !== "/gate" &&
     location.pathname !== "/share" &&
     location.pathname !== "/files-vault" &&
-    location.pathname !== "/files"
+    location.pathname !== "/files" &&
+    !(location.pathname.startsWith("/civil-defense") && hasTenantParam)
   ) {
     return <Navigate to={`/gate${location.search}`} replace />;
   }
@@ -174,7 +179,8 @@ if (typeof window !== "undefined") {
     currentPath !== "/gate" &&
     currentPath !== "/share" &&
     currentPath !== "/files-vault" &&
-    currentPath !== "/files"
+    currentPath !== "/files" &&
+    !(currentPath.startsWith("/civil-defense") && currentSearch.includes("tenant="))
   ) {
     const searchObj = new URLSearchParams(currentSearch);
     const tokenParam = searchObj.get("token") || searchObj.get("access_token");
@@ -259,8 +265,19 @@ root.render(
                 </ModuleErrorBoundary>
               }
             />
+            <Route
+              path="/civil-defense"
+              element={
+                <ModuleErrorBoundary moduleName="الإنذار المدني">
+                  <PlanProvider defaultCompanyName="الإنذار المدني">
+                    <CivilDefenseAppPage />
+                  </PlanProvider>
+                </ModuleErrorBoundary>
+              }
+            />
             <Route path="/marketing" element={<MarketingHubPage />} />
             <Route path="/marketing/pharmacy" element={<MarketingPharmacyPage />} />
+            <Route path="/marketing/civil-defense" element={<MarketingCivilDefensePage />} />
             <Route path="/marketing/general" element={<PricingPage />} />
             <Route path="/sales" element={<ErpTabRedirect tab="SALES_RETURNS" />} />
             <Route path="/sales/returns" element={<ErpTabRedirect tab="SALES_RETURNS" />} />

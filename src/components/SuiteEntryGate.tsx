@@ -17,8 +17,8 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
   onAuthenticated,
 }) => {
   const navigate = useNavigate();
-  const isQat = suiteType === 'qat_farmer';
-  const targetRoute = SUITE_PRODUCT_META[suiteType]?.targetRoute || '/pro-trader';
+  const meta = SUITE_PRODUCT_META[suiteType] || SUITE_PRODUCT_META.pro_trader;
+  const targetRoute = meta.targetRoute || '/pro-trader';
 
   const [mode, setMode] = useState<'choice' | 'signup' | 'login'>('choice');
   const [email, setEmail] = useState<string>('');
@@ -71,13 +71,13 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
         {/* Product Logo & Title */}
         <div className="space-y-3">
           <div className="mx-auto w-20 h-20 rounded-2xl bg-[#0A192F] border-2 border-[#C9A227] flex items-center justify-center text-4xl shadow-inner">
-            {isQat ? '🌿' : '🏪'}
+            <span aria-hidden="true">{meta.emoji}</span>
           </div>
           <h1 className="text-2xl font-black text-[#C9A227]">
-            {isQat ? 'نظام مزارع القات' : 'نظام التاجر المحترف'}
+            {meta.labelAr}
           </h1>
           <p className="inline-block px-3 py-1 rounded-full bg-[#0A192F] border border-[#C9A227]/35 text-xs font-bold text-slate-200">
-            $5/شهر - 14 يوم تجريبي مجاني
+            ${meta.priceUsd}/شهر - 14 يوم تجريبي مجاني
           </p>
         </div>
 

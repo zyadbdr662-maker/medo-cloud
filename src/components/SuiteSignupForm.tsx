@@ -161,6 +161,7 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
               <option value="pharmacy">💊 نظام المنشأة / الصيدلية (pharmacy_SHOP → /pharmacy)</option>
               <option value="pro_trader">🏪 نظام التاجر المحترف (pro_trader_suite → /pro-trader)</option>
               <option value="qat_farmer">🌿 نظام مزارع القات (qat_farming_suite → /qat-farm)</option>
+              <option value="civil_defense">🛡️ الإنذار المدني (civil_defense_suite → /civil-defense)</option>
             </select>
           </div>
 
@@ -172,7 +173,13 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
               type="text"
               value={tenantName}
               onChange={(e) => setTenantName(e.target.value)}
-              placeholder={isQat ? 'مثال: مزرعة الوادي الأخضر' : 'مثال: شركة النور للتجارة'}
+              placeholder={
+                isQat
+                  ? 'مثال: مزرعة الوادي الأخضر'
+                  : selectedSuite === 'civil_defense'
+                  ? 'مثال: غرفة عمليات الإنذار المدني - عدن'
+                  : 'مثال: شركة النور للتجارة'
+              }
               className="w-full bg-[#0A192F] border border-[#C9A227]/35 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
             />
           </div>

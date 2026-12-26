@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabaseClient';
 import { exportBackupBADR } from '../services/badrBackupService';
 
 export interface SuiteSettingsViewProps {
-  suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy';
+  suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy' | 'civil_defense';
   tenantSlug: string;
   branchId?: string;
   onBack: () => void;
@@ -37,7 +37,7 @@ const QAT_FARM_BACKUP_TABLES = [
 const QAT_UNITS = ['قرف', 'ربط', 'كيس'];
 const TRADER_UNITS = ['قطعة', 'وحدة', 'حبة', 'كرتون'];
 
-function getDefaultSettings(suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy'): GeneralSettings {
+function getDefaultSettings(suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy' | 'civil_defense'): GeneralSettings {
   return {
     defaultCurrency: 'YER',
     usdRate: '530',
@@ -48,7 +48,7 @@ function getDefaultSettings(suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy')
 
 function readStoredSettings(
   storageKey: string,
-  suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy'
+  suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy' | 'civil_defense'
 ): GeneralSettings {
   const fallback = getDefaultSettings(suiteType);
   if (typeof window === 'undefined') return fallback;
@@ -82,16 +82,21 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
   const storageKey = `suite_settings_${suiteType}_${cleanSlug || 'default'}`;
   const isQat = suiteType === 'qat_farmer';
   const isPharmacy = suiteType === 'pharmacy';
+  const isCivilDefense = suiteType === 'civil_defense';
   const packageKey = isQat
     ? 'qat_farming_suite'
     : isPharmacy
     ? 'pharmacy_SHOP'
+    : isCivilDefense
+    ? 'civil_defense_suite'
     : 'pro_trader_suite';
   const unitOptions = isQat ? QAT_UNITS : TRADER_UNITS;
   const backLabel = isQat
     ? '← العودة للوحة المزرعة'
     : isPharmacy
     ? '← العودة للوحة الصيدلية'
+    : isCivilDefense
+    ? '← العودة للإنذار المدني'
     : '← العودة لتقارير النشاط';
 
   const [settings, setSettings] = useState<GeneralSettings>(() =>
@@ -228,7 +233,7 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
     setBackingUp(true);
     try {
       const res = await exportBackupBADR(
-        suiteType === 'pharmacy' ? 'pro_trader' : suiteType,
+        suiteType === 'pharmacy' || suiteType === 'civil_defense' ? 'pro_trader' : suiteType,
         cleanSlug,
         cleanBranchId
       );
@@ -277,6 +282,22 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
           sessionStorage.removeItem('pharmacy_activeTenantSlug');
           localStorage.removeItem('pharmacy_activeBranchId');
           sessionStorage.removeItem('pharmacy_activeBranchId');
+        }
+        return;
+      }
+      if (isCivilDefense) {
+        localStorage.removeItem('civil_defense_authenticated');
+        sessionStorage.removeItem('civil_defense_authenticated');
+        if (clearTenant) {
+          localStorage.removeItem('civil_defense_activeTenantSlug');
+          sessionStorage.removeItem('civil_defense_activeTenantSlug');
+          localStorage.removeItem('civil_defense_activeBranchId');
+          sessionStorage.removeItem('civil_defense_activeBranchId');
+        }
+        try {
+          window.dispatchEvent(new CustomEvent('medo:civil_defense_session_cleared'));
+        } catch {
+          // ignore event dispatch errors
         }
         return;
       }
@@ -344,7 +365,13 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
               ⚙️ الإعدادات
             </h1>
             <p className="text-xs text-slate-300 mt-0.5">
-              {isQat ? 'نظام مزارع القات' : 'نظام التاجر المحترف'} • {cleanSlug || '—'}
+              {isQat
+                ? 'نظام مزارع القات'
+                : isPharmacy
+                ? 'نظام الصيدلية والمنشأة'
+                : isCivilDefense
+                ? 'نظام الإنذار المدني'
+                : 'نظام التاجر المحترف'} • {cleanSlug || '—'}
             </p>
           </div>
           <div className="flex items-center gap-2">

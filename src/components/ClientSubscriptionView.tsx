@@ -9,7 +9,7 @@ interface ClientSubscriptionViewProps {
   companyName: string;
   currentPlan: string;
   expiresAt: string;
-  entityType?: "tenant" | "pharmacy" | "pro_trader" | "qat_farmer";
+  entityType?: "tenant" | "pharmacy" | "pro_trader" | "qat_farmer" | "civil_defense";
 }
 
 export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
@@ -20,7 +20,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
   entityType,
 }) => {
   const navigate = useNavigate();
-  const resolvedEntityType: "tenant" | "pharmacy" | "pro_trader" | "qat_farmer" =
+  const resolvedEntityType: "tenant" | "pharmacy" | "pro_trader" | "qat_farmer" | "civil_defense" =
     entityType ||
     (currentPlan.toLowerCase().startsWith("pharmacy")
       ? "pharmacy"
@@ -28,6 +28,8 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
       ? "pro_trader"
       : currentPlan.toLowerCase().includes("qat_farm")
       ? "qat_farmer"
+      : currentPlan.toLowerCase().includes("civil_defense")
+      ? "civil_defense"
       : "tenant");
   const [selectedPlan, setSelectedPlan] = useState<string>("PRO");
   const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
@@ -70,8 +72,10 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
           .in("plan_type", [
             "pro_trader_suite",
             "qat_farming_suite",
+            "civil_defense_suite",
             "PRO_TRADER_SUITE",
             "QAT_FARMING_SUITE",
+            "CIVIL_DEFENSE_SUITE",
           ]);
         if (!mounted) return;
         if (error) {
@@ -85,7 +89,13 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
         > = {};
         data.forEach((row: any) => {
           const key = String(row.plan_type || "").trim().toLowerCase() as SpecializedSuiteKey;
-          if (key !== "pro_trader_suite" && key !== "qat_farming_suite") return;
+          if (
+            key !== "pro_trader_suite" &&
+            key !== "qat_farming_suite" &&
+            key !== "civil_defense_suite"
+          ) {
+            return;
+          }
           const defaults = SPECIALIZED_PLANS_CONFIG[key];
           const rawPrice = Number(row.price_usd ?? row.price);
           const priceMonthly =
@@ -151,6 +161,8 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
       ? specializedPlans.filter((p) => p.id === "pro_trader_suite")
       : resolvedEntityType === "qat_farmer"
       ? specializedPlans.filter((p) => p.id === "qat_farming_suite")
+      : resolvedEntityType === "civil_defense"
+      ? specializedPlans.filter((p) => p.id === "civil_defense_suite")
       : resolvedEntityType === "pharmacy"
       ? []
       : specializedPlans;
@@ -301,9 +313,10 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {visibleSpecializedPlans.map((suite) => {
             const isEmerald = suite.color === "emerald";
+            const isCrimson = suite.color === "crimson";
             const price = billingCycle === "YEARLY" ? suite.priceYearly : suite.priceMonthly;
             return (
               <div
@@ -311,6 +324,8 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
                 className={`bg-[#112240] rounded-2xl p-6 border-2 flex flex-col justify-between transition-all ${
                   isEmerald
                     ? "border-emerald-500/60 hover:border-emerald-400"
+                    : isCrimson
+                    ? "border-rose-500/60 hover:border-rose-400"
                     : "border-[#C9A227]/70 hover:border-[#C9A227]"
                 }`}
               >
@@ -332,6 +347,8 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
                       className={`text-[10px] font-black px-2.5 py-1 rounded-full shrink-0 border ${
                         isEmerald
                           ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                          : isCrimson
+                          ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
                           : "bg-[#C9A227]/15 text-[#C9A227] border-[#C9A227]/40"
                       }`}
                     >
@@ -357,7 +374,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
                       <li key={i} className="flex items-start gap-2 text-xs text-slate-300">
                         <CheckCircle2
                           className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
-                            isEmerald ? "text-emerald-400" : "text-[#C9A227]"
+                            isEmerald ? "text-emerald-400" : isCrimson ? "text-rose-400" : "text-[#C9A227]"
                           }`}
                         />
                         <span className="leading-tight">{f}</span>
@@ -372,6 +389,8 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
                   className={`w-full py-3 rounded-xl font-black text-sm transition flex items-center justify-center gap-2 cursor-pointer ${
                     isEmerald
                       ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                      : isCrimson
+                      ? "bg-rose-600 hover:bg-rose-500 text-white"
                       : "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
                   }`}
                 >

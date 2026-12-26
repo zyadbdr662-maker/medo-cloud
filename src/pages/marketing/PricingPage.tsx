@@ -31,6 +31,7 @@ import { MarketingFooter } from "../../components/marketing/MarketingFooter";
 const PLAN_ORDER: Array<SpecializedSuiteKey | PlanType> = [
   "pro_trader_suite",
   "qat_farming_suite",
+  "civil_defense_suite",
   "SHOP",
   "TRIAL",
   "BASIC",
@@ -111,7 +112,11 @@ export const PricingPage: React.FC = () => {
           const rawPlanType = String(row.plan_type || "").trim();
           const lowerType = rawPlanType.toLowerCase();
 
-          if (lowerType === "pro_trader_suite" || lowerType === "qat_farming_suite") {
+          if (
+            lowerType === "pro_trader_suite" ||
+            lowerType === "qat_farming_suite" ||
+            lowerType === "civil_defense_suite"
+          ) {
             const suiteKey = lowerType as SpecializedSuiteKey;
             const defaults = SPECIALIZED_PLANS_CONFIG[suiteKey];
             const rawPrice = Number(row.price_usd ?? row.price);
@@ -265,9 +270,10 @@ export const PricingPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {specializedPlans.map((suite) => {
               const isEmerald = suite.color === "emerald";
+              const isCrimson = suite.color === "crimson";
               const price = billingCycle === "MONTHLY" ? suite.priceMonthlyUSD : suite.priceYearlyUSD;
               return (
                 <div
@@ -275,6 +281,8 @@ export const PricingPage: React.FC = () => {
                   className={`bg-[#112240] p-6 sm:p-7 rounded-2xl border-2 flex flex-col justify-between transition-colors shadow-xl ${
                     isEmerald
                       ? "border-emerald-500/60 hover:border-emerald-400"
+                      : isCrimson
+                      ? "border-rose-500/60 hover:border-rose-400"
                       : "border-[#C9A227]/70 hover:border-[#C9A227]"
                   }`}
                 >
@@ -283,7 +291,11 @@ export const PricingPage: React.FC = () => {
                       <div className="flex items-center gap-3">
                         <div
                           className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl bg-[#0A192F] border ${
-                            isEmerald ? "border-emerald-500/50" : "border-[#C9A227]/50"
+                            isEmerald
+                              ? "border-emerald-500/50"
+                              : isCrimson
+                              ? "border-rose-500/50"
+                              : "border-[#C9A227]/50"
                           }`}
                         >
                           <span aria-hidden="true">{suite.emoji}</span>
@@ -297,6 +309,8 @@ export const PricingPage: React.FC = () => {
                         className={`text-[11px] font-black px-3 py-1 rounded-full shrink-0 border ${
                           isEmerald
                             ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                            : isCrimson
+                            ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
                             : "bg-[#C9A227]/15 text-[#C9A227] border-[#C9A227]/40"
                         }`}
                       >
@@ -315,6 +329,8 @@ export const PricingPage: React.FC = () => {
                         className={`text-xs font-bold px-3 py-1.5 rounded-lg bg-[#0A192F] border tabular-nums ${
                           isEmerald
                             ? "border-emerald-500/40 text-emerald-300"
+                            : isCrimson
+                            ? "border-rose-500/40 text-rose-300"
                             : "border-[#C9A227]/40 text-[#C9A227]"
                         }`}
                       >
@@ -327,7 +343,7 @@ export const PricingPage: React.FC = () => {
                         <li key={idx} className="flex items-start gap-2 text-xs text-slate-200 leading-relaxed">
                           <Check
                             className={`w-4 h-4 shrink-0 mt-0.5 ${
-                              isEmerald ? "text-emerald-400" : "text-[#C9A227]"
+                              isEmerald ? "text-emerald-400" : isCrimson ? "text-rose-400" : "text-[#C9A227]"
                             }`}
                           />
                           <span>{feat}</span>
@@ -342,6 +358,8 @@ export const PricingPage: React.FC = () => {
                     className={`w-full min-h-[46px] rounded-xl text-center font-black text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer ${
                       isEmerald
                         ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                        : isCrimson
+                        ? "bg-rose-600 hover:bg-rose-500 text-white"
                         : "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
                     }`}
                   >

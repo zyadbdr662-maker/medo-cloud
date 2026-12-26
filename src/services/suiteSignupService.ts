@@ -5,7 +5,8 @@ export type IndependentSuiteType =
   | 'tenant'
   | 'pharmacy'
   | 'pro_trader'
-  | 'qat_farmer';
+  | 'qat_farmer'
+  | 'civil_defense';
 
 export const SUITE_PRODUCT_META: Record<
   IndependentSuiteType,
@@ -37,6 +38,13 @@ export const SUITE_PRODUCT_META: Record<
     emoji: '🌿',
     defaultPlan: 'qat_farming_suite',
     targetRoute: '/qat-farm',
+    priceUsd: 5,
+  },
+  civil_defense: {
+    labelAr: 'الإنذار المدني',
+    emoji: '🛡️',
+    defaultPlan: 'civil_defense_suite',
+    targetRoute: '/civil-defense',
     priceUsd: 5,
   },
 };
@@ -111,6 +119,12 @@ const GENERAL_TENANT_MODULE_KEYS = [
   'FINANCIAL_REPORTS',
 ];
 
+const CIVIL_DEFENSE_MODULE_KEYS = [
+  'civil_alerts',
+  'civil_facilities',
+  'settings',
+];
+
 function slugifyTenantName(name: string): string {
   const ascii = (name || '')
     .toLowerCase()
@@ -137,6 +151,11 @@ function saveSuiteSession(
       sessionStorage.setItem('pharmacy_activeTenantSlug', tenantSlug);
       localStorage.setItem('pharmacy_authenticated', '1');
       sessionStorage.setItem('pharmacy_authenticated', '1');
+    } else if (suiteType === 'civil_defense') {
+      localStorage.setItem('civil_defense_activeTenantSlug', tenantSlug);
+      sessionStorage.setItem('civil_defense_activeTenantSlug', tenantSlug);
+      localStorage.setItem('civil_defense_authenticated', '1');
+      sessionStorage.setItem('civil_defense_authenticated', '1');
     } else {
       TenantIsolationService.setActiveTenant(tenantSlug);
       localStorage.setItem('activeTenantSlug', tenantSlug);
@@ -439,6 +458,9 @@ export async function signInIndependentSuite(params: {
         if (params.suiteType === 'pharmacy') {
           localStorage.setItem('pharmacy_activeBranchId', String(userRow.default_branch_id));
           sessionStorage.setItem('pharmacy_activeBranchId', String(userRow.default_branch_id));
+        } else if (params.suiteType === 'civil_defense') {
+          localStorage.setItem('civil_defense_activeBranchId', String(userRow.default_branch_id));
+          sessionStorage.setItem('civil_defense_activeBranchId', String(userRow.default_branch_id));
         } else {
           localStorage.setItem('activeBranchId', String(userRow.default_branch_id));
         }
