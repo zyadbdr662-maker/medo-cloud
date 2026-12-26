@@ -194,7 +194,7 @@ export async function createIndependentTenant(
       return { success: false, error: `تعذر التحقق من البريد: ${existingErr.message}` };
     }
     if (existingUser) {
-      return { success: false, error: 'البريد مستخدم مسبقاً — يرجى تسجيل الدخول' };
+      return { success: false, error: 'البريد مستخدم' };
     }
 
     // 2) إنشاء حساب Supabase Auth
@@ -213,7 +213,13 @@ export async function createIndependentTenant(
       return { success: false, error: `تعذر إنشاء الحساب: ${authError.message}` };
     }
 
-    const authUserId = authData.user?.id || null;
+    const authUserId = authData.user?.id;
+    if (!authUserId) {
+      return { success: false, error: 'فشل إنشاء المستخدم' };
+    }
+    if (Array.isArray(authData.user?.identities) && authData.user.identities.length === 0) {
+      return { success: false, error: 'البريد مستخدم' };
+    }
 
     // 3) توليد tenant_slug فريد
     const tenantSlug = slugifyTenantName(cleanName);
@@ -283,6 +289,7 @@ export async function createIndependentTenant(
 
     // 7) INSERT tenant_users (بدون حفظ كلمة مرور نصية — Auth يتولى)
     const { error: userErr } = await supabase.from('tenant_users').insert({
+      id: authUserId,
       tenant_slug: tenantSlug,
       email: cleanEmail,
       name: cleanOwner,
