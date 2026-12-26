@@ -349,8 +349,7 @@ export const IsolatedStorefront: React.FC = () => {
     return (
       <div
         dir="rtl"
-        style={{ WebkitOverflowScrolling: "touch" }}
-        className="h-dvh w-full overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
+        className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
       >
         <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl p-6 sm:p-8 max-w-md w-full text-center space-y-5 shadow-2xl">
           <div className="text-4xl font-black text-[#C9A227] font-mono">404</div>
@@ -371,7 +370,7 @@ export const IsolatedStorefront: React.FC = () => {
             </Link>
             <button
               type="button"
-              onClick={loadStoreData}
+              onClick={() => loadStoreData()}
               className="touch-manipulation px-5 py-2.5 rounded-xl bg-[#0A192F] active:opacity-85 border border-[#1E3A8A] text-slate-200 font-semibold text-sm transition-colors inline-flex items-center gap-2"
             >
               <RefreshCw className="w-4 h-4" />
@@ -387,8 +386,7 @@ export const IsolatedStorefront: React.FC = () => {
     return (
       <div
         dir="rtl"
-        style={{ WebkitOverflowScrolling: "touch" }}
-        className="h-dvh w-full overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
+        className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
       >
         <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl p-6 sm:p-8 max-w-md w-full text-center space-y-4">
           <Building2 className="w-10 h-10 text-[#C9A227] mx-auto" />
@@ -413,8 +411,7 @@ export const IsolatedStorefront: React.FC = () => {
   return (
     <div
       dir="rtl"
-      style={{ WebkitOverflowScrolling: "touch" }}
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal','Noto_Naskh_Arabic',sans-serif]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal','Noto_Naskh_Arabic',sans-serif]"
     >
       {/* إشعارات Toast */}
       <div className="fixed bottom-4 left-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] sm:w-auto pointer-events-none">

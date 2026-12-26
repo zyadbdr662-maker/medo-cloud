@@ -72,7 +72,7 @@ export const MarketingHubPage: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -118,11 +118,18 @@ export const MarketingHubPage: React.FC = () => {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => navigate(product.targetRoute)}
+                  onClick={() => navigate(`/marketing/signup?suite=${product.id}`)}
                   className={`flex-1 min-h-[44px] px-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 cursor-pointer ${product.btnCls}`}
                 >
-                  <span>استكشف المنتج</span>
+                  <span>ابدأ التجربة</span>
                   <ArrowLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(product.targetRoute)}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#0A192F] border border-[#1E3A8A] hover:border-[#C9A227]/60 text-slate-200 text-xs font-bold cursor-pointer"
+                >
+                  التفاصيل
                 </button>
                 <button
                   type="button"

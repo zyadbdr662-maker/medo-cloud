@@ -811,7 +811,7 @@ export const FilesVaultPage: React.FC = () => {
           handleFilesSelected(e.dataTransfer.files);
         }
       }}
-      className="min-h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal','Noto_Naskh_Arabic',sans-serif] pb-24"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal','Noto_Naskh_Arabic',sans-serif] pb-24"
     >
       {/* Hidden Multi-File Input */}
       <input

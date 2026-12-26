@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { QAT_FARMING_CONFIG } from '../../config/qatFarmingConfig';
-import { TenantIsolationService } from '../../services/tenantIsolationService';
 import {
   checkQatFarmingEntitlement,
   QatFarmingEntitlement,
 } from '../../services/qatFarmingEntitlementService';
+import { clearIsolatedSuiteSession } from '../../services/suiteSignupService';
 import { useActiveBranch } from '../../hooks/useActiveBranch';
 import { FarmerDashboard } from './FarmerDashboard';
 import { FarmCyclesView } from './FarmCyclesView';
@@ -96,17 +96,14 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
     QAT_FARMING_CONFIG.packageSlug;
 
   const contextSlug =
-    (activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '') ||
-    TenantIsolationService.getActiveTenant() ||
-    '';
+    activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '';
   const storedTenantSlug =
     typeof window !== 'undefined'
       ? (() => {
           try {
             return (
-              localStorage.getItem('activeTenantSlug') ||
-              sessionStorage.getItem('activeTenantSlug') ||
-              localStorage.getItem('medo_last_tenant') ||
+              localStorage.getItem('qat_farmer_activeTenantSlug') ||
+              sessionStorage.getItem('qat_farmer_activeTenantSlug') ||
               ''
             );
           } catch {
@@ -118,7 +115,11 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
     typeof window !== 'undefined'
       ? (() => {
           try {
-            return localStorage.getItem('activeBranchId') || '';
+            return (
+              localStorage.getItem('qat_farmer_activeBranchId') ||
+              sessionStorage.getItem('qat_farmer_activeBranchId') ||
+              ''
+            );
           } catch {
             return '';
           }
@@ -227,18 +228,17 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
 
   useEffect(() => {
     if (tenantSlug) {
-      TenantIsolationService.setActiveTenant(tenantSlug);
       try {
-        localStorage.setItem('medo_last_tenant', tenantSlug);
-        localStorage.setItem('activeTenantSlug', tenantSlug);
-        sessionStorage.setItem('activeTenantSlug', tenantSlug);
+        localStorage.setItem('qat_farmer_activeTenantSlug', tenantSlug);
+        sessionStorage.setItem('qat_farmer_activeTenantSlug', tenantSlug);
       } catch {
         // ignore storage errors
       }
     }
     if (branchId) {
       try {
-        localStorage.setItem('activeBranchId', branchId);
+        localStorage.setItem('qat_farmer_activeBranchId', branchId);
+        sessionStorage.setItem('qat_farmer_activeBranchId', branchId);
       } catch {
         // ignore storage errors
       }
@@ -309,7 +309,8 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
       return;
     }
     if (action === 'logout') {
-      window.location.href = '/';
+      clearIsolatedSuiteSession('qat_farmer');
+      navigate('/marketing');
       return;
     }
     showToast(`ℹ️ ${action}`);
@@ -443,10 +444,13 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
             branchId={branchId}
             onBack={() => handleNavigateView('dashboard')}
             onShowLogin={() => {
+              clearIsolatedSuiteSession('qat_farmer');
               showToast('🔐 تم مسح حالة الدخول — أعد تسجيل الدخول');
-              navigate('/login');
             }}
-            onLogout={() => navigate('/')}
+            onLogout={() => {
+              clearIsolatedSuiteSession('qat_farmer');
+              navigate('/marketing');
+            }}
           />
         );
       case 'dashboard':
@@ -490,12 +494,17 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
             </p>
             <button
               type="button"
-              onClick={() => {
-                window.location.href = '/';
-              }}
+              onClick={() => navigate('/marketing')}
               className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg cursor-pointer"
             >
-              العودة للنظام
+              العودة للموقع التسويقي
+            </button>
+            <button
+              type="button"
+              onClick={() => clearIsolatedSuiteSession('qat_farmer')}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/50 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold px-6 py-3 rounded-lg cursor-pointer"
+            >
+              تسجيل الدخول بحساب آخر
             </button>
           </div>
         </div>
@@ -621,12 +630,10 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
                 <div className="p-3 border-t border-[#1E3A5F]">
                   <button
                     type="button"
-                    onClick={() => {
-                      window.location.href = '/';
-                    }}
+                    onClick={() => navigate('/marketing')}
                     className="w-full py-2.5 rounded-xl bg-[#0A192F] border border-[#C9A227]/40 text-[#C9A227] text-xs font-bold cursor-pointer"
                   >
-                    العودة للنظام الرئيسي
+                    العودة للموقع التسويقي
                   </button>
                 </div>
               </aside>

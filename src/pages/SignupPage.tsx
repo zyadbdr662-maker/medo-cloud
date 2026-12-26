@@ -188,7 +188,7 @@ export const SignupPage: React.FC = () => {
     : "#";
 
   return (
-    <div className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans flex flex-col" dir="rtl">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans flex flex-col" dir="rtl">
       {/* Top Bar */}
       <header className="border-b border-[#1E3A5F] bg-[#0A192F] md:bg-[#0A192F]/95 md:backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 py-4 flex items-center justify-between gap-4">

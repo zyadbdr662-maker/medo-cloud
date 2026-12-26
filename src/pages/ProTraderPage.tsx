@@ -1,51 +1,79 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ProTraderSuiteShell } from '../components/pro-trader/ProTraderSuiteShell';
 import { SuiteEntryGate } from '../components/SuiteEntryGate';
-import { TenantIsolationService } from '../services/tenantIsolationService';
-import { useActiveBranch } from '../hooks/useActiveBranch';
 
 export default function ProTraderPage() {
   const [searchParams] = useSearchParams();
-  const { activeSlug } = useActiveBranch();
-  const [resolvedSlug, setResolvedSlug] = useState<string>('');
 
-  const storedTenant =
-    typeof window !== 'undefined'
-      ? (() => {
-          try {
-            return (
-              localStorage.getItem('activeTenantSlug') ||
-              sessionStorage.getItem('activeTenantSlug') ||
-              localStorage.getItem('medo_last_tenant') ||
-              ''
-            );
-          } catch {
-            return '';
-          }
-        })()
-      : '';
+  const resolveInitialSlug = (): string => {
+    const urlTenant = (searchParams.get('tenant') || searchParams.get('client') || '')
+      .trim()
+      .toLowerCase();
+    if (urlTenant) return urlTenant;
+    if (typeof window === 'undefined') return '';
+    try {
+      const stored = (
+        localStorage.getItem('pro_trader_activeTenantSlug') ||
+        sessionStorage.getItem('pro_trader_activeTenantSlug') ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+      return stored && stored !== 'medo-tech' ? stored : '';
+    } catch {
+      return '';
+    }
+  };
 
-  const contextSlug =
-    (activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '') ||
-    TenantIsolationService.getActiveTenant() ||
-    '';
+  const [tenantSlug, setTenantSlug] = useState<string>(resolveInitialSlug);
+  const urlBranch = (searchParams.get('branch') || '').trim();
 
-  const tenantSlug = (
-    resolvedSlug ||
-    searchParams.get('tenant') ||
-    contextSlug ||
-    storedTenant ||
-    ''
-  )
-    .trim()
-    .toLowerCase();
+  useEffect(() => {
+    const urlTenant = (searchParams.get('tenant') || searchParams.get('client') || '')
+      .trim()
+      .toLowerCase();
+    try {
+      if (urlTenant) {
+        localStorage.setItem('pro_trader_activeTenantSlug', urlTenant);
+        sessionStorage.setItem('pro_trader_activeTenantSlug', urlTenant);
+        localStorage.setItem('pro_trader_authenticated', '1');
+        sessionStorage.setItem('pro_trader_authenticated', '1');
+        setTenantSlug(urlTenant);
+      }
+      if (urlBranch) {
+        localStorage.setItem('pro_trader_activeBranchId', urlBranch);
+        sessionStorage.setItem('pro_trader_activeBranchId', urlBranch);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [searchParams, urlBranch]);
+
+  useEffect(() => {
+    const handleCleared = () => setTenantSlug('');
+    window.addEventListener('medo:pro_trader_session_cleared', handleCleared);
+    return () => {
+      window.removeEventListener('medo:pro_trader_session_cleared', handleCleared);
+    };
+  }, []);
 
   if (!tenantSlug) {
     return (
       <SuiteEntryGate
         suiteType="pro_trader"
-        onAuthenticated={(slug) => setResolvedSlug(slug)}
+        onAuthenticated={(slug) => {
+          const clean = slug.trim().toLowerCase();
+          setTenantSlug(clean);
+          try {
+            localStorage.setItem('pro_trader_activeTenantSlug', clean);
+            sessionStorage.setItem('pro_trader_activeTenantSlug', clean);
+            localStorage.setItem('pro_trader_authenticated', '1');
+            sessionStorage.setItem('pro_trader_authenticated', '1');
+          } catch {
+            // ignore storage errors
+          }
+        }}
       />
     );
   }

@@ -283,6 +283,7 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
           localStorage.removeItem('pharmacy_activeBranchId');
           sessionStorage.removeItem('pharmacy_activeBranchId');
         }
+        window.dispatchEvent(new CustomEvent('medo:pharmacy_session_cleared'));
         return;
       }
       if (isCivilDefense) {
@@ -294,24 +295,33 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
           localStorage.removeItem('civil_defense_activeBranchId');
           sessionStorage.removeItem('civil_defense_activeBranchId');
         }
-        try {
-          window.dispatchEvent(new CustomEvent('medo:civil_defense_session_cleared'));
-        } catch {
-          // ignore event dispatch errors
+        window.dispatchEvent(new CustomEvent('medo:civil_defense_session_cleared'));
+        return;
+      }
+      if (isQat) {
+        localStorage.removeItem('qat_farmer_authenticated');
+        sessionStorage.removeItem('qat_farmer_authenticated');
+        localStorage.removeItem('qat_farm_authenticated');
+        sessionStorage.removeItem('qat_farm_authenticated');
+        if (clearTenant) {
+          localStorage.removeItem('qat_farmer_activeTenantSlug');
+          sessionStorage.removeItem('qat_farmer_activeTenantSlug');
+          localStorage.removeItem('qat_farmer_activeBranchId');
+          sessionStorage.removeItem('qat_farmer_activeBranchId');
         }
+        window.dispatchEvent(new CustomEvent('medo:qat_farmer_session_cleared'));
         return;
       }
       localStorage.removeItem('pro_trader_authenticated');
       localStorage.removeItem('pro_trader_hide_login');
       sessionStorage.removeItem('pro_trader_authenticated');
-      localStorage.removeItem('qat_farm_authenticated');
-      sessionStorage.removeItem('qat_farm_authenticated');
       if (clearTenant) {
-        localStorage.removeItem('activeTenantSlug');
-        sessionStorage.removeItem('activeTenantSlug');
-        localStorage.removeItem('activeBranchId');
-        localStorage.removeItem('medo_last_tenant');
+        localStorage.removeItem('pro_trader_activeTenantSlug');
+        sessionStorage.removeItem('pro_trader_activeTenantSlug');
+        localStorage.removeItem('pro_trader_activeBranchId');
+        sessionStorage.removeItem('pro_trader_activeBranchId');
       }
+      window.dispatchEvent(new CustomEvent('medo:pro_trader_session_cleared'));
     } catch {
       // ignore storage errors
     }
@@ -331,7 +341,7 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
     if (onLogout) {
       onLogout();
     } else {
-      navigate('/');
+      navigate('/marketing');
     }
   };
 

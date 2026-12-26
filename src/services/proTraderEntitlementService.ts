@@ -54,28 +54,13 @@ const resolveCurrentUserRole = async (explicitRole?: string): Promise<string> =>
   }
 };
 
+import { verifySuiteAccessAndApproval } from './suiteSignupService';
+
 export const checkProTraderEntitlement = async (
   activeSlug: string,
   branchId?: string,
-  userRole?: string
+  _userRole?: string
 ): Promise<ProTraderEntitlement> => {
-  const resolvedRole = await resolveCurrentUserRole(userRole);
-  if (
-    resolvedRole === 'owner' ||
-    resolvedRole === 'admin' ||
-    resolvedRole === 'super_admin' ||
-    resolvedRole === 'tenant_admin' ||
-    resolvedRole === 'system_admin'
-  ) {
-    return {
-      hasAccess: true,
-      reason: 'صلاحية المالك / المدير',
-      planName: PRO_TRADER_CONFIG.packageSlug,
-      daysLeft: null,
-      pointsBalance: 0,
-    };
-  }
-
   const cleanSlug = (activeSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
 
@@ -84,63 +69,20 @@ export const checkProTraderEntitlement = async (
   }
 
   try {
-    // 1) التحقق من الاشتراك النشط
-    const { data: subs, error: subsErr } = await supabase
-      .from('subscriptions')
-      .select(
-        'id, plan_type, status, end_date, expires_at, trial_ends_at, points_used, branch_id'
-      )
-      .eq('tenant_slug', cleanSlug)
-      .in('status', ['active', 'trial'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (subsErr) throw subsErr;
-    if (!subs) {
-      return { hasAccess: false, reason: 'لا يوجد اشتراك نشط لهذه المنشأة' };
-    }
-
-    // 2) التحقق من أن الباقة هي pro_trader_suite
-    const isProTrader = String(subs.plan_type || '')
-      .toLowerCase()
-      .includes('pro_trader');
-    if (!isProTrader) {
+    const verification = await verifySuiteAccessAndApproval('pro_trader', cleanSlug);
+    if (!verification.allowed) {
       return {
         hasAccess: false,
-        reason: 'هذه المنشأة ليست على باقة «نظام التاجر المحترف»',
+        reason: verification.reason || 'تعذر التحقق من أهلية الدخول للتاجر المحترف',
       };
     }
 
-    // 3) التحقق من الفرع
-    if (cleanBranchId && subs.branch_id && String(subs.branch_id).trim() !== cleanBranchId) {
+    const subs = verification.subscription;
+
+    if (cleanBranchId && subs?.branch_id && String(subs.branch_id).trim() !== cleanBranchId) {
       return { hasAccess: false, reason: 'الباقة مرتبطة بفرع آخر' };
     }
 
-    // 4) التحقق من تاريخ الانتهاء
-    const isTrial =
-      String(subs.status).toLowerCase() === 'trial' && Boolean(subs.trial_ends_at);
-    const endDate = isTrial
-      ? new Date(subs.trial_ends_at)
-      : subs.end_date
-      ? new Date(subs.end_date)
-      : subs.expires_at
-      ? new Date(subs.expires_at)
-      : null;
-
-    if (endDate && !Number.isNaN(endDate.getTime()) && endDate < new Date()) {
-      return { hasAccess: false, reason: 'انتهت صلاحية الاشتراك' };
-    }
-
-    const daysLeft =
-      endDate && !Number.isNaN(endDate.getTime())
-        ? Math.max(
-            0,
-            Math.ceil((endDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-          )
-        : null;
-
-    // 5) جلب رصيد النقاط (إن وُجد)
     const { data: balance, error: balanceErr } = await supabase
       .from('tenant_points_balance')
       .select('balance')
@@ -158,8 +100,8 @@ export const checkProTraderEntitlement = async (
       pointsBalanceError: balanceErr
         ? `تعذر قراءة رصيد النقاط: ${balanceErr.message}`
         : undefined,
-      daysLeft,
-      planName: subs.plan_type || PRO_TRADER_CONFIG.packageSlug,
+      daysLeft: verification.daysLeft ?? null,
+      planName: subs?.plan_type || PRO_TRADER_CONFIG.packageSlug,
     };
   } catch (err: any) {
     console.error('ProTrader entitlement check error:', err);

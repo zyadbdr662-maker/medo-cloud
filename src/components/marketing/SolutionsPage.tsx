@@ -154,7 +154,7 @@ export const SolutionsPage: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -182,7 +182,7 @@ export const SolutionsPage: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
             <Link
-              to="/signup"
+              to="/marketing/signup"
               className="w-full sm:w-auto min-h-[44px] px-7 py-3 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors"
             >
               <span>ابدأ تجربة مجانية</span>
@@ -252,7 +252,7 @@ export const SolutionsPage: React.FC = () => {
 
                   <div className="pt-5 mt-5 border-t border-[#1E3A8A]/40">
                     <Link
-                      to="/signup"
+                      to="/marketing/signup"
                       className="w-full min-h-[44px] rounded-lg bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-xs font-bold text-[#C9A227] inline-flex items-center justify-center gap-2 transition-colors"
                     >
                       <span>ابدأ بهذا الحل</span>

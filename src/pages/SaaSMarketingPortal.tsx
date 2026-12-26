@@ -57,7 +57,7 @@ const SubpageShell: React.FC<{
   children?: React.ReactNode;
 }> = ({ kicker, title, description, children }) => (
   <div
-    className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+    className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
     dir="rtl"
   >
     <MarketingHeader />
@@ -70,7 +70,7 @@ const SubpageShell: React.FC<{
         </p>
         <div className="pt-4 flex flex-col sm:flex-row gap-3">
           <Link
-            to="/signup"
+            to="/marketing/signup"
             className="min-h-[44px] px-6 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-sm font-black inline-flex items-center justify-center gap-2 transition-colors"
           >
             <span>ابدأ تجربة مجانية</span>
@@ -140,7 +140,7 @@ export const SaaSMarketingPortal: React.FC = () => {
     return (
       <div
         dir="rtl"
-        className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans"
+        className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans"
       >
         <MarketingHeader />
         <DownloadAppSection />
@@ -416,7 +416,7 @@ const HomePage: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       {/* Section 1: Announcement Bar + Sticky Header */}
@@ -449,7 +449,7 @@ const HomePage: React.FC = () => {
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-1">
                 <Link
-                  to="/signup"
+                  to="/marketing/signup"
                   className="min-h-[44px] px-7 py-3 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#C9A227]/15"
                 >
                   <span>ابدأ التجربة</span>
@@ -911,14 +911,14 @@ const HomePage: React.FC = () => {
                   </div>
 
                   <Link
-                    to={`/signup?plan=${plan.id}`}
+                    to={`/marketing/signup?suite=tenant&plan=${plan.id}`}
                     className={`w-full min-h-[44px] rounded-lg text-center font-black text-sm transition-colors flex items-center justify-center ${
                       isHighlighted
                         ? "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
                         : "bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/60 text-white"
                     }`}
                   >
-                    اشترك الآن
+                    الترقية
                   </Link>
                 </div>
               );
@@ -1005,7 +1005,7 @@ const HomePage: React.FC = () => {
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
               <Link
-                to="/signup"
+                to="/marketing/signup"
                 className="w-full sm:w-auto min-h-[44px] px-8 py-3.5 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <span>ابدأ التجربة المجانية الآن</span>

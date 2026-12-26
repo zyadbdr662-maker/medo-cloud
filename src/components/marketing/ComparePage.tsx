@@ -113,7 +113,7 @@ const renderStatusIcon = (status: CellStatus) => {
 export const ComparePage: React.FC = () => {
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -138,7 +138,7 @@ export const ComparePage: React.FC = () => {
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
             <Link
-              to="/signup"
+              to="/marketing/signup"
               className="w-full sm:w-auto min-h-[44px] px-7 py-3 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors"
             >
               <span>ابدأ التجربة المجانية</span>
@@ -286,7 +286,7 @@ export const ComparePage: React.FC = () => {
             </p>
             <div className="pt-2">
               <Link
-                to="/signup"
+                to="/marketing/signup"
                 className="min-h-[44px] px-8 py-3.5 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <span>ابدأ الآن</span>

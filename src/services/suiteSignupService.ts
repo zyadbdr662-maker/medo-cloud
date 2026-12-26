@@ -51,6 +51,7 @@ export const SUITE_PRODUCT_META: Record<
 
 export interface CreateIndependentTenantInput {
   suiteType: IndependentSuiteType;
+  planType?: string;
   tenantName: string;
   ownerName: string;
   email: string;
@@ -66,6 +67,22 @@ export interface SuiteAuthResult {
   success: boolean;
   tenantSlug?: string;
   error?: string;
+}
+
+export interface SuiteStorageKeys {
+  tenantSlugKey: string;
+  branchIdKey: string;
+  authenticatedKey: string;
+  sessionClearedEvent: string;
+}
+
+export interface SuiteAccessVerification {
+  allowed: boolean;
+  reason?: string;
+  approvalStatus?: string;
+  subscription?: any;
+  planType?: string;
+  daysLeft?: number | null;
 }
 
 const QAT_FARMER_MODULE_KEYS = [
@@ -139,6 +156,98 @@ function slugifyTenantName(name: string): string {
   return `${base}-${suffix}`;
 }
 
+export function getIsolatedSuiteKeys(suiteType: IndependentSuiteType): SuiteStorageKeys {
+  switch (suiteType) {
+    case 'pharmacy':
+      return {
+        tenantSlugKey: 'pharmacy_activeTenantSlug',
+        branchIdKey: 'pharmacy_activeBranchId',
+        authenticatedKey: 'pharmacy_authenticated',
+        sessionClearedEvent: 'medo:pharmacy_session_cleared',
+      };
+    case 'pro_trader':
+      return {
+        tenantSlugKey: 'pro_trader_activeTenantSlug',
+        branchIdKey: 'pro_trader_activeBranchId',
+        authenticatedKey: 'pro_trader_authenticated',
+        sessionClearedEvent: 'medo:pro_trader_session_cleared',
+      };
+    case 'qat_farmer':
+      return {
+        tenantSlugKey: 'qat_farmer_activeTenantSlug',
+        branchIdKey: 'qat_farmer_activeBranchId',
+        authenticatedKey: 'qat_farmer_authenticated',
+        sessionClearedEvent: 'medo:qat_farmer_session_cleared',
+      };
+    case 'civil_defense':
+      return {
+        tenantSlugKey: 'civil_defense_activeTenantSlug',
+        branchIdKey: 'civil_defense_activeBranchId',
+        authenticatedKey: 'civil_defense_authenticated',
+        sessionClearedEvent: 'medo:civil_defense_session_cleared',
+      };
+    case 'tenant':
+    default:
+      return {
+        tenantSlugKey: 'activeTenantSlug',
+        branchIdKey: 'activeBranchId',
+        authenticatedKey: 'medo_general_authenticated',
+        sessionClearedEvent: 'medo:general_session_cleared',
+      };
+  }
+}
+
+export function isPlanMatchingSuite(
+  suiteType: IndependentSuiteType,
+  rawPlanType: string | null | undefined
+): boolean {
+  const plan = String(rawPlanType || '').trim().toLowerCase();
+  if (!plan) return false;
+  switch (suiteType) {
+    case 'pro_trader':
+      return plan.includes('pro_trader');
+    case 'qat_farmer':
+      return plan.includes('qat_farm');
+    case 'pharmacy':
+      return plan.startsWith('pharmacy');
+    case 'civil_defense':
+      return plan.startsWith('civil_defense');
+    case 'tenant':
+      return (
+        !plan.includes('pro_trader') &&
+        !plan.includes('qat_farm') &&
+        !plan.startsWith('pharmacy') &&
+        !plan.startsWith('civil_defense')
+      );
+    default:
+      return false;
+  }
+}
+
+export function clearIsolatedSuiteSession(suiteType: IndependentSuiteType): void {
+  if (typeof window === 'undefined') return;
+  const keys = getIsolatedSuiteKeys(suiteType);
+  try {
+    localStorage.removeItem(keys.tenantSlugKey);
+    sessionStorage.removeItem(keys.tenantSlugKey);
+    localStorage.removeItem(keys.branchIdKey);
+    sessionStorage.removeItem(keys.branchIdKey);
+    localStorage.removeItem(keys.authenticatedKey);
+    sessionStorage.removeItem(keys.authenticatedKey);
+    if (suiteType === 'qat_farmer') {
+      localStorage.removeItem('qat_farm_authenticated');
+      sessionStorage.removeItem('qat_farm_authenticated');
+    }
+    if (suiteType === 'tenant') {
+      localStorage.removeItem('medo_active_tenant_slug');
+      localStorage.removeItem('medo_last_tenant');
+    }
+    window.dispatchEvent(new CustomEvent(keys.sessionClearedEvent));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function saveSuiteSession(
   suiteType: IndependentSuiteType,
   tenantSlug: string,
@@ -146,26 +255,16 @@ function saveSuiteSession(
 ): void {
   if (typeof window === 'undefined') return;
   try {
-    if (suiteType === 'pharmacy') {
-      localStorage.setItem('pharmacy_activeTenantSlug', tenantSlug);
-      sessionStorage.setItem('pharmacy_activeTenantSlug', tenantSlug);
-      localStorage.setItem('pharmacy_authenticated', '1');
-      sessionStorage.setItem('pharmacy_authenticated', '1');
-    } else if (suiteType === 'civil_defense') {
-      localStorage.setItem('civil_defense_activeTenantSlug', tenantSlug);
-      sessionStorage.setItem('civil_defense_activeTenantSlug', tenantSlug);
-      localStorage.setItem('civil_defense_authenticated', '1');
-      sessionStorage.setItem('civil_defense_authenticated', '1');
-    } else {
+    const keys = getIsolatedSuiteKeys(suiteType);
+    if (suiteType === 'tenant') {
       TenantIsolationService.setActiveTenant(tenantSlug);
-      localStorage.setItem('activeTenantSlug', tenantSlug);
-      sessionStorage.setItem('activeTenantSlug', tenantSlug);
+      localStorage.setItem('medo_active_tenant_slug', tenantSlug);
       localStorage.setItem('medo_last_tenant', tenantSlug);
-      localStorage.setItem(
-        suiteType === 'qat_farmer' ? 'qat_farmer_authenticated' : 'pro_trader_authenticated',
-        '1'
-      );
     }
+    localStorage.setItem(keys.tenantSlugKey, tenantSlug);
+    sessionStorage.setItem(keys.tenantSlugKey, tenantSlug);
+    localStorage.setItem(keys.authenticatedKey, '1');
+    sessionStorage.setItem(keys.authenticatedKey, '1');
     if (currency) {
       const settingsKey = `suite_settings_${suiteType}_${tenantSlug}`;
       localStorage.setItem(
@@ -183,6 +282,115 @@ function saveSuiteSession(
   }
 }
 
+export async function verifySuiteAccessAndApproval(
+  suiteType: IndependentSuiteType,
+  tenantSlug: string
+): Promise<SuiteAccessVerification> {
+  const cleanSlug = String(tenantSlug || '').trim().toLowerCase();
+  if (!cleanSlug) {
+    return { allowed: false, reason: 'معرّف المنشأة مفقود — يرجى تسجيل الدخول أولاً' };
+  }
+
+  try {
+    // 1) التحقق الإلزامي من اعتماد المالك في store_publish_requests
+    const { data: reqRow, error: reqErr } = await supabase
+      .from('store_publish_requests')
+      .select('status, entity_type')
+      .eq('tenant_slug', cleanSlug)
+      .order('request_date', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (reqErr) {
+      return {
+        allowed: false,
+        reason: `تعذر التحقق من حالة الاعتماد: ${reqErr.message}`,
+      };
+    }
+
+    const approvalStatus = String(reqRow?.status || '').trim().toLowerCase();
+    if (!reqRow || approvalStatus !== 'approved') {
+      if (approvalStatus === 'rejected') {
+        return {
+          allowed: false,
+          approvalStatus,
+          reason: 'تم رفض طلب هذه المنشأة من الإدارة — يرجى التواصل مع الدعم.',
+        };
+      }
+      return {
+        allowed: false,
+        approvalStatus: approvalStatus || 'pending',
+        reason: 'بانتظار اعتماد الإدارة من بوابة المالك قبل السماح بالدخول.',
+      };
+    }
+
+    // 2) التحقق من مطابقة باقة الاشتراك للتطبيق المفتوح وحالته
+    const { data: subRow, error: subErr } = await supabase
+      .from('subscriptions')
+      .select('id, plan_type, status, end_date, expires_at, trial_ends_at, branch_id')
+      .eq('tenant_slug', cleanSlug)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (subErr) {
+      return {
+        allowed: false,
+        reason: `تعذر التحقق من اشتراك المنشأة: ${subErr.message}`,
+      };
+    }
+    if (!subRow) {
+      return { allowed: false, reason: 'لا يوجد اشتراك مسجل لهذه المنشأة.' };
+    }
+
+    if (!isPlanMatchingSuite(suiteType, subRow.plan_type)) {
+      return {
+        allowed: false,
+        planType: subRow.plan_type,
+        reason: 'هذه المنشأة غير مشتركة في هذا التطبيق',
+      };
+    }
+
+    const subStatus = String(subRow.status || '').trim().toLowerCase();
+    if (subStatus !== 'active' && subStatus !== 'trial') {
+      return {
+        allowed: false,
+        reason:
+          subStatus === 'pending'
+            ? 'اشتراك المنشأة بانتظار التفعيل والاعتماد من بوابة المالك.'
+            : 'انتهت صلاحية الاشتراك أو تم إيقافه.',
+      };
+    }
+
+    const rawEnd =
+      subStatus === 'trial' && subRow.trial_ends_at
+        ? subRow.trial_ends_at
+        : subRow.end_date || subRow.expires_at || subRow.trial_ends_at || null;
+    const endDate = rawEnd ? new Date(rawEnd) : null;
+    if (endDate && !Number.isNaN(endDate.getTime()) && endDate < new Date()) {
+      return { allowed: false, reason: 'انتهت صلاحية الاشتراك لهذه المنشأة.' };
+    }
+
+    const daysLeft =
+      endDate && !Number.isNaN(endDate.getTime())
+        ? Math.max(0, Math.ceil((endDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+        : null;
+
+    return {
+      allowed: true,
+      approvalStatus: 'approved',
+      subscription: subRow,
+      planType: subRow.plan_type,
+      daysLeft,
+    };
+  } catch (err: any) {
+    return {
+      allowed: false,
+      reason: err?.message || 'تعذر التحقق من صلاحية الدخول للتطبيق',
+    };
+  }
+}
+
 export async function createIndependentTenant(
   input: CreateIndependentTenantInput
 ): Promise<SuiteAuthResult> {
@@ -192,7 +400,11 @@ export async function createIndependentTenant(
   const cleanPhone = (input.phone || '').trim();
   const cleanCr = (input.crNumber || '').trim();
   const suiteType = input.suiteType;
-  const planType = SUITE_PRODUCT_META[suiteType]?.defaultPlan || 'SHOP';
+  const requestedPlan = (input.planType || '').trim();
+  const planType =
+    requestedPlan && isPlanMatchingSuite(suiteType, requestedPlan)
+      ? requestedPlan
+      : SUITE_PRODUCT_META[suiteType]?.defaultPlan || 'SHOP';
 
   if (!cleanName || !cleanOwner || !cleanEmail || !cleanPhone) {
     return { success: false, error: 'يرجى تعبئة جميع الحقول الإلزامية' };
@@ -406,8 +618,12 @@ export async function createIndependentTenant(
       return { success: false, error: `تعذر تسجيل طلب المراجعة: ${reqErr.message}` };
     }
 
-    // 11) حفظ الجلسة محلياً
-    saveSuiteSession(suiteType, tenantSlug, input.currency);
+    // 11) لا يتم تسجيل الدخول التلقائي — يُنتظر اعتماد المالك من بوابة المالك أولاً
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // ignore signOut cleanup error
+    }
 
     // 12) نجاح
     return { success: true, tenantSlug };
@@ -445,25 +661,30 @@ export async function signInIndependentSuite(params: {
       .maybeSingle();
 
     if (userErr) {
+      await supabase.auth.signOut();
       return { success: false, error: `تعذر جلب بيانات المنشأة: ${userErr.message}` };
     }
     const slug = String(userRow?.tenant_slug || '').trim().toLowerCase();
     if (!slug) {
+      await supabase.auth.signOut();
       return { success: false, error: 'لا توجد منشأة مرتبطة بهذا البريد الإلكتروني' };
+    }
+
+    const accessCheck = await verifySuiteAccessAndApproval(params.suiteType, slug);
+    if (!accessCheck.allowed) {
+      await supabase.auth.signOut();
+      return {
+        success: false,
+        error: accessCheck.reason || 'تعذر التحقق من اعتماد المنشأة للدخول لهذا التطبيق',
+      };
     }
 
     saveSuiteSession(params.suiteType, slug);
     if (userRow?.default_branch_id) {
       try {
-        if (params.suiteType === 'pharmacy') {
-          localStorage.setItem('pharmacy_activeBranchId', String(userRow.default_branch_id));
-          sessionStorage.setItem('pharmacy_activeBranchId', String(userRow.default_branch_id));
-        } else if (params.suiteType === 'civil_defense') {
-          localStorage.setItem('civil_defense_activeBranchId', String(userRow.default_branch_id));
-          sessionStorage.setItem('civil_defense_activeBranchId', String(userRow.default_branch_id));
-        } else {
-          localStorage.setItem('activeBranchId', String(userRow.default_branch_id));
-        }
+        const keys = getIsolatedSuiteKeys(params.suiteType);
+        localStorage.setItem(keys.branchIdKey, String(userRow.default_branch_id));
+        sessionStorage.setItem(keys.branchIdKey, String(userRow.default_branch_id));
       } catch {
         // ignore storage errors
       }

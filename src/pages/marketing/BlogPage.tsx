@@ -88,7 +88,7 @@ export const BlogPage = () => {
   };
 
   return (
-    <div className="bg-[#0A192F] text-slate-100 h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y py-12 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
+    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full overflow-x-hidden py-12 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
       
       {/* Top Breadcrumb & Return to Home */}
       <div className="max-w-7xl mx-auto mb-8">
@@ -101,7 +101,7 @@ export const BlogPage = () => {
 
           <div className="flex items-center gap-3">
             <a
-              href="/signup"
+              href="/marketing/signup"
               className="px-4 py-2 bg-[#0057D2] hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-1.5"
             >
               <span>تجربة النظام مجاناً</span>
@@ -142,6 +142,7 @@ export const BlogPage = () => {
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => setSearchQuery('')}
                 className="absolute top-1/2 -translate-y-1/2 left-4 text-xs font-bold text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-xl transition"
               >
@@ -157,6 +158,7 @@ export const BlogPage = () => {
               const isSelected = selectedCategory === cat;
               return (
                 <button
+                  type="button"
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
                   className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
@@ -256,6 +258,7 @@ export const BlogPage = () => {
               جرب البحث بكلمات أخرى أو اختر تصنيفاً مختلفاً.
             </p>
             <button
+              type="button"
               onClick={() => { setSelectedCategory('الكل'); setSearchQuery(''); }}
               className="px-5 py-2.5 rounded-xl bg-[#0057D2] text-white text-xs font-bold hover:bg-blue-600 transition"
             >

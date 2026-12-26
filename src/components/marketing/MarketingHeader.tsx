@@ -307,7 +307,7 @@ export const MarketingHeader: React.FC = () => {
               تسجيل الدخول
             </Link>
             <Link
-              to="/signup"
+              to="/marketing/signup"
               className="min-h-[44px] px-5 inline-flex items-center justify-center rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-sm font-black transition-colors whitespace-nowrap shrink-0 shadow-lg shadow-[#C9A227]/15"
             >
               ابدأ تجربة مجانية
@@ -695,7 +695,7 @@ export const MarketingHeader: React.FC = () => {
 
             <div className="p-4 border-t border-[#1E3A8A]/50 bg-[#112240]/60 space-y-2.5 shrink-0">
               <Link
-                to="/signup"
+                to="/marketing/signup"
                 onClick={() => setMobileMenuOpen(false)}
                 className="w-full min-h-[44px] rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-sm flex items-center justify-center transition-colors"
               >

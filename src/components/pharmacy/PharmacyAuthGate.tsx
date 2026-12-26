@@ -177,7 +177,7 @@ export const PharmacyAuthGate: React.FC<PharmacyAuthGateProps> = ({
   return (
     <div
       dir="rtl"
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y [-webkit-overflow-scrolling:touch] bg-[#0A192F] text-slate-100 flex flex-col p-4"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 flex flex-col p-4"
     >
       <div className="w-full max-w-md bg-[#112240] border border-[#1E3A8A]/80 rounded-2xl p-6 md:p-8 shadow-2xl space-y-6 my-auto mx-auto">
         {/* Welcome Header */}

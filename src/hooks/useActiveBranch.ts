@@ -45,21 +45,32 @@ function normalizeBranchRole(raw: string): BranchRole {
   return "";
 }
 
-function readBranchSnapshot(isPharmacyRoute = false, isCivilDefenseRoute = false): BranchSnapshot {
+function getRouteBranchKey(pathname: string): string | null {
+  if (pathname.startsWith("/pharmacy")) return "pharmacy_activeBranchId";
+  if (pathname.startsWith("/civil-defense")) return "civil_defense_activeBranchId";
+  if (pathname.startsWith("/pro-trader")) return "pro_trader_activeBranchId";
+  if (pathname.startsWith("/qat-farm")) return "qat_farmer_activeBranchId";
+  return null;
+}
+
+function getRouteTenantKey(pathname: string): string | null {
+  if (pathname.startsWith("/pharmacy")) return "pharmacy_activeTenantSlug";
+  if (pathname.startsWith("/civil-defense")) return "civil_defense_activeTenantSlug";
+  if (pathname.startsWith("/pro-trader")) return "pro_trader_activeTenantSlug";
+  if (pathname.startsWith("/qat-farm")) return "qat_farmer_activeTenantSlug";
+  return null;
+}
+
+function readBranchSnapshot(pathname = "/"): BranchSnapshot {
   if (typeof window === "undefined") {
     return { activeBranchId: null, isHQ: false, role: "" };
   }
   try {
-    const rawBranchId = isPharmacyRoute
+    const isolatedBranchKey = getRouteBranchKey(pathname);
+    const rawBranchId = isolatedBranchKey
       ? (
-          localStorage.getItem("pharmacy_activeBranchId") ||
-          sessionStorage.getItem("pharmacy_activeBranchId") ||
-          ""
-        ).trim()
-      : isCivilDefenseRoute
-      ? (
-          localStorage.getItem("civil_defense_activeBranchId") ||
-          sessionStorage.getItem("civil_defense_activeBranchId") ||
+          localStorage.getItem(isolatedBranchKey) ||
+          sessionStorage.getItem(isolatedBranchKey) ||
           ""
         ).trim()
       : (localStorage.getItem("medo_active_branch_id") || "").trim();
@@ -78,10 +89,9 @@ function readBranchSnapshot(isPharmacyRoute = false, isCivilDefenseRoute = false
 
 export function useActiveBranch(): UseActiveBranchResult {
   const location = useLocation();
-  const isPharmacyRoute = location.pathname.startsWith("/pharmacy");
-  const isCivilDefenseRoute = location.pathname.startsWith("/civil-defense");
+  const pathname = location.pathname;
   const [snapshot, setSnapshot] = useState<BranchSnapshot>(() =>
-    readBranchSnapshot(isPharmacyRoute, isCivilDefenseRoute)
+    readBranchSnapshot(pathname)
   );
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const lastRefreshRef = useRef<number | null>(null);
@@ -96,8 +106,8 @@ export function useActiveBranch(): UseActiveBranchResult {
   }, [refreshMarker]);
 
   const refreshFromStorage = useCallback(() => {
-    setSnapshot(readBranchSnapshot(isPharmacyRoute, isCivilDefenseRoute));
-  }, [isPharmacyRoute, isCivilDefenseRoute]);
+    setSnapshot(readBranchSnapshot(pathname));
+  }, [pathname]);
 
   useEffect(() => {
     refreshFromStorage();
@@ -114,14 +124,11 @@ export function useActiveBranch(): UseActiveBranchResult {
       let activeSlug = "";
       let userEmail = "";
       try {
+        const isolatedTenantKey = getRouteTenantKey(pathname);
         activeSlug = (
-          isPharmacyRoute
-            ? localStorage.getItem("pharmacy_activeTenantSlug") ||
-              sessionStorage.getItem("pharmacy_activeTenantSlug") ||
-              ""
-            : isCivilDefenseRoute
-            ? localStorage.getItem("civil_defense_activeTenantSlug") ||
-              sessionStorage.getItem("civil_defense_activeTenantSlug") ||
+          isolatedTenantKey
+            ? localStorage.getItem(isolatedTenantKey) ||
+              sessionStorage.getItem(isolatedTenantKey) ||
               ""
             : TenantIsolationService.resolveActiveTenant?.() ||
               TenantIsolationService.getActiveTenant?.() ||
@@ -185,7 +192,7 @@ export function useActiveBranch(): UseActiveBranchResult {
         if (customEvt && "detail" in customEvt && customEvt.detail !== undefined) {
           const nextId =
             typeof customEvt.detail === "string" ? customEvt.detail.trim() || null : null;
-          const base = readBranchSnapshot(isPharmacyRoute, isCivilDefenseRoute);
+          const base = readBranchSnapshot(pathname);
           setSnapshot({
             ...base,
             activeBranchId: nextId ?? base.activeBranchId,
@@ -204,6 +211,8 @@ export function useActiveBranch(): UseActiveBranchResult {
         e.key === "medo_active_branch_id" ||
         e.key === "pharmacy_activeBranchId" ||
         e.key === "civil_defense_activeBranchId" ||
+        e.key === "pro_trader_activeBranchId" ||
+        e.key === "qat_farmer_activeBranchId" ||
         e.key === "medo_is_hq" ||
         e.key === "medo_user_branch_role"
       ) {
@@ -218,26 +227,19 @@ export function useActiveBranch(): UseActiveBranchResult {
       window.removeEventListener(BRANCH_CHANGED_EVENT, handleBranchChanged);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [refreshFromStorage, isPharmacyRoute, isCivilDefenseRoute]);
+  }, [refreshFromStorage, pathname]);
 
   const setActiveBranch = useCallback((branchId: string | null) => {
     const cleanId = typeof branchId === "string" ? branchId.trim() : "";
     try {
-      if (isPharmacyRoute) {
+      const isolatedBranchKey = getRouteBranchKey(pathname);
+      if (isolatedBranchKey) {
         if (cleanId) {
-          localStorage.setItem("pharmacy_activeBranchId", cleanId);
-          sessionStorage.setItem("pharmacy_activeBranchId", cleanId);
+          localStorage.setItem(isolatedBranchKey, cleanId);
+          sessionStorage.setItem(isolatedBranchKey, cleanId);
         } else {
-          localStorage.removeItem("pharmacy_activeBranchId");
-          sessionStorage.removeItem("pharmacy_activeBranchId");
-        }
-      } else if (isCivilDefenseRoute) {
-        if (cleanId) {
-          localStorage.setItem("civil_defense_activeBranchId", cleanId);
-          sessionStorage.setItem("civil_defense_activeBranchId", cleanId);
-        } else {
-          localStorage.removeItem("civil_defense_activeBranchId");
-          sessionStorage.removeItem("civil_defense_activeBranchId");
+          localStorage.removeItem(isolatedBranchKey);
+          sessionStorage.removeItem(isolatedBranchKey);
         }
       } else if (cleanId) {
         localStorage.setItem("medo_active_branch_id", cleanId);
@@ -260,7 +262,7 @@ export function useActiveBranch(): UseActiveBranchResult {
     } catch {
       // تجاهل أخطاء إطلاق الحدث
     }
-  }, [isPharmacyRoute, isCivilDefenseRoute]);
+  }, [pathname]);
 
   const branchRole = normalizeBranchRole(snapshot.role);
   const isReadOnlyViewer = !snapshot.isHQ && branchRole === "branch_viewer";
@@ -268,21 +270,16 @@ export function useActiveBranch(): UseActiveBranchResult {
   const canWriteBranchData = snapshot.isHQ || !isReadOnlyViewer;
   const canAccessFullAccounting = snapshot.isHQ || !isBranchCashier;
 
+  const isolatedTenantKey = getRouteTenantKey(pathname);
   const activeSlug =
     typeof window === "undefined"
       ? "medo-tech"
       : (
-          isPharmacyRoute
+          isolatedTenantKey
             ? new URLSearchParams(location.search).get("tenant") ||
               new URLSearchParams(location.search).get("client") ||
-              localStorage.getItem("pharmacy_activeTenantSlug") ||
-              sessionStorage.getItem("pharmacy_activeTenantSlug") ||
-              ""
-            : isCivilDefenseRoute
-            ? new URLSearchParams(location.search).get("tenant") ||
-              new URLSearchParams(location.search).get("client") ||
-              localStorage.getItem("civil_defense_activeTenantSlug") ||
-              sessionStorage.getItem("civil_defense_activeTenantSlug") ||
+              localStorage.getItem(isolatedTenantKey) ||
+              sessionStorage.getItem(isolatedTenantKey) ||
               ""
             : TenantIsolationService.resolveActiveTenant?.() ||
               TenantIsolationService.getActiveTenant?.() ||

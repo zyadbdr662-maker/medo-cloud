@@ -5068,7 +5068,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
   return (
     <div
       dir="rtl"
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y [-webkit-overflow-scrolling:touch] bg-[#0A192F] text-slate-100 p-4 md:p-6 space-y-6"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 p-4 md:p-6 space-y-6"
     >
       {/* Inline Toast Notifications */}
       {toasts.length > 0 && (

@@ -7,7 +7,7 @@ export const DownloadPage: React.FC = () => {
   return (
     <div
       dir="rtl"
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y min-h-screen bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F] flex flex-col"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F] flex flex-col"
     >
       <MarketingHeader />
       <main className="flex-1">

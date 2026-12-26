@@ -43,7 +43,7 @@ const FOOTER_COLUMNS = [
     links: [
       { label: "عن ميدو تك", to: "/about" },
       { label: "تواصل مع المبيعات", to: "/contact" },
-      { label: "تسجيل منشأة جديدة", to: "/signup" },
+      { label: "تسجيل منشأة جديدة", to: "/marketing/signup" },
       { label: "دخول بوابة المنشآت", to: "/login" },
       { label: "سياسة الخصوصية", to: "/privacy" },
       { label: "الشروط والأحكام", to: "/terms" },

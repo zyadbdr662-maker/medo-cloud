@@ -1703,7 +1703,7 @@ export const PlanPoliciesTab: React.FC<{
                       onClick={() => void handleSubscribeExtraPlan(planKey, dbRow)}
                       className="w-full py-2 px-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      {isSubscribing ? "جاري التفعيل..." : "اشترك الآن"}
+                      {isSubscribing ? "جاري التفعيل..." : "الترقية"}
                     </button>
                   </div>
                 );

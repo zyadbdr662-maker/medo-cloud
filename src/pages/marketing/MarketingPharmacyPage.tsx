@@ -42,7 +42,7 @@ export const MarketingPharmacyPage: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -63,10 +63,10 @@ export const MarketingPharmacyPage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={() => navigate("/pharmacy")}
+              onClick={() => navigate("/marketing/signup?suite=pharmacy")}
               className="px-7 py-3 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-sm inline-flex items-center gap-2 cursor-pointer"
             >
-              <span>ابدأ الآن (14 يوم مجاني)</span>
+              <span>ابدأ التجربة (14 يوم بعد الاعتماد)</span>
               <ArrowLeft className="w-4 h-4" />
             </button>
             <PWAInstallButton variant="banner" />
@@ -104,14 +104,14 @@ export const MarketingPharmacyPage: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => navigate("/pharmacy")}
+                onClick={() => navigate(`/marketing/signup?suite=pharmacy&plan=${encodeURIComponent(plan.id)}`)}
                 className={`w-full py-2.5 rounded-xl font-black text-xs cursor-pointer ${
                   plan.recommended
                     ? "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
                     : "bg-[#0A192F] hover:bg-[#1E3A8A]/50 text-white border border-[#1E3A8A]"
                 }`}
               >
-                اشترك الآن
+                الترقية
               </button>
             </div>
           ))}

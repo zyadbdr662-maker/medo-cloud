@@ -223,7 +223,7 @@ export const SecureGatewayView: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 flex flex-col p-4 font-sans"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 flex flex-col p-4 font-sans"
       dir="rtl"
     >
       <div className="w-full max-w-lg my-auto mx-auto bg-[#112240] border border-[#1E3A5F] rounded-3xl p-8 shadow-2xl text-center space-y-6">

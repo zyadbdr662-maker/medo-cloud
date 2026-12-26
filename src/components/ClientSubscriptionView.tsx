@@ -38,6 +38,9 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
   const [specializedMeta, setSpecializedMeta] = useState<
     Partial<Record<SpecializedSuiteKey, { priceMonthly: number; priceYearly: number; points: number }>>
   >({});
+  const [livePlanMeta, setLivePlanMeta] = useState<
+    Record<string, { priceMonthly?: number; priceYearly?: number; points?: number; nameAr?: string; modulesCount?: number }>
+  >({});
   const [specializedError, setSpecializedError] = useState<string | null>(null);
   
   // حالات بيانات التحويل
@@ -64,22 +67,14 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
 
   useEffect(() => {
     let mounted = true;
-    const fetchSpecializedPlans = async () => {
+    const fetchAllPlanConfigs = async () => {
       try {
         const { data, error } = await supabase
           .from("plan_configurations")
-          .select("*")
-          .in("plan_type", [
-            "pro_trader_suite",
-            "qat_farming_suite",
-            "civil_defense_suite",
-            "PRO_TRADER_SUITE",
-            "QAT_FARMING_SUITE",
-            "CIVIL_DEFENSE_SUITE",
-          ]);
+          .select("*");
         if (!mounted) return;
         if (error) {
-          setSpecializedError(`تعذر جلب أسعار الباقات المتخصصة من الخادم: ${error.message}`);
+          setSpecializedError(`تعذر جلب أسعار الباقات من الخادم: ${error.message}`);
           return;
         }
         if (!Array.isArray(data)) return;
@@ -87,36 +82,59 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
         const nextMeta: Partial<
           Record<SpecializedSuiteKey, { priceMonthly: number; priceYearly: number; points: number }>
         > = {};
+        const nextLiveMap: Record<
+          string,
+          { priceMonthly?: number; priceYearly?: number; points?: number; nameAr?: string; modulesCount?: number }
+        > = {};
+
         data.forEach((row: any) => {
-          const key = String(row.plan_type || "").trim().toLowerCase() as SpecializedSuiteKey;
+          const rawType = String(row.plan_type || "").trim();
+          const lower = rawType.toLowerCase();
           if (
-            key !== "pro_trader_suite" &&
-            key !== "qat_farming_suite" &&
-            key !== "civil_defense_suite"
+            lower === "pro_trader_suite" ||
+            lower === "qat_farming_suite" ||
+            lower === "civil_defense_suite"
           ) {
+            const key = lower as SpecializedSuiteKey;
+            const defaults = SPECIALIZED_PLANS_CONFIG[key];
+            const rawPrice = Number(row.price_usd ?? row.price);
+            const priceMonthly =
+              Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : defaults.priceMonthlyUSD;
+            const rawPoints = Number(row.points_cost ?? row.points_price);
+            const points =
+              Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : defaults.defaultPoints;
+            nextMeta[key] = {
+              priceMonthly,
+              priceYearly: priceMonthly > 0 ? priceMonthly * 10 : defaults.priceYearlyUSD,
+              points,
+            };
             return;
           }
-          const defaults = SPECIALIZED_PLANS_CONFIG[key];
+
+          const normalizedKey = lower.startsWith("pharmacy_")
+            ? `pharmacy_${rawType.slice("pharmacy_".length).toUpperCase()}`
+            : rawType.toUpperCase() === "BASIC"
+            ? "STARTER"
+            : rawType.toUpperCase();
           const rawPrice = Number(row.price_usd ?? row.price);
-          const priceMonthly =
-            Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : defaults.priceMonthlyUSD;
           const rawPoints = Number(row.points_cost ?? row.points_price);
-          const points =
-            Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : defaults.defaultPoints;
-          nextMeta[key] = {
-            priceMonthly,
-            priceYearly: priceMonthly > 0 ? priceMonthly * 10 : defaults.priceYearlyUSD,
-            points,
+          nextLiveMap[normalizedKey] = {
+            priceMonthly: Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : undefined,
+            priceYearly: Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice * 10 : undefined,
+            points: Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : undefined,
+            nameAr: typeof row.name_ar === "string" && row.name_ar.trim() ? row.name_ar.trim() : undefined,
+            modulesCount: Array.isArray(row.allowed_modules) ? row.allowed_modules.length : undefined,
           };
         });
         setSpecializedError(null);
         setSpecializedMeta(nextMeta);
+        setLivePlanMeta(nextLiveMap);
       } catch (err: any) {
         if (!mounted) return;
-        setSpecializedError(`تعذر جلب الباقات المتخصصة: ${err?.message || "خطأ غير متوقع"}`);
+        setSpecializedError(`تعذر جلب الباقات من الخادم: ${err?.message || "خطأ غير متوقع"}`);
       }
     };
-    fetchSpecializedPlans();
+    fetchAllPlanConfigs();
     return () => {
       mounted = false;
     };
@@ -140,20 +158,40 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
     };
   });
 
-  // 🟢 الباقات الأربع (تشمل باقة السوق اليمني)
+  // 🟢 الباقات الأربع (موحّدة مع plan_configurations)
   const generalPlans = [
     { id: "SHOP", name: "باقة المحل", icon: Store, priceMonthly: 5, priceYearly: 50, features: ["مستخدم واحد فقط", "1,000 نقطة FUE", "نقطة بيع (POS) ومخزون", "تقارير مبيعات يومية"] },
     { id: "STARTER", name: "الباقة التأسيسية", icon: Rocket, priceMonthly: 29, priceYearly: 290, features: ["3 مستخدمين", "5,000 نقطة FUE", "المبيعات والمخزون", "دعم فني واتساب"] },
     { id: "PRO", name: "الباقة الاحترافية", icon: Crown, priceMonthly: 79, priceYearly: 790, features: ["10 مستخدمين", "25,000 نقطة FUE", "التقارير المالية والرواتب", "دعم فني أولوية"] },
     { id: "ENTERPRISE", name: "الباقة المؤسسية", icon: Building, priceMonthly: 199, priceYearly: 1990, features: ["مستخدمين غير محدود", "100,000 نقطة FUE", "الفروع المتعددة والأصول", "مدير حساب VIP"] }
-  ];
+  ].map((p) => {
+    const live = livePlanMeta[p.id];
+    if (!live) return p;
+    return {
+      ...p,
+      name: live.nameAr || p.name,
+      priceMonthly: live.priceMonthly ?? p.priceMonthly,
+      priceYearly: live.priceYearly ?? p.priceYearly,
+      features: live.modulesCount ? [...p.features.slice(0, 3), `${live.modulesCount} وحدة مفعلة`] : p.features,
+    };
+  });
 
   const pharmacyPlans = [
     { id: "pharmacy_SHOP", name: "باقة المحل / الصيدلية", icon: Store, priceMonthly: 5, priceYearly: 50, features: ["نقطة بيع POS ومخزون دوائي", "مبيعات ومشتريات ومرتجعات", "العملاء والموردون", "تقارير يومية"] },
     { id: "pharmacy_BASIC", name: "صيدلية — التأسيسية", icon: Rocket, priceMonthly: 29, priceYearly: 290, features: ["كل ميزات المحل", "المدينون والذمم (AR)", "شجرة الحسابات والقيود", "سندات القبض والصرف"] },
     { id: "pharmacy_PRO", name: "صيدلية — الاحترافية", icon: Crown, priceMonthly: 79, priceYearly: 790, features: ["كل ميزات التأسيسية", "الفروع المتعددة", "الموارد البشرية والرواتب", "الأصول ومراكز التكلفة"] },
     { id: "pharmacy_ENTERPRISE", name: "صيدلية — المؤسسية", icon: Building, priceMonthly: 199, priceYearly: 1990, features: ["وصول كامل لجميع الوحدات", "فروع ومستخدمون غير محدود", "تعدد العملات والذكاء الاصطناعي", "نسخ BADR ودعم VIP"] }
-  ];
+  ].map((p) => {
+    const live = livePlanMeta[p.id];
+    if (!live) return p;
+    return {
+      ...p,
+      name: live.nameAr || p.name,
+      priceMonthly: live.priceMonthly ?? p.priceMonthly,
+      priceYearly: live.priceYearly ?? p.priceYearly,
+      features: live.modulesCount ? [...p.features.slice(0, 3), `${live.modulesCount} وحدة مفعلة`] : p.features,
+    };
+  });
 
   const plans = resolvedEntityType === "pharmacy" ? pharmacyPlans : generalPlans;
   const visibleSpecializedPlans =
@@ -283,12 +321,14 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
       <div className="flex justify-center mb-4">
         <div className="bg-[#112240] border border-[#1E3A5F] p-1 rounded-xl flex gap-1">
           <button
+            type="button"
             onClick={() => setBillingCycle("MONTHLY")}
             className={`px-6 py-2 rounded-lg text-sm font-bold transition ${billingCycle === "MONTHLY" ? "bg-[#C9A227] text-slate-950" : "text-slate-400 hover:text-white"}`}
           >
             اشتراك شهري
           </button>
           <button
+            type="button"
             onClick={() => setBillingCycle("YEARLY")}
             className={`px-6 py-2 rounded-lg text-sm font-bold transition flex items-center gap-2 ${billingCycle === "YEARLY" ? "bg-[#C9A227] text-slate-950" : "text-slate-400 hover:text-white"}`}
           >
@@ -385,7 +425,14 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => navigate(suite.targetRoute)}
+                  onClick={() => {
+                    const suiteMap: Record<SpecializedSuiteKey, string> = {
+                      pro_trader_suite: "pro_trader",
+                      qat_farming_suite: "qat_farmer",
+                      civil_defense_suite: "civil_defense",
+                    };
+                    navigate(`/marketing/signup?suite=${suiteMap[suite.id]}&plan=${encodeURIComponent(suite.id)}`);
+                  }}
                   className={`w-full py-3 rounded-xl font-black text-sm transition flex items-center justify-center gap-2 cursor-pointer ${
                     isEmerald
                       ? "bg-emerald-600 hover:bg-emerald-500 text-white"
@@ -394,7 +441,7 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
                       : "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
                   }`}
                 >
-                  <span>اشترك الآن</span>
+                  <span>الترقية</span>
                   <ArrowLeft className="w-4 h-4" />
                 </button>
               </div>
@@ -524,8 +571,9 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
       </div>
 
       <div className="text-center pt-4">
-        <button 
-          onClick={handleRenewRequest}
+        <button
+          type="button"
+          onClick={() => void handleRenewRequest()}
           disabled={isSubmitting}
           className="px-10 py-4 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-lg rounded-2xl shadow-lg transition flex items-center justify-center gap-3 mx-auto disabled:opacity-50"
         >

@@ -178,7 +178,7 @@ export const ProductPage: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -206,7 +206,7 @@ export const ProductPage: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
             <Link
-              to="/signup"
+              to="/marketing/signup"
               className="w-full sm:w-auto min-h-[44px] px-7 py-3 rounded-lg bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] font-black text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors"
             >
               <span>ابدأ التجربة المجانية</span>
@@ -250,7 +250,7 @@ export const ProductPage: React.FC = () => {
                 <span>اقرأ الدليل التفصيلي</span>
               </Link>
               <Link
-                to="/signup"
+                to="/marketing/signup"
                 className="min-h-[44px] px-5 rounded-lg bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
                 <span>جرّب الوحدة مجاناً</span>
@@ -420,7 +420,7 @@ export const ProductPage: React.FC = () => {
                 <span>احجز عرضاً تجريبياً</span>
               </a>
               <Link
-                to="/signup"
+                to="/marketing/signup"
                 className="w-full sm:w-auto min-h-[44px] px-8 py-3.5 rounded-lg bg-[#0A192F] hover:bg-[#1E3A8A]/40 border border-[#1E3A8A]/60 text-slate-100 font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <span>ابدأ التجربة المجانية</span>

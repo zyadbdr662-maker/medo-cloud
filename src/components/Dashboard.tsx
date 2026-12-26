@@ -682,7 +682,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                اشترك الآن باستخدام رصيد النقاط لتفعيل باقتك ومزايا النظام السحابي بالكامل
+                قم بالترقية الآن باستخدام رصيد النقاط لتفعيل باقتك ومزايا النظام السحابي بالكامل
               </p>
             </div>
           </div>
@@ -691,7 +691,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             onClick={() => setActiveTab("SUBSCRIPTION_BILLING" as any)}
             className="min-h-[42px] px-5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black transition cursor-pointer whitespace-nowrap shadow-lg"
           >
-            اشترك بالنقاط
+            الترقية بالنقاط
           </button>
         </div>
       ) : isPaidPlan ? (

@@ -50,6 +50,33 @@ interface SpecializedLiveMeta {
   billingCycle: string;
 }
 
+interface PharmacyPlanMeta {
+  id: string;
+  name: string;
+  priceMonthly: number;
+  pointsCost: number;
+  modulesCount?: number;
+}
+
+const DEFAULT_PHARMACY_PLANS: PharmacyPlanMeta[] = [
+  { id: "pharmacy_SHOP", name: "المحل / الصيدلية", priceMonthly: 5, pointsCost: 1000 },
+  { id: "pharmacy_BASIC", name: "التأسيسية", priceMonthly: 29, pointsCost: 2500 },
+  { id: "pharmacy_PRO", name: "الاحترافية", priceMonthly: 79, pointsCost: 10000 },
+  { id: "pharmacy_ENTERPRISE", name: "المؤسسية", priceMonthly: 199, pointsCost: 100000 },
+];
+
+const SUITE_QUERY_MAP: Record<SpecializedSuiteKey, string> = {
+  pro_trader_suite: "pro_trader",
+  qat_farming_suite: "qat_farmer",
+  civil_defense_suite: "civil_defense",
+};
+
+interface GeneralLiveMeta {
+  priceMonthlyUSD?: number;
+  priceYearlyUSD?: number;
+  pointsCost?: number;
+}
+
 const COMPARISON_MODULE_ROWS: Array<{ label: string; moduleKey: string }> = [
   { label: "نقاط البيع والمبيعات والمرتجعات", moduleKey: "SALES_RETURNS" },
   { label: "المخزون السلعي وحركة الأصناف", moduleKey: "INVENTORY" },
@@ -89,6 +116,8 @@ export const PricingPage: React.FC = () => {
     getPlanOverridesFromStorage()
   );
   const [specializedLive, setSpecializedLive] = useState<Partial<Record<SpecializedSuiteKey, SpecializedLiveMeta>>>({});
+  const [pharmacyLive, setPharmacyLive] = useState<Record<string, Partial<PharmacyPlanMeta>>>({});
+  const [generalLive, setGeneralLive] = useState<Partial<Record<PlanType, GeneralLiveMeta>>>({});
   const [planLoadError, setPlanLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -107,6 +136,8 @@ export const PricingPage: React.FC = () => {
 
         const nextMap: Record<string, PlanDynamicOverride> = { ...getPlanOverridesFromStorage() };
         const nextSpecialized: Partial<Record<SpecializedSuiteKey, SpecializedLiveMeta>> = {};
+        const nextPharmacy: Record<string, Partial<PharmacyPlanMeta>> = {};
+        const nextGeneral: Partial<Record<PlanType, GeneralLiveMeta>> = {};
 
         data.forEach((row: any) => {
           const rawPlanType = String(row.plan_type || "").trim();
@@ -134,6 +165,19 @@ export const PricingPage: React.FC = () => {
             return;
           }
 
+          if (lowerType.startsWith("pharmacy_")) {
+            const normalizedPhKey = `pharmacy_${rawPlanType.slice("pharmacy_".length).toUpperCase()}`;
+            const rawPrice = Number(row.price_usd ?? row.price);
+            const rawPoints = Number(row.points_cost ?? row.points_price);
+            nextPharmacy[normalizedPhKey] = {
+              name: typeof row.name_ar === "string" && row.name_ar.trim() ? row.name_ar.trim() : undefined,
+              priceMonthly: Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : undefined,
+              pointsCost: Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : undefined,
+              modulesCount: Array.isArray(row.allowed_modules) ? row.allowed_modules.length : undefined,
+            };
+            return;
+          }
+
           const key = normalizePlanKey(rawPlanType);
           nextMap[key] = {
             plan_type: key,
@@ -141,10 +185,26 @@ export const PricingPage: React.FC = () => {
             terms: typeof row.terms === "string" ? row.terms : undefined,
             updated_at: row.updated_at,
           };
+          const rawPrice = Number(row.price_usd ?? row.price);
+          const rawPoints = Number(row.points_cost ?? row.points_price);
+          if (Number.isFinite(rawPrice) && rawPrice >= 0) {
+            nextGeneral[key] = {
+              priceMonthlyUSD: rawPrice,
+              priceYearlyUSD: rawPrice > 0 ? rawPrice * 10 : 0,
+              pointsCost: Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : undefined,
+            };
+          } else if (Number.isFinite(rawPoints) && rawPoints > 0) {
+            nextGeneral[key] = {
+              ...(nextGeneral[key] || {}),
+              pointsCost: rawPoints,
+            };
+          }
         });
 
         setPlanLoadError(null);
         setSpecializedLive(nextSpecialized);
+        setPharmacyLive(nextPharmacy);
+        setGeneralLive(nextGeneral);
         setPlanOverrides(nextMap);
         savePlanOverridesToStorage(nextMap);
       } catch (err: any) {
@@ -174,9 +234,34 @@ export const PricingPage: React.FC = () => {
     [specializedLive]
   );
 
+  const pharmacyPlans = useMemo(
+    () =>
+      DEFAULT_PHARMACY_PLANS.map((base) => {
+        const live = pharmacyLive[base.id];
+        return {
+          ...base,
+          name: live?.name ?? base.name,
+          priceMonthly: live?.priceMonthly ?? base.priceMonthly,
+          pointsCost: live?.pointsCost ?? base.pointsCost,
+          modulesCount: live?.modulesCount,
+        };
+      }),
+    [pharmacyLive]
+  );
+
   const plans = useMemo(
-    () => CORE_PLAN_ORDER.map((key) => getEffectivePlanConfig(key, planOverrides)),
-    [planOverrides]
+    () =>
+      CORE_PLAN_ORDER.map((key) => {
+        const cfg = getEffectivePlanConfig(key, planOverrides);
+        const live = generalLive[key];
+        return {
+          ...cfg,
+          priceMonthlyUSD: live?.priceMonthlyUSD ?? cfg.priceMonthlyUSD,
+          priceYearlyUSD: live?.priceYearlyUSD ?? cfg.priceYearlyUSD,
+          maxPoints: live?.pointsCost ?? cfg.maxPoints,
+        };
+      }),
+    [planOverrides, generalLive]
   );
 
   const getPlanIcon = (id: PlanType) => {
@@ -196,7 +281,7 @@ export const PricingPage: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -354,7 +439,9 @@ export const PricingPage: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => navigate(suite.targetRoute)}
+                    onClick={() =>
+                      navigate(`/marketing/signup?suite=${SUITE_QUERY_MAP[suite.id]}&plan=${encodeURIComponent(suite.id)}`)
+                    }
                     className={`w-full min-h-[46px] rounded-xl text-center font-black text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer ${
                       isEmerald
                         ? "bg-emerald-600 hover:bg-emerald-500 text-white"
@@ -363,7 +450,7 @@ export const PricingPage: React.FC = () => {
                         : "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
                     }`}
                   >
-                    <span>اشترك الآن</span>
+                    <span>الترقية</span>
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                 </div>
@@ -395,25 +482,33 @@ export const PricingPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-center">
-              {[
-                { id: "pharmacy_SHOP", name: "المحل / الصيدلية", price: 5 },
-                { id: "pharmacy_BASIC", name: "التأسيسية", price: 29 },
-                { id: "pharmacy_PRO", name: "الاحترافية", price: 79 },
-                { id: "pharmacy_ENTERPRISE", name: "المؤسسية", price: 199 },
-              ].map((pp) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-center">
+              {pharmacyPlans.map((pp) => (
                 <div
                   key={pp.id}
-                  className="bg-[#0A192F] border border-sky-500/35 rounded-xl p-3.5 space-y-1"
+                  className="bg-[#0A192F] border border-sky-500/35 rounded-xl p-3.5 flex flex-col justify-between gap-2.5"
                 >
-                  <p className="text-xs font-bold text-slate-200">{pp.name}</p>
-                  <p className="text-2xl font-black text-[#C9A227] tabular-nums">
-                    ${billingCycle === "MONTHLY" ? pp.price : pp.price * 10}
-                    <span className="text-[11px] font-normal text-slate-400">
-                      {" "}
-                      / {billingCycle === "MONTHLY" ? "شهر" : "سنة"}
-                    </span>
-                  </p>
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-slate-200">{pp.name}</p>
+                    <p className="text-2xl font-black text-[#C9A227] tabular-nums">
+                      ${billingCycle === "MONTHLY" ? pp.priceMonthly : pp.priceMonthly * 10}
+                      <span className="text-[11px] font-normal text-slate-400">
+                        {" "}
+                        / {billingCycle === "MONTHLY" ? "شهر" : "سنة"}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-slate-400 tabular-nums">
+                      {pp.pointsCost.toLocaleString("en-US")} نقطة
+                      {typeof pp.modulesCount === "number" ? ` · ${pp.modulesCount} وحدة` : ""}
+                    </p>
+                  </div>
+                  <Link
+                    to={`/marketing/signup?suite=pharmacy&plan=${encodeURIComponent(pp.id)}`}
+                    className="w-full min-h-[38px] rounded-lg bg-sky-500/20 hover:bg-sky-500 border border-sky-500/50 text-sky-200 hover:text-[#0A192F] font-black text-xs flex items-center justify-center gap-1 transition-colors"
+                  >
+                    <span>الترقية</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </Link>
                 </div>
               ))}
             </div>
@@ -494,14 +589,14 @@ export const PricingPage: React.FC = () => {
                 </div>
 
                 <Link
-                  to={`/signup?plan=${plan.id}`}
+                  to={`/marketing/signup?suite=tenant&plan=${plan.id}`}
                   className={`w-full min-h-[44px] rounded-xl text-center font-black text-sm transition-colors flex items-center justify-center gap-1.5 ${
                     isHighlighted
                       ? "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]"
                       : "bg-[#0A192F] hover:bg-[#1E3A8A]/50 border border-[#1E3A8A]/60 text-white"
                   }`}
                 >
-                  <span>اشترك الآن</span>
+                  <span>الترقية</span>
                   <ArrowLeft className="w-4 h-4" />
                 </Link>
               </div>

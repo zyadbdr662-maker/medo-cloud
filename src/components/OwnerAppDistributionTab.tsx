@@ -532,19 +532,92 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
       }
 
       // 2) Activate matching trial/pending subscription for 30 days
-      const { error: subErr } = await supabase
+      const { data: updatedSubs, error: subErr } = await supabase
         .from("subscriptions")
         .update({
           status: "active",
           expires_at: expiresIso,
         })
         .eq("tenant_slug", req.tenant_slug)
-        .in("status", ["trial", "pending"]);
+        .in("status", ["trial", "pending", "TRIAL", "PENDING"])
+        .select("id, plan_type, status");
 
       if (subErr) {
         throw new Error(
           `تم اعتماد الطلب لكن تعذر تحديث الاشتراك: ${subErr.message}`
         );
+      }
+
+      // 3) Ensure tenant_modules rows exist for the tenant's plan_type
+      const slugKey = (req.tenant_slug || "").trim().toLowerCase();
+      const existingSub = subsMap[slugKey];
+      const entityType = normalizeEntityType(
+        req.entity_type,
+        updatedSubs?.[0]?.plan_type || existingSub?.plan_type || req.plan_type
+      );
+      const resolvedPlanType =
+        updatedSubs?.[0]?.plan_type ||
+        existingSub?.plan_type ||
+        req.plan_type ||
+        ENTITY_META[entityType].defaultPlan;
+
+      const { data: existingModules, error: modReadErr } = await supabase
+        .from("tenant_modules")
+        .select("module_key")
+        .eq("tenant_slug", req.tenant_slug);
+
+      if (modReadErr) {
+        throw new Error(`تعذر التحقق من وحدات المنشأة: ${modReadErr.message}`);
+      }
+
+      if (!existingModules || existingModules.length === 0) {
+        const { data: planCfgRow, error: planCfgErr } = await supabase
+          .from("plan_configurations")
+          .select("allowed_modules")
+          .eq("plan_type", resolvedPlanType)
+          .maybeSingle();
+
+        if (planCfgErr) {
+          throw new Error(`تعذر قراءة وحدات الباقة: ${planCfgErr.message}`);
+        }
+
+        let modulesList: string[] = [];
+        const rawAllowed = planCfgRow?.allowed_modules;
+        if (Array.isArray(rawAllowed)) {
+          modulesList = rawAllowed.map((m) => String(m || "").trim()).filter(Boolean);
+        } else if (typeof rawAllowed === "string" && rawAllowed.trim()) {
+          try {
+            const parsed = JSON.parse(rawAllowed);
+            if (Array.isArray(parsed)) {
+              modulesList = parsed.map((m) => String(m || "").trim()).filter(Boolean);
+            }
+          } catch {
+            modulesList = rawAllowed.split(",").map((m) => m.trim()).filter(Boolean);
+          }
+        }
+
+        if (modulesList.length > 0) {
+          const createUuid = (): string =>
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                  const r = (Math.random() * 16) | 0;
+                  const v = c === "x" ? r : (r & 0x3) | 0x8;
+                  return v.toString(16);
+                });
+          const insertRows = Array.from(new Set(modulesList)).map((module_key) => ({
+            id: createUuid(),
+            tenant_slug: req.tenant_slug,
+            module_key,
+            is_enabled: true,
+          }));
+          const { error: modInsertErr } = await supabase
+            .from("tenant_modules")
+            .insert(insertRows);
+          if (modInsertErr) {
+            throw new Error(`تعذر إدراج وحدات المنشأة: ${modInsertErr.message}`);
+          }
+        }
       }
 
       setRequests((prev) =>
@@ -553,12 +626,11 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
         )
       );
       setSubsMap((prev) => {
-        const key = req.tenant_slug.toLowerCase();
-        const existing = prev[key];
+        const existing = prev[slugKey];
         if (!existing) return prev;
         return {
           ...prev,
-          [key]: { ...existing, status: "active", expires_at: expiresIso },
+          [slugKey]: { ...existing, status: "active", expires_at: expiresIso },
         };
       });
 
@@ -1227,11 +1299,11 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
       {/* Reject Reason Modal (Conditional Mount) */}
       {rejectTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-[#112240] border border-rose-500/40 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+          <div className="bg-[#112240] border border-rose-500/40 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-white">رفض طلب التسجيل</h3>
               <button
@@ -1281,11 +1353,11 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
       {/* Encrypted Link + QR Modal (Conditional Mount) */}
       {distModalReq && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-[#112240] border border-[#C9A227]/50 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-5">
+          <div className="bg-[#112240] border border-[#C9A227]/50 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-black text-white">

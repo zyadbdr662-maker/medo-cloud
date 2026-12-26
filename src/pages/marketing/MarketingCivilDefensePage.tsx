@@ -19,7 +19,7 @@ export const MarketingCivilDefensePage: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -40,10 +40,10 @@ export const MarketingCivilDefensePage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={() => navigate("/civil-defense")}
+              onClick={() => navigate("/marketing/signup?suite=civil_defense")}
               className="px-7 py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-black text-sm inline-flex items-center gap-2 cursor-pointer"
             >
-              <span>ابدأ الآن ($5/شهر — 14 يوم مجاني)</span>
+              <span>ابدأ التجربة ($5/شهر — 14 يوم بعد الاعتماد)</span>
               <ArrowLeft className="w-4 h-4" />
             </button>
             <PWAInstallButton variant="banner" />

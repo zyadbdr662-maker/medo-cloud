@@ -1,11 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   IndependentSuiteType,
   SUITE_PRODUCT_META,
   signInIndependentSuite,
 } from '../services/suiteSignupService';
-import { SuiteSignupForm } from './SuiteSignupForm';
 
 export interface SuiteEntryGateProps {
   suiteType: IndependentSuiteType;
@@ -20,11 +19,24 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
   const meta = SUITE_PRODUCT_META[suiteType] || SUITE_PRODUCT_META.pro_trader;
   const targetRoute = meta.targetRoute || '/pro-trader';
 
-  const [mode, setMode] = useState<'choice' | 'signup' | 'login'>('choice');
+  const [mode, setMode] = useState<'choice' | 'login'>('choice');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+    }
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = '';
+        document.body.style.touchAction = '';
+      }
+    };
+  }, []);
 
   const handleComplete = (tenantSlug: string, selectedSuite?: IndependentSuiteType) => {
     if (onAuthenticated) {
@@ -52,20 +64,10 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
     }
   };
 
-  if (mode === 'signup') {
-    return (
-      <SuiteSignupForm
-        suiteType={suiteType}
-        onSuccess={(slug, selectedSuite) => handleComplete(slug, selectedSuite)}
-        onBack={() => setMode('choice')}
-      />
-    );
-  }
-
   return (
     <div
       dir="rtl"
-      className="min-h-screen w-full bg-[#0A192F] text-white flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen w-full bg-[#0A192F] text-white flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif] overflow-y-auto overflow-x-hidden"
     >
       <div className="w-full max-w-md bg-[#112240] border-2 border-[#C9A227]/45 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6 text-center">
         {/* Product Logo & Title */}
@@ -77,7 +79,7 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
             {meta.labelAr}
           </h1>
           <p className="inline-block px-3 py-1 rounded-full bg-[#0A192F] border border-[#C9A227]/35 text-xs font-bold text-slate-200">
-            ${meta.priceUsd}/شهر - 14 يوم تجريبي مجاني
+            ${meta.priceUsd}/شهر - 14 يوم تجريبي بعد الاعتماد
           </p>
         </div>
 
@@ -87,28 +89,25 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
               type="button"
               onClick={() => {
                 setErrorMsg(null);
-                setMode('signup');
-              }}
-              className="w-full min-h-[48px] bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-black text-sm rounded-xl px-6 py-3 transition-colors cursor-pointer"
-            >
-              تسجيل منشأة جديدة
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setErrorMsg(null);
                 setMode('login');
               }}
-              className="w-full min-h-[48px] bg-[#0A192F] border border-[#C9A227]/50 hover:border-[#C9A227] text-[#C9A227] font-bold text-sm rounded-xl px-6 py-3 transition-colors cursor-pointer"
+              className="w-full min-h-[48px] bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-black text-sm rounded-xl px-6 py-3 transition-colors cursor-pointer"
             >
               لدي حساب — تسجيل الدخول
             </button>
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => navigate(`/marketing/signup?suite=${suiteType}`)}
+              className="w-full min-h-[48px] bg-[#0A192F] border border-[#C9A227]/50 hover:border-[#C9A227] text-[#C9A227] font-bold text-sm rounded-xl px-6 py-3 transition-colors cursor-pointer"
+            >
+              اذهب للتسجيل من الموقع التسويقي
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/marketing')}
               className="w-full py-2 text-xs text-slate-400 hover:text-white cursor-pointer"
             >
-              العودة للرئيسية
+              العودة للموقع التسويقي
             </button>
           </div>
         ) : (

@@ -56,7 +56,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
   };
 
   return (
-    <div className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] flex flex-col font-sans selection:bg-[#0A6ED1] selection:text-white text-slate-100" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] flex flex-col font-sans selection:bg-[#0A6ED1] selection:text-white text-slate-100" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <AnalyticsTracker />
 
       {/* Header Navigation */}

@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PRO_TRADER_CONFIG } from '../../config/proTraderPackageConfig';
-import { TenantIsolationService } from '../../services/tenantIsolationService';
 import {
   checkProTraderEntitlement,
   ProTraderEntitlement,
 } from '../../services/proTraderEntitlementService';
+import { clearIsolatedSuiteSession } from '../../services/suiteSignupService';
 import { useActiveBranch } from '../../hooks/useActiveBranch';
 import { ProTraderActivityView } from './ProTraderActivityView';
 import { ProTraderDrawer } from './ProTraderDrawer';
@@ -143,19 +143,15 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     props.packageSlug ||
     searchParams.get('package') ||
     PRO_TRADER_CONFIG.packageSlug;
-  // Ignore useActiveBranch's hardcoded 'medo-tech' default unless TenantIsolationService has a real tenant
   const contextSlug =
-    (activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '') ||
-    TenantIsolationService.getActiveTenant() ||
-    '';
+    activeSlug && activeSlug !== 'medo-tech' ? activeSlug : '';
   const storedTenantSlug =
     typeof window !== 'undefined'
       ? (() => {
           try {
             return (
-              localStorage.getItem('activeTenantSlug') ||
-              sessionStorage.getItem('activeTenantSlug') ||
-              localStorage.getItem('medo_last_tenant') ||
+              localStorage.getItem('pro_trader_activeTenantSlug') ||
+              sessionStorage.getItem('pro_trader_activeTenantSlug') ||
               ''
             );
           } catch {
@@ -167,7 +163,11 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
     typeof window !== 'undefined'
       ? (() => {
           try {
-            return localStorage.getItem('activeBranchId') || '';
+            return (
+              localStorage.getItem('pro_trader_activeBranchId') ||
+              sessionStorage.getItem('pro_trader_activeBranchId') ||
+              ''
+            );
           } catch {
             return '';
           }
@@ -300,18 +300,17 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
 
   useEffect(() => {
     if (tenantSlug) {
-      TenantIsolationService.setActiveTenant(tenantSlug);
       try {
-        localStorage.setItem('medo_last_tenant', tenantSlug);
-        localStorage.setItem('activeTenantSlug', tenantSlug);
-        sessionStorage.setItem('activeTenantSlug', tenantSlug);
+        localStorage.setItem('pro_trader_activeTenantSlug', tenantSlug);
+        sessionStorage.setItem('pro_trader_activeTenantSlug', tenantSlug);
       } catch {
         // ignore storage errors
       }
     }
     if (branchId) {
       try {
-        localStorage.setItem('activeBranchId', branchId);
+        localStorage.setItem('pro_trader_activeBranchId', branchId);
+        sessionStorage.setItem('pro_trader_activeBranchId', branchId);
       } catch {
         // ignore storage errors
       }
@@ -467,21 +466,16 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
   }, []);
 
   const handleLogout = useCallback(() => {
+    clearIsolatedSuiteSession('pro_trader');
     try {
-      localStorage.removeItem('pro_trader_authenticated');
       localStorage.removeItem('pro_trader_hide_login');
-      sessionStorage.removeItem('pro_trader_authenticated');
-      localStorage.removeItem('activeTenantSlug');
-      sessionStorage.removeItem('activeTenantSlug');
-      localStorage.removeItem('activeBranchId');
-      localStorage.removeItem('medo_last_tenant');
     } catch {
       // ignore storage errors
     }
     setAuthenticated(false);
     setIsMoreMenuOpen(false);
     setIsDrawerOpen(false);
-    navigate('/');
+    navigate('/marketing');
   }, [navigate]);
 
   const renderView = () => {
@@ -676,26 +670,15 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
             <div className="flex flex-col gap-3">
               <button
                 type="button"
-                onClick={() => setIsBiometricModalOpen(true)}
+                onClick={() => navigate('/marketing')}
                 className="w-full bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
               >
-                🔐 الدخول بالبصمة
+                العودة للموقع التسويقي
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  window.location.href = '/';
-                }}
+                onClick={() => clearIsolatedSuiteSession('pro_trader')}
                 className="w-full bg-[#0A192F] border border-[#C9A227]/50 text-[#C9A227] hover:bg-[#C9A227]/10 font-bold px-6 py-3 rounded-lg transition-colors cursor-pointer"
-              >
-                العودة للنظام
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  window.location.href = '/login';
-                }}
-                className="w-full bg-transparent border border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/10 font-semibold px-6 py-3 rounded-lg transition-colors cursor-pointer"
               >
                 تسجيل الدخول بحساب آخر
               </button>
@@ -820,19 +803,19 @@ export const ProTraderSuiteShell: React.FC<ProTraderSuiteShellProps> = (props) =
         onSuccess={() => {
           try {
             if (tenantSlug) {
-              localStorage.setItem('activeTenantSlug', tenantSlug);
-              sessionStorage.setItem('activeTenantSlug', tenantSlug);
-              localStorage.setItem('medo_last_tenant', tenantSlug);
+              localStorage.setItem('pro_trader_activeTenantSlug', tenantSlug);
+              sessionStorage.setItem('pro_trader_activeTenantSlug', tenantSlug);
             }
             if (branchId) {
-              localStorage.setItem('activeBranchId', branchId);
+              localStorage.setItem('pro_trader_activeBranchId', branchId);
+              sessionStorage.setItem('pro_trader_activeBranchId', branchId);
             }
             localStorage.setItem('pro_trader_authenticated', '1');
+            sessionStorage.setItem('pro_trader_authenticated', '1');
           } catch {
             // ignore storage errors
           }
           setIsBiometricModalOpen(false);
-          setEntitlement({ hasAccess: true });
           setAuthenticated(true);
           showToast('success', '✅ تم التحقق بالبصمة وفتح النظام');
         }}

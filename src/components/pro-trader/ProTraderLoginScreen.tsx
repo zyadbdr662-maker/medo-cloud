@@ -54,14 +54,15 @@ export const ProTraderLoginScreen: React.FC<ProTraderLoginScreenProps> = ({
     if (typeof window === 'undefined') return;
     try {
       if (cleanSlug && cleanSlug !== 'default') {
-        localStorage.setItem('activeTenantSlug', cleanSlug);
-        sessionStorage.setItem('activeTenantSlug', cleanSlug);
-        localStorage.setItem('medo_last_tenant', cleanSlug);
+        localStorage.setItem('pro_trader_activeTenantSlug', cleanSlug);
+        sessionStorage.setItem('pro_trader_activeTenantSlug', cleanSlug);
       }
       if (cleanBranchId) {
-        localStorage.setItem('activeBranchId', cleanBranchId);
+        localStorage.setItem('pro_trader_activeBranchId', cleanBranchId);
+        sessionStorage.setItem('pro_trader_activeBranchId', cleanBranchId);
       }
       localStorage.setItem('pro_trader_authenticated', '1');
+      sessionStorage.setItem('pro_trader_authenticated', '1');
     } catch {
       // ignore storage errors
     }

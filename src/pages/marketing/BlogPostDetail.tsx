@@ -64,7 +64,7 @@ export const BlogPostDetail = () => {
 
   if (!article) {
     return (
-      <div className="bg-[#0A192F] text-slate-100 h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y py-16 px-4 flex flex-col items-center justify-center font-sans" dir="rtl">
+      <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full overflow-x-hidden py-16 px-4 flex flex-col items-center justify-center font-sans" dir="rtl">
         <div className="w-16 h-16 bg-red-500/10 text-red-400 rounded-2xl flex items-center justify-center mb-4 border border-red-500/20">
           <BookOpen className="w-8 h-8" />
         </div>
@@ -88,7 +88,7 @@ export const BlogPostDetail = () => {
   const articleImage = article.imageUrl || DEFAULT_FALLBACK_IMAGE;
 
   return (
-    <div className="bg-[#0A192F] text-slate-100 h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y py-10 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
+    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full overflow-x-hidden py-10 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
       {/* Toast notification for restore */}
       {restoredNotification && (
         <div className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-[#112240] text-white px-6 py-3 rounded-xl shadow-2xl flex items-center gap-3 border border-amber-500/50 text-sm animate-bounce">
@@ -110,7 +110,8 @@ export const BlogPostDetail = () => {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={handleCopyLink}
+              type="button"
+              onClick={() => handleCopyLink()}
               className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl border border-[#1E3A5F] text-slate-300 hover:text-white bg-[#0A192F] transition cursor-pointer"
               title="مشاركة الرابط"
             >
@@ -128,6 +129,7 @@ export const BlogPostDetail = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => setShowHistoryModal(true)}
               className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition cursor-pointer"
               title="سجل النسخ والاستعادة"
@@ -259,7 +261,7 @@ export const BlogPostDetail = () => {
                 </div>
               </div>
               <a
-                href="/signup"
+                href="/marketing/signup"
                 className="bg-[#0057D2] hover:bg-blue-600 text-white text-xs font-bold px-6 py-3 rounded-xl transition shadow-lg shadow-blue-900/40"
               >
                 تجربة النظام 14 يوماً مجاناً
@@ -337,7 +339,7 @@ export const BlogPostDetail = () => {
       {/* Revision History & Restore Modal */}
       {showHistoryModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#112240] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#1E3A5F] animate-in fade-in zoom-in duration-200">
+          <div className="bg-[#112240] rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl border border-[#1E3A5F] animate-in fade-in zoom-in duration-200">
             <div className="flex items-center justify-between pb-4 border-b border-[#1E3A5F] mb-4">
               <div className="flex items-center gap-2">
                 <History className="w-5 h-5 text-amber-400" />
@@ -346,6 +348,7 @@ export const BlogPostDetail = () => {
                 </h3>
               </div>
               <button 
+                type="button"
                 onClick={() => setShowHistoryModal(false)}
                 className="text-slate-400 hover:text-white text-sm font-bold p-1 cursor-pointer"
               >
@@ -373,6 +376,7 @@ export const BlogPostDetail = () => {
                       </div>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleRestoreVersion(hist.version, hist.timestamp)}
                       className="px-3 py-1.5 bg-[#0057D2] text-white rounded-lg hover:bg-blue-600 font-bold transition cursor-pointer"
                     >
@@ -389,6 +393,7 @@ export const BlogPostDetail = () => {
 
             <div className="flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setShowHistoryModal(false)}
                 className="px-4 py-2 text-xs font-bold text-slate-300 hover:bg-[#1E3A5F] rounded-lg transition cursor-pointer"
               >

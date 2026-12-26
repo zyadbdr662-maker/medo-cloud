@@ -397,7 +397,7 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
               onClick={() => handleSubscribeSuite("pro_trader_suite")}
               className="w-full py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-bold transition-colors cursor-pointer"
             >
-              اشترك الآن — التاجر المحترف
+              الترقية — التاجر المحترف
             </button>
           </div>
 
@@ -434,7 +434,7 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
               onClick={() => handleSubscribeSuite("qat_farming_suite")}
               className="w-full py-3 rounded-xl bg-green-600 hover:bg-green-500 text-white font-bold transition-colors cursor-pointer"
             >
-              اشترك الآن — مزارع القات
+              الترقية — مزارع القات
             </button>
           </div>
         </div>

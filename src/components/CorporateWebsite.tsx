@@ -1166,11 +1166,12 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({ availableBra
                     <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#0A6ED1] shrink-0" /> الذكاء المالي المتقدم (AI Advisor)</li>
                   </ul>
                 </div>
-                <button 
+                <button
+                  type="button"
                   onClick={() => setActivePlanModal({ name: "الباقة المتقدمة (Pro)", price: "75,000 ريال يمني / شهرياً", code: "PRO" })}
                   className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0A6ED1] to-[#0854A0] hover:brightness-110 text-white font-bold text-sm transition-all cursor-pointer shadow-md"
                 >
-                  اشترك الآن في Pro
+                  الترقية إلى Pro
                 </button>
               </div>
 
@@ -1190,7 +1191,8 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({ availableBra
                     <li className="flex items-center gap-2"><Check className="w-4 h-4 text-emerald-400 shrink-0" /> مدير حساب محاسبي وتقني مخصص</li>
                   </ul>
                 </div>
-                <button 
+                <button
+                  type="button"
                   onClick={() => setActivePlanModal({ name: "المؤسسية الكبرى (Enterprise)", price: "تسعير مخصص للمجموعات", code: "ENTERPRISE" })}
                   className="w-full py-3 rounded-xl bg-[#0A192F] hover:bg-[#162A4D] text-slate-100 font-bold text-xs sm:text-sm transition-colors border border-[#1E3A5F] cursor-pointer"
                 >

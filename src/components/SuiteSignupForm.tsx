@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   createIndependentTenant,
   IndependentSuiteType,
@@ -7,8 +8,9 @@ import {
 
 export interface SuiteSignupFormProps {
   suiteType: IndependentSuiteType;
-  onSuccess: (tenantSlug: string, selectedSuite?: IndependentSuiteType) => void;
-  onBack: () => void;
+  initialPlan?: string;
+  onSuccess?: (tenantSlug: string, selectedSuite?: IndependentSuiteType) => void;
+  onBack?: () => void;
 }
 
 const COUNTRIES = [
@@ -26,9 +28,11 @@ const COUNTRIES = [
 
 export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
   suiteType,
+  initialPlan,
   onSuccess,
   onBack,
 }) => {
+  const navigate = useNavigate();
   const [selectedSuite, setSelectedSuite] = useState<IndependentSuiteType>(suiteType);
   const meta = SUITE_PRODUCT_META[selectedSuite] || SUITE_PRODUCT_META.pro_trader;
   const isQat = selectedSuite === 'qat_farmer';
@@ -45,6 +49,28 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
   const [acceptedTerms, setAcceptedTerms] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<{
+    tenantSlug: string;
+    tenantName: string;
+    suiteType: IndependentSuiteType;
+  } | null>(null);
+
+  useEffect(() => {
+    setSelectedSuite(suiteType);
+  }, [suiteType]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+    }
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = '';
+        document.body.style.touchAction = '';
+      }
+    };
+  }, []);
 
   const handleSubmit = async () => {
     setErrorMsg(null);
@@ -81,6 +107,7 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
     try {
       const res = await createIndependentTenant({
         suiteType: selectedSuite,
+        planType: initialPlan,
         tenantName,
         ownerName,
         email,
@@ -97,7 +124,14 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
         return;
       }
 
-      onSuccess(res.tenantSlug, selectedSuite);
+      setPendingApproval({
+        tenantSlug: res.tenantSlug,
+        tenantName: tenantName.trim(),
+        suiteType: selectedSuite,
+      });
+      if (onSuccess) {
+        onSuccess(res.tenantSlug, selectedSuite);
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'حدث خطأ غير متوقع أثناء التسجيل');
     } finally {
@@ -105,10 +139,70 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
     }
   };
 
+  if (pendingApproval) {
+    const approvedMeta = SUITE_PRODUCT_META[pendingApproval.suiteType] || meta;
+    return (
+      <div
+        dir="rtl"
+        className="w-full bg-[#0A192F] text-white flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
+      >
+        <div className="w-full max-w-xl bg-[#112240] border-2 border-[#C9A227]/60 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5 text-center">
+          <div className="mx-auto w-16 h-16 rounded-2xl bg-[#0A192F] border-2 border-[#C9A227] flex items-center justify-center text-3xl">
+            ⏳
+          </div>
+          <h2 className="text-xl sm:text-2xl font-black text-[#C9A227]">
+            تم إرسال طلب التسجيل — بانتظار اعتماد الإدارة
+          </h2>
+          <p className="text-sm text-slate-200 leading-relaxed">
+            تم تسجيل طلب منشأة{' '}
+            <span className="font-black text-white">{pendingApproval.tenantName}</span>{' '}
+            لنظام <span className="font-bold text-[#C9A227]">{approvedMeta.labelAr}</span>.
+            <br />
+            سيتم إرسال رابط الدخول ورمز QR بعد الاعتماد من بوابة المالك.
+          </p>
+          <div className="bg-[#0A192F] border border-[#C9A227]/35 rounded-xl p-3.5 text-xs text-slate-300 space-y-1">
+            <div>
+              معرّف المنشأة المسجل:{' '}
+              <span className="font-mono font-bold text-[#C9A227]" dir="ltr">
+                {pendingApproval.tenantSlug}
+              </span>
+            </div>
+            <div>الحالة الحالية: <span className="font-bold text-amber-300">بانتظار الاعتماد (Pending)</span></div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => navigate('/marketing')}
+              className="flex-1 min-h-[48px] bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-black text-sm rounded-xl px-5 py-3 transition-colors cursor-pointer"
+            >
+              العودة للموقع التسويقي
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingApproval(null);
+                setTenantName('');
+                setOwnerName('');
+                setEmail('');
+                setPhone('');
+                setPassword('');
+                setConfirmPassword('');
+                setAcceptedTerms(false);
+              }}
+              className="flex-1 min-h-[48px] bg-[#0A192F] border border-[#C9A227]/50 hover:border-[#C9A227] text-white font-bold text-sm rounded-xl px-5 py-3 transition-colors cursor-pointer"
+            >
+              تسجيل منشأة أخرى
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       dir="rtl"
-      className="min-h-screen w-full bg-[#0A192F] text-white flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
+      className="w-full bg-[#0A192F] text-white flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif]"
     >
       <div className="w-full max-w-2xl bg-[#112240] border-2 border-[#C9A227]/40 rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5">
         {/* Header */}
@@ -119,17 +213,17 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
             </div>
             <div>
               <h1 className="text-lg sm:text-xl font-black text-[#C9A227]">
-                تسجيل منشأة جديدة — {meta.labelAr}
+                طلب تسجيل منشأة جديدة — {meta.labelAr}
               </h1>
               <p className="text-xs text-slate-300 mt-0.5">
-                الباقة الافتراضية: <span className="font-mono text-[#C9A227]">{meta.defaultPlan}</span> • ${meta.priceUsd}/شهر - 14 يوم تجريبي مجاني
+                الباقة: <span className="font-mono text-[#C9A227]">{initialPlan || meta.defaultPlan}</span> • ${meta.priceUsd}/شهر - 14 يوم تجريبي بعد الاعتماد
               </p>
             </div>
           </div>
           <button
             type="button"
             disabled={submitting}
-            onClick={() => onBack()}
+            onClick={() => (onBack ? onBack() : navigate('/marketing'))}
             className="px-3 py-1.5 rounded-lg bg-[#0A192F] border border-[#C9A227]/40 text-[#C9A227] text-xs font-bold cursor-pointer shrink-0"
           >
             ← رجوع

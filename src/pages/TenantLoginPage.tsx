@@ -472,7 +472,7 @@ export const TenantLoginPage: React.FC = () => {
   };
 
   return (
-    <div className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] flex flex-col p-4 font-sans text-slate-200" dir="rtl">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] flex flex-col p-4 font-sans text-slate-200" dir="rtl">
       <div className="w-full max-w-md my-auto mx-auto">
         <div className="text-center mb-8">
           <div className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-[#112240] border border-[#C9A227]/50 flex items-center justify-center shadow-2xl shadow-black/30">

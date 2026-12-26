@@ -126,7 +126,7 @@ export const ArticleDetailPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="h-dvh w-full bg-[#0A192F] text-slate-100 flex items-center justify-center font-sans">
+      <div className="min-h-screen w-full bg-[#0A192F] text-slate-100 flex items-center justify-center font-sans">
         <div className="text-center space-y-3">
           <BookOpen className="w-8 h-8 text-[#C9A227] animate-bounce mx-auto" />
           <p className="text-sm font-bold text-slate-300">جاري تحميل المقال...</p>
@@ -137,7 +137,7 @@ export const ArticleDetailPage: React.FC = () => {
 
   if (!article) {
     return (
-      <div className="h-dvh w-full bg-[#0A192F] text-slate-100 flex flex-col font-sans" dir="rtl">
+      <div className="min-h-screen w-full bg-[#0A192F] text-slate-100 flex flex-col font-sans" dir="rtl">
         <MarketingHeader />
         <main className="flex-1 flex items-center justify-center px-4">
           <div className="text-center space-y-4 max-w-md bg-[#112240] p-8 rounded-2xl border border-[#1E3A8A]/50">
@@ -163,7 +163,7 @@ export const ArticleDetailPage: React.FC = () => {
 
   return (
     <div
-      className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -299,7 +299,7 @@ export const ArticleDetailPage: React.FC = () => {
             </a>
             <button
               type="button"
-              onClick={handleCopyLink}
+              onClick={() => handleCopyLink()}
               className="min-h-[40px] px-4 rounded-lg bg-[#C9A227] text-[#0A192F] text-xs font-black hover:bg-[#b59020] transition-colors cursor-pointer whitespace-nowrap"
             >
               {copied ? "تم النسخ!" : "نسخ الرابط"}

@@ -37,6 +37,7 @@ import CivilDefenseAppPage from "./pages/CivilDefenseAppPage";
 import MarketingHubPage from "./pages/marketing/MarketingHubPage";
 import MarketingPharmacyPage from "./pages/marketing/MarketingPharmacyPage";
 import MarketingCivilDefensePage from "./pages/marketing/MarketingCivilDefensePage";
+import MarketingSignupPage from "./pages/marketing/MarketingSignupPage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
 
@@ -276,6 +277,7 @@ root.render(
               }
             />
             <Route path="/marketing" element={<MarketingHubPage />} />
+            <Route path="/marketing/signup" element={<MarketingSignupPage />} />
             <Route path="/marketing/pharmacy" element={<MarketingPharmacyPage />} />
             <Route path="/marketing/civil-defense" element={<MarketingCivilDefensePage />} />
             <Route path="/marketing/general" element={<PricingPage />} />

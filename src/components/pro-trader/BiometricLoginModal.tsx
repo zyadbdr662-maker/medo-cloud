@@ -67,6 +67,10 @@ export const BiometricLoginModal: React.FC<BiometricLoginModalProps> = ({
     }
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = '';
+        document.body.style.touchAction = '';
+      }
     };
   }, [isOpen, storageKey]);
 
@@ -187,13 +191,13 @@ export const BiometricLoginModal: React.FC<BiometricLoginModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
       role="dialog"
       aria-modal="true"
       aria-label="الدخول بالبصمة"
     >
-      <div className="bg-[#112240] border-2 border-[#C9A227]/60 rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl space-y-4">
+      <div className="bg-[#112240] border-2 border-[#C9A227]/60 rounded-2xl max-w-sm w-full max-h-[90vh] overflow-y-auto overscroll-contain p-6 text-center shadow-2xl space-y-4">
         <div className="mx-auto w-20 h-20 rounded-full bg-[#0A192F] border-2 border-[#C9A227] flex items-center justify-center text-4xl shadow-inner">
           🔐
         </div>

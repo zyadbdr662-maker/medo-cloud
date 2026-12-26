@@ -61,7 +61,37 @@ export interface PlanContextType {
 
 export const PlanContext = createContext<PlanContextType | undefined>(undefined);
 
+const getSubAppStorageKey = (): string | null => {
+  if (typeof window === "undefined") return null;
+  const path = window.location.pathname || "/";
+  if (path.startsWith("/pharmacy")) return "pharmacy_activeTenantSlug";
+  if (path.startsWith("/civil-defense")) return "civil_defense_activeTenantSlug";
+  if (path.startsWith("/pro-trader")) return "pro_trader_activeTenantSlug";
+  if (path.startsWith("/qat-farm")) return "qat_farmer_activeTenantSlug";
+  return null;
+};
+
 const resolveTenantSlug = (): string => {
+  if (typeof window !== "undefined") {
+    const subAppKey = getSubAppStorageKey();
+    if (subAppKey) {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlSlug = (params.get("tenant") || params.get("client") || "").trim().toLowerCase();
+        if (urlSlug) return urlSlug;
+        const storedSub = (
+          localStorage.getItem(subAppKey) ||
+          sessionStorage.getItem(subAppKey) ||
+          ""
+        )
+          .trim()
+          .toLowerCase();
+        return storedSub;
+      } catch {
+        return "";
+      }
+    }
+  }
   try {
     const slug = TenantIsolationService.getActiveTenant();
     if (slug) return slug.trim().toLowerCase();
@@ -224,6 +254,7 @@ export const PlanProvider: React.FC<{
 
   const refreshPoints = useCallback(async (slugOverride?: string, planOverride?: PlanType | string) => {
     const activeSlug = (slugOverride || tenantSlug || resolveTenantSlug()).trim().toLowerCase();
+    if (!activeSlug) return;
     const balance = await fetchTenantPointsBalance(activeSlug, planOverride || plan);
     setCurrentPoints(balance.currentPoints);
     setFueMaxPoints(balance.maxPoints);
@@ -234,6 +265,10 @@ export const PlanProvider: React.FC<{
     const cleanPropSlug = (propTenantSlug || "").trim().toLowerCase();
     const currentSlug = (slugToSync || cleanPropSlug || resolveTenantSlug()).trim().toLowerCase();
     setTenantSlug(currentSlug);
+    if (!currentSlug) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
 
     let resolvedEffectivePlan: PlanType = plan;
@@ -429,6 +464,7 @@ export const PlanProvider: React.FC<{
         // جلب معرف المنشأة الحالية
         const cleanPropSlug = (propTenantSlug || "").trim().toLowerCase();
         const activeSlug = cleanPropSlug || resolveTenantSlug();
+        if (!activeSlug) return;
         
         // جلب الاشتراك من Supabase
         const { data, error } = await supabase
@@ -440,18 +476,23 @@ export const PlanProvider: React.FC<{
         if (data && !error) {
           // التحقق من تاريخ الانتهاء
           const isExpired = data.expires_at ? new Date(data.expires_at) < new Date() : false;
+          const isSubApp = Boolean(getSubAppStorageKey());
           
           if (isExpired || data.status !== "ACTIVE") {
             setPlan("TRIAL"); // أو EXPIRED
             setStatus(data.status as any || "TRIAL");
-            localStorage.setItem("medo_plan_type", "TRIAL");
-            localStorage.setItem("medo_subscription_status", data.status || "TRIAL");
+            if (!isSubApp) {
+              localStorage.setItem("medo_plan_type", "TRIAL");
+              localStorage.setItem("medo_subscription_status", data.status || "TRIAL");
+            }
           } else {
             const validPlan = normalizePlanKey(data.plan_type);
             setPlan(validPlan); // تعيين الباقة (PRO أو ENTERPRISE)
             setStatus("ACTIVE");
-            localStorage.setItem("medo_plan_type", validPlan);
-            localStorage.setItem("medo_subscription_status", "ACTIVE");
+            if (!isSubApp) {
+              localStorage.setItem("medo_plan_type", validPlan);
+              localStorage.setItem("medo_subscription_status", "ACTIVE");
+            }
           }
         }
       } catch (err) {

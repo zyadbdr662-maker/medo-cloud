@@ -156,7 +156,7 @@ if (data?.error) throw new Error(data.error);
   // ================== شاشة تسجيل الدخول ==================
   if (!isAuthenticated) {
     return (
-      <div className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-gradient-to-br from-[#0A192F] via-[#0F2038] to-[#0A192F] flex flex-col p-4 font-sans" dir="rtl">
+      <div className="min-h-screen w-full overflow-x-hidden bg-gradient-to-br from-[#0A192F] via-[#0F2038] to-[#0A192F] flex flex-col p-4 font-sans" dir="rtl">
         <div className="w-full max-w-md my-auto mx-auto">
           <div className="text-center mb-8">
             <div className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center shadow-2xl shadow-amber-500/30 border border-amber-400/40">
@@ -213,7 +213,7 @@ if (data?.error) throw new Error(data.error);
 
   // ================== لوحة التحكم ==================
   return (
-    <div className="h-dvh w-full overflow-y-auto overflow-x-hidden touch-pan-y bg-[#071322] text-slate-100 font-sans relative" dir="rtl">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#071322] text-slate-100 font-sans relative" dir="rtl">
       {toast && (
         <div className={`fixed top-5 left-1/2 -translate-x-1/2 z-[100] px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 border animate-fadeIn backdrop-blur-md ${
           toast.type === "success" ? "bg-emerald-950/95 border-emerald-500 text-emerald-200" : "bg-red-950/95 border-red-500 text-red-200"

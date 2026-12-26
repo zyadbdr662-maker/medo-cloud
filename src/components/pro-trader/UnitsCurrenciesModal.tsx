@@ -131,7 +131,13 @@ export const UnitsCurrenciesModal: React.FC<UnitsCurrenciesModalProps> = ({
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = '';
+        document.body.style.touchAction = '';
+      }
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -221,7 +227,7 @@ export const UnitsCurrenciesModal: React.FC<UnitsCurrenciesModalProps> = ({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto font-['Cairo','Tajawal',sans-serif]"
       onClick={onClose}
     >
       {/* Internal Toast */}
@@ -242,7 +248,7 @@ export const UnitsCurrenciesModal: React.FC<UnitsCurrenciesModalProps> = ({
       )}
 
       <div
-        className="bg-[#112240] border border-[#C9A227]/30 rounded-xl p-6 max-w-2xl w-full max-h-[88vh] overflow-y-auto shadow-2xl text-white space-y-5"
+        className="bg-[#112240] border border-[#C9A227]/30 rounded-xl p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto overscroll-contain shadow-2xl text-white space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
