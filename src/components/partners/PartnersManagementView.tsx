@@ -359,7 +359,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
             <div className="bg-[#112240] border border-[#1E3A8A]/50 p-1.5 rounded-xl flex flex-wrap gap-2 w-full lg:w-fit">
               {[
                 { id: "DIRECTORY", label: "دليل الشركاء", icon: Users },
-                { id: "PROFITS", label: `توزيع الأرباح (${profitDistributions.length})`, icon: Coins },
+                { id: "PROFITS", label: "توزيع الأرباح", icon: Coins },
                 { id: "STATEMENTS", label: "كشوفات الحساب", icon: FileText },
                 { id: "ANALYTICS", label: "التقارير و ROI", icon: TrendingUp },
                 { id: "HISTORY", label: "السجل التاريخي", icon: History },
@@ -436,10 +436,10 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           <PartnersDirectoryTab activeSlug={activeSlug} partners={partners} contributions={partnerContributions} profitDistributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} onOpenAddPartner={() => { setPartnerToEdit(null); setIsAddPartnerOpen(true); }} onSelectPartner={(p) => setSelectedPartnerDetails(p)} onOpenStatement={(id) => { setStatementPartnerId(id); setActiveTab("STATEMENTS"); }} onOpenAddContribution={(id) => { setContributionPartnerId(id); setIsContributionOpen(true); }} onOpenAddWithdrawal={(id) => { setWithdrawalPartnerId(id); setIsWithdrawalOpen(true); }} onEditPartner={(p) => { setPartnerToEdit(p); setIsAddPartnerOpen(true); }} onDeletePartner={handleDeletePartner} onGoToProfits={() => setActiveTab("PROFITS")} />
         )}
         {activeTab === "PROFITS" && (
-          <ProfitDistributionTab partners={partners} distributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} onSaveDistribution={handleSaveDistribution} onMarkSharePaid={handleMarkSharePaid} />
+          <ProfitDistributionTab activeSlug={activeSlug} currentUser={currentUser} partners={partners} distributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} onSaveDistribution={handleSaveDistribution} onMarkSharePaid={handleMarkSharePaid} />
         )}
         {activeTab === "STATEMENTS" && (
-          <PartnerStatementTab partners={partners} contributions={partnerContributions} profitDistributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} selectedPartnerId={statementPartnerId} />
+          <PartnerStatementTab activeSlug={activeSlug} partners={partners} contributions={partnerContributions} profitDistributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} selectedPartnerId={statementPartnerId} />
         )}
         {activeTab === "ANALYTICS" && (
           <div className="space-y-6">
@@ -471,12 +471,13 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
         )}
 
         {activeTab === "HISTORY" && (
-          <PartnershipHistoryTab />
+          <PartnershipHistoryTab activeSlug={activeSlug} />
         )}
 
         {/* 🟢 التعديل هنا: تمرير الخصائص اللازمة لعمل زر الترحيل */}
         {activeTab === "FINANCIALS" && (
           <FinancialPositionTab 
+            activeSlug={activeSlug}
             partners={partners} 
             displayCurrency={displayCurrency} 
             onUpdatePartnersState={onUpdatePartnersState}
