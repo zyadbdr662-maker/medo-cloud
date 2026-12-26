@@ -503,6 +503,38 @@ export const PlanProvider: React.FC<{
     fetchRealPlan();
   }, [propTenantSlug]);
 
+  // حارس التمرير العام: يعيد ضبط overflow و touchAction عند عدم وجود أي نافذة منبثقة مفتوحة
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const ensureBodyScrollUnlocked = () => {
+      const openModal = document.querySelector('[aria-modal="true"]');
+      if (!openModal) {
+        if (document.body.style.overflow === "hidden") {
+          document.body.style.overflow = "";
+        }
+        if (document.body.style.touchAction) {
+          document.body.style.touchAction = "";
+        }
+        if (document.documentElement.style.overflow === "hidden") {
+          document.documentElement.style.overflow = "";
+        }
+      }
+    };
+    ensureBodyScrollUnlocked();
+    const observer = new MutationObserver(() => {
+      ensureBodyScrollUnlocked();
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal", "style"] });
+    window.addEventListener("focus", ensureBodyScrollUnlocked);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("focus", ensureBodyScrollUnlocked);
+      document.body.style.overflow = "";
+      document.body.style.touchAction = "";
+      document.documentElement.style.overflow = "";
+    };
+  }, []);
+
   const currentPlanConfig = getEffectivePlanConfig(plan, planOverrides, tenantModuleOverrides);
   const isLowPoints = fueMaxPoints > 0 && currentPoints < fueMaxPoints * 0.1;
 

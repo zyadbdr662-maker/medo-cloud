@@ -148,11 +148,13 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
         navigate("/pro-trader");
       } else if (planKeyLower.includes("qat_farming")) {
         navigate("/qat-farm");
+      } else if (planKeyLower.includes("civil_defense")) {
+        navigate("/civil-defense");
       }
     } catch (err: any) {
       setFeedback({
         type: "error",
-        text: err?.message || "فشلت عملية الاشتراك بالنقاط",
+        text: err?.message || "فشلت عملية الترقية بالنقاط",
       });
     } finally {
       setSubscribingPlanId(null);
@@ -161,21 +163,32 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
 
   const handleSubscribeSuite = (suiteType: string) => {
     if (suiteType === "pro_trader_suite") {
-      navigate("/pro-trader");
+      navigate("/marketing/signup?suite=pro_trader&plan=pro_trader_suite");
     } else if (suiteType === "qat_farming_suite") {
-      navigate("/qat-farm");
+      navigate("/marketing/signup?suite=qat_farmer&plan=qat_farming_suite");
+    } else if (suiteType === "civil_defense_suite") {
+      navigate("/marketing/signup?suite=civil_defense&plan=civil_defense_suite");
     }
   };
 
-  const getSuitePriceUsd = (suiteKey: "pro_trader_suite" | "qat_farming_suite"): number => {
+  const getSuiteMeta = (
+    suiteKey: "pro_trader_suite" | "qat_farming_suite" | "civil_defense_suite",
+    defaultPrice: number,
+    defaultPoints: number
+  ): { priceUsd: number; pointsCost: number } => {
     const matched = plans.find(
       (p) => String(p.plan_type || p.id || "").trim().toLowerCase() === suiteKey
-    ) as (ActivePlanWithModules & { price_usd?: number }) | undefined;
-    const raw = Number(matched?.price_usd);
-    return Number.isFinite(raw) && raw > 0 ? raw : 5;
+    );
+    const rawPrice = Number(matched?.price_usd);
+    const rawPoints = Number(matched?.points_price);
+    return {
+      priceUsd: Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : defaultPrice,
+      pointsCost: Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : defaultPoints,
+    };
   };
-  const proTraderPriceUsd = getSuitePriceUsd("pro_trader_suite");
-  const qatFarmPriceUsd = getSuitePriceUsd("qat_farming_suite");
+  const proTraderMeta = getSuiteMeta("pro_trader_suite", 5, 10000);
+  const qatFarmMeta = getSuiteMeta("qat_farming_suite", 5, 10000);
+  const civilDefenseMeta = getSuiteMeta("civil_defense_suite", 5, 10000);
 
   const handleSendRechargeRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,7 +376,7 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
           ✨ الباقات المتخصصة
         </h3>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* بطاقة التاجر المحترف */}
           <div className="rounded-2xl border-2 border-[#C9A227] bg-[#112240] p-6 mb-4 flex flex-col justify-between">
             <div>
@@ -385,10 +398,10 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
               </p>
               <div className="flex items-center justify-between mb-4">
                 <span className="text-2xl font-bold text-[#C9A227]">
-                  ${proTraderPriceUsd}<span className="text-sm">/شهر</span>
+                  ${proTraderMeta.priceUsd}<span className="text-sm">/شهر</span>
                 </span>
-                <span className="bg-green-500/20 text-green-400 text-sm px-3 py-1 rounded">
-                  14 يوم تجريبي مجاني
+                <span className="bg-amber-500/15 text-[#C9A227] text-xs px-2.5 py-1 rounded font-mono">
+                  {proTraderMeta.pointsCost.toLocaleString()} نقطة
                 </span>
               </div>
             </div>
@@ -422,10 +435,10 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
               </p>
               <div className="flex items-center justify-between mb-4">
                 <span className="text-2xl font-bold text-[#C9A227]">
-                  ${qatFarmPriceUsd}<span className="text-sm">/شهر</span>
+                  ${qatFarmMeta.priceUsd}<span className="text-sm">/شهر</span>
                 </span>
-                <span className="bg-green-500/20 text-green-400 text-sm px-3 py-1 rounded">
-                  14 يوم تجريبي مجاني
+                <span className="bg-green-500/20 text-green-400 text-xs px-2.5 py-1 rounded font-mono">
+                  {qatFarmMeta.pointsCost.toLocaleString()} نقطة
                 </span>
               </div>
             </div>
@@ -437,6 +450,42 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
               الترقية — مزارع القات
             </button>
           </div>
+
+          {/* بطاقة الإنذار المدني */}
+          <div className="rounded-2xl border-2 border-rose-500 bg-[#112240] p-6 mb-4 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div className="text-4xl" aria-hidden="true">🛡️</div>
+                <div className="text-right">
+                  <h4 className="text-xl font-bold text-white">
+                    نظام الإنذار المدني
+                  </h4>
+                  <p className="text-sm text-gray-400">
+                    Civil Defense Suite
+                  </p>
+                </div>
+              </div>
+              <p className="text-right text-gray-300 mb-4 leading-relaxed">
+                غرفة عمليات مستقلة للطوارئ، بلاغات GPS،
+                طابور Offline، تنبيه صوتي، وإدارة المنشآت الحيوية
+              </p>
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-2xl font-bold text-[#C9A227]">
+                  ${civilDefenseMeta.priceUsd}<span className="text-sm">/شهر</span>
+                </span>
+                <span className="bg-rose-500/20 text-rose-300 text-xs px-2.5 py-1 rounded font-mono">
+                  {civilDefenseMeta.pointsCost.toLocaleString()} نقطة
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSubscribeSuite("civil_defense_suite")}
+              className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold transition-colors cursor-pointer"
+            >
+              الترقية — الإنذار المدني
+            </button>
+          </div>
         </div>
       </div>
 
@@ -446,7 +495,7 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
           <div>
             <h3 className="text-base font-black text-white flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-[#C9A227]" />
-              <span>الباقات المتاحة للاشتراك بالنقاط</span>
+              <span>الباقات المتاحة للترقية بالنقاط</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               اختر الباقة المناسبة وسيتم خصم النقاط وتفعيل كافة وحداتها تلقائياً
@@ -536,7 +585,7 @@ export const TenantPointsSubscriptionView: React.FC<TenantPointsSubscriptionView
                     className="w-full min-h-[42px] rounded-xl bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 disabled:opacity-50 font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-md"
                   >
                     <ShieldCheck className="w-4 h-4" />
-                    <span>{isBusy ? "جاري التفعيل..." : "اشترك بالنقاط"}</span>
+                    <span>{isBusy ? "جاري التفعيل..." : "الترقية بالنقاط"}</span>
                   </button>
                 </div>
               );

@@ -106,6 +106,18 @@ export const PharmacyQuickActionsBar: React.FC<PharmacyQuickActionsBarProps> = (
     }
   }, [isExpenseModalOpen, defaultExpenseKind, selectedCurrency]);
 
+  React.useEffect(() => {
+    if ((!isExpenseModalOpen && !isStatementPickerOpen) || typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    const prevTouchAction = document.body.style.touchAction;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow || "";
+      document.body.style.touchAction = prevTouchAction || "";
+      document.documentElement.style.overflow = "";
+    };
+  }, [isExpenseModalOpen, isStatementPickerOpen]);
+
   const filteredParties = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase();
     const list = pickerType === "CUSTOMER" ? customers : suppliers;
@@ -206,10 +218,12 @@ export const PharmacyQuickActionsBar: React.FC<PharmacyQuickActionsBarProps> = (
       {/* Modal: Quick Add Expense / Revenue */}
       {isExpenseModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
+          role="dialog"
+          aria-modal="true"
         >
-          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-lg p-5 space-y-4 my-auto">
+          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain p-5 space-y-4 my-auto">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <h3 className="text-base font-bold text-white">تسجيل مصروف / إيراد سريع</h3>
               <button
@@ -380,10 +394,12 @@ export const PharmacyQuickActionsBar: React.FC<PharmacyQuickActionsBarProps> = (
       {/* Modal: Quick Party Statement Picker */}
       {isStatementPickerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
+          role="dialog"
+          aria-modal="true"
         >
-          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-lg p-5 space-y-4 max-h-[88vh] flex flex-col my-auto touch-pan-y">
+          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-lg p-5 space-y-4 max-h-[90vh] overflow-y-auto overscroll-contain flex flex-col my-auto">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <h3 className="text-base font-bold text-white">كشف حساب عميل ومورد</h3>
               <button

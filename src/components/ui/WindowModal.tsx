@@ -45,6 +45,19 @@ export const WindowModal: React.FC<WindowModalProps> = ({
   }, [isOpen, defaultMaximized]);
 
   useEffect(() => {
+    if (!isOpen || isMinimized || typeof document === "undefined") return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyTouchAction = document.body.style.touchAction;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevBodyOverflow || "";
+      document.body.style.touchAction = prevBodyTouchAction || "";
+      document.documentElement.style.overflow = prevHtmlOverflow || "";
+    };
+  }, [isOpen, isMinimized]);
+
+  useEffect(() => {
     if (!isOpen || isMinimized) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -142,7 +155,7 @@ export const WindowModal: React.FC<WindowModalProps> = ({
       className={
         isMaximized
           ? `w-full h-full fixed inset-0 ${zIndexClass} bg-[#0A192F]`
-          : `fixed inset-0 ${zIndexClass} bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto`
+          : `fixed inset-0 ${zIndexClass} bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain`
       }
     >
       <div
@@ -150,7 +163,7 @@ export const WindowModal: React.FC<WindowModalProps> = ({
         className={`bg-[#112240] border border-[#1E3A8A] shadow-2xl flex flex-col overflow-hidden transition-all duration-150 ${
           isMaximized
             ? "w-full h-full fixed inset-0 z-50 rounded-none border-0"
-            : `w-full ${maxWidthClass} max-h-[92vh] rounded-2xl my-auto`
+            : `w-full ${maxWidthClass} max-h-[90vh] rounded-2xl my-auto`
         } ${className}`}
       >
         {/* شريط العنوان العلوي (SAP Fiori / Windows Title Bar) */}
@@ -220,7 +233,7 @@ export const WindowModal: React.FC<WindowModalProps> = ({
 
         {/* محتوى النافذة */}
         <div
-          className={`flex-1 overflow-y-auto p-4 sm:p-5 text-slate-100 ${bodyClassName}`}
+          className={`flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 text-slate-100 ${bodyClassName}`}
         >
           {children}
         </div>

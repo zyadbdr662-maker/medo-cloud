@@ -297,6 +297,27 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
     };
   }, []);
 
+  // Lock and restore body scroll when modals open/close/unmount
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (!rejectTarget && !distModalReq) return;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyTouchAction = document.body.style.touchAction;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+
+    document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "auto";
+    document.documentElement.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow === "hidden" ? "" : prevBodyOverflow;
+      document.body.style.touchAction = prevBodyTouchAction;
+      document.documentElement.style.overflow =
+        prevHtmlOverflow === "hidden" ? "" : prevHtmlOverflow;
+    };
+  }, [rejectTarget, distModalReq]);
+
   // Capture beforeinstallprompt with cleanup
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -517,6 +538,14 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
       const expiresIso = new Date(
         Date.now() + 30 * 24 * 60 * 60 * 1000
       ).toISOString();
+      const createUuid = (): string =>
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+              const r = (Math.random() * 16) | 0;
+              const v = c === "x" ? r : (r & 0x3) | 0x8;
+              return v.toString(16);
+            });
 
       // 1) Approve request in store_publish_requests
       const { error: reqErr } = await supabase
@@ -531,7 +560,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
         throw new Error(`فشل اعتماد الطلب: ${reqErr.message}`);
       }
 
-      // 2) Activate matching trial/pending subscription for 30 days
+      // 2) Activate matching trial/pending subscription for 30 days (or insert active subscription if none exists)
       const { data: updatedSubs, error: subErr } = await supabase
         .from("subscriptions")
         .update({
@@ -548,7 +577,6 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
         );
       }
 
-      // 3) Ensure tenant_modules rows exist for the tenant's plan_type
       const slugKey = (req.tenant_slug || "").trim().toLowerCase();
       const existingSub = subsMap[slugKey];
       const entityType = normalizeEntityType(
@@ -561,6 +589,76 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
         req.plan_type ||
         ENTITY_META[entityType].defaultPlan;
 
+      if (!updatedSubs || updatedSubs.length === 0) {
+        const { data: anyExistingSub, error: anySubErr } = await supabase
+          .from("subscriptions")
+          .select("id")
+          .eq("tenant_slug", req.tenant_slug)
+          .limit(1)
+          .maybeSingle();
+
+        if (anySubErr) {
+          throw new Error(`تعذر التحقق من سجل الاشتراك: ${anySubErr.message}`);
+        }
+
+        if (anyExistingSub?.id) {
+          const { error: activateExistingErr } = await supabase
+            .from("subscriptions")
+            .update({
+              plan_type: resolvedPlanType,
+              status: "active",
+              expires_at: expiresIso,
+            })
+            .eq("id", anyExistingSub.id);
+          if (activateExistingErr) {
+            throw new Error(`تعذر تفعيل الاشتراك: ${activateExistingErr.message}`);
+          }
+        } else {
+          const { error: insertSubErr } = await supabase
+            .from("subscriptions")
+            .insert({
+              tenant_slug: req.tenant_slug,
+              plan_type: resolvedPlanType,
+              plan_id: resolvedPlanType,
+              status: "active",
+              start_date: nowIso,
+              expires_at: expiresIso,
+              billing_cycle: "monthly",
+            });
+          if (insertSubErr) {
+            throw new Error(`تعذر إنشاء الاشتراك النشط: ${insertSubErr.message}`);
+          }
+        }
+      }
+
+      // 3) Activate tenant in tenants and ensure access_token UUID exists
+      const currentTenantMeta = tenantsMap[slugKey];
+      let resolvedAccessToken = (currentTenantMeta?.access_token || "").trim();
+      if (!resolvedAccessToken) {
+        const { data: tenantRow, error: tenantFetchErr } = await supabase
+          .from("tenants")
+          .select("access_token")
+          .eq("tenant_slug", req.tenant_slug)
+          .maybeSingle();
+        if (tenantFetchErr) {
+          throw new Error(`تعذر قراءة بيانات المنشأة: ${tenantFetchErr.message}`);
+        }
+        resolvedAccessToken = String((tenantRow as any)?.access_token || "").trim() || createUuid();
+      }
+
+      const { error: tenantActivateErr } = await supabase
+        .from("tenants")
+        .update({
+          is_active: true,
+          access_token: resolvedAccessToken,
+        })
+        .eq("tenant_slug", req.tenant_slug);
+
+      if (tenantActivateErr) {
+        throw new Error(`تعذر تفعيل المنشأة في tenants: ${tenantActivateErr.message}`);
+      }
+
+      // 4) Idempotently insert missing tenant_modules rows from plan_configurations.allowed_modules
       const { data: existingModules, error: modReadErr } = await supabase
         .from("tenant_modules")
         .select("module_key")
@@ -570,53 +668,51 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
         throw new Error(`تعذر التحقق من وحدات المنشأة: ${modReadErr.message}`);
       }
 
-      if (!existingModules || existingModules.length === 0) {
-        const { data: planCfgRow, error: planCfgErr } = await supabase
-          .from("plan_configurations")
-          .select("allowed_modules")
-          .eq("plan_type", resolvedPlanType)
-          .maybeSingle();
+      const existingKeys = new Set(
+        (existingModules || []).map((m: any) => String(m?.module_key || "").trim()).filter(Boolean)
+      );
 
-        if (planCfgErr) {
-          throw new Error(`تعذر قراءة وحدات الباقة: ${planCfgErr.message}`);
-        }
+      const { data: planCfgRow, error: planCfgErr } = await supabase
+        .from("plan_configurations")
+        .select("allowed_modules")
+        .eq("plan_type", resolvedPlanType)
+        .maybeSingle();
 
-        let modulesList: string[] = [];
-        const rawAllowed = planCfgRow?.allowed_modules;
-        if (Array.isArray(rawAllowed)) {
-          modulesList = rawAllowed.map((m) => String(m || "").trim()).filter(Boolean);
-        } else if (typeof rawAllowed === "string" && rawAllowed.trim()) {
-          try {
-            const parsed = JSON.parse(rawAllowed);
-            if (Array.isArray(parsed)) {
-              modulesList = parsed.map((m) => String(m || "").trim()).filter(Boolean);
-            }
-          } catch {
-            modulesList = rawAllowed.split(",").map((m) => m.trim()).filter(Boolean);
+      if (planCfgErr) {
+        throw new Error(`تعذر قراءة وحدات الباقة: ${planCfgErr.message}`);
+      }
+
+      let modulesList: string[] = [];
+      const rawAllowed = planCfgRow?.allowed_modules;
+      if (Array.isArray(rawAllowed)) {
+        modulesList = rawAllowed.map((m) => String(m || "").trim()).filter(Boolean);
+      } else if (typeof rawAllowed === "string" && rawAllowed.trim()) {
+        try {
+          const parsed = JSON.parse(rawAllowed);
+          if (Array.isArray(parsed)) {
+            modulesList = parsed.map((m) => String(m || "").trim()).filter(Boolean);
           }
+        } catch {
+          modulesList = rawAllowed.split(",").map((m) => m.trim()).filter(Boolean);
         }
+      }
 
-        if (modulesList.length > 0) {
-          const createUuid = (): string =>
-            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-              ? crypto.randomUUID()
-              : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-                  const r = (Math.random() * 16) | 0;
-                  const v = c === "x" ? r : (r & 0x3) | 0x8;
-                  return v.toString(16);
-                });
-          const insertRows = Array.from(new Set(modulesList)).map((module_key) => ({
-            id: createUuid(),
-            tenant_slug: req.tenant_slug,
-            module_key,
-            is_enabled: true,
-          }));
-          const { error: modInsertErr } = await supabase
-            .from("tenant_modules")
-            .insert(insertRows);
-          if (modInsertErr) {
-            throw new Error(`تعذر إدراج وحدات المنشأة: ${modInsertErr.message}`);
-          }
+      const missingModules = Array.from(new Set(modulesList)).filter(
+        (moduleKey) => !existingKeys.has(moduleKey)
+      );
+
+      if (missingModules.length > 0) {
+        const insertRows = missingModules.map((module_key) => ({
+          id: createUuid(),
+          tenant_slug: req.tenant_slug,
+          module_key,
+          is_enabled: true,
+        }));
+        const { error: modInsertErr } = await supabase
+          .from("tenant_modules")
+          .insert(insertRows);
+        if (modInsertErr) {
+          throw new Error(`تعذر إدراج وحدات المنشأة: ${modInsertErr.message}`);
         }
       }
 
@@ -625,18 +721,26 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
           r.id === req.id ? { ...r, status: "approved", reviewed_date: nowIso } : r
         )
       );
-      setSubsMap((prev) => {
-        const existing = prev[slugKey];
-        if (!existing) return prev;
-        return {
-          ...prev,
-          [slugKey]: { ...existing, status: "active", expires_at: expiresIso },
-        };
-      });
+      setTenantsMap((prev) => ({
+        ...prev,
+        [slugKey]: {
+          ...(prev[slugKey] || { tenant_slug: req.tenant_slug }),
+          access_token: resolvedAccessToken,
+        },
+      }));
+      setSubsMap((prev) => ({
+        ...prev,
+        [slugKey]: {
+          ...(prev[slugKey] || { tenant_slug: req.tenant_slug }),
+          plan_type: resolvedPlanType,
+          status: "active",
+          expires_at: expiresIso,
+        },
+      }));
 
       showFeedback(
         "success",
-        `✅ تم اعتماد "${req.tenant_name || req.tenant_slug}" وتفعيل الاشتراك لمدة 30 يوماً`
+        `✅ تم اعتماد "${req.tenant_name || req.tenant_slug}" وتفعيل المنشأة والاشتراك لمدة 30 يوماً`
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "فشل اعتماد الطلب";

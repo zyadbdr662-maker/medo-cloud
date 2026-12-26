@@ -2425,6 +2425,21 @@ export const PlatformFinanceTab: React.FC<{
     fetchExpenses();
   }, [fetchExpenses]);
 
+  useEffect(() => {
+    if (typeof document === "undefined" || !isExpenseModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevTouchAction = document.body.style.touchAction;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "auto";
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow === "hidden" ? "" : prevOverflow;
+      document.body.style.touchAction = prevTouchAction;
+      document.documentElement.style.overflow = prevHtmlOverflow === "hidden" ? "" : prevHtmlOverflow;
+    };
+  }, [isExpenseModalOpen]);
+
   // Calculations
   const totalRevenue = useMemo(() => {
     return payments
@@ -2590,14 +2605,18 @@ export const PlatformFinanceTab: React.FC<{
 
       {/* Add Expense Modal */}
       {isExpenseModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md p-6 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
               <h3 className="text-lg font-black text-white flex items-center gap-2">
                 <Plus className="w-5 h-5 text-rose-400" />
                 تسجيل مصروف تشغيلي جديد
               </h3>
-              <button onClick={() => setIsExpenseModalOpen(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setIsExpenseModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -3690,6 +3709,33 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const [rejectModalReq, setRejectModalReq] = useState<RegistrationRequest | null>(null);
   const [rejectRegReason, setRejectRegReason] = useState<string>("");
 
+  // طلبات التسجيل والاشتراك الجديدة من /marketing/signup (store_publish_requests)
+  interface StoreSignupRequestEnriched {
+    id: string | number;
+    tenant_slug: string;
+    tenant_name: string | null;
+    entity_type: string | null;
+    plan_type: string | null;
+    amount_usd: number | null;
+    status: string;
+    request_date: string | null;
+    created_at: string | null;
+    reviewed_date: string | null;
+    rejection_reason: string | null;
+    email: string | null;
+    phone: string | null;
+    address: string | null;
+    tenant_is_active: boolean | null;
+    subscription_status: string | null;
+    plan_name_ar: string | null;
+    plan_price_usd: number | null;
+  }
+  const [storeSignupRequests, setStoreSignupRequests] = useState<StoreSignupRequestEnriched[]>([]);
+  const [loadingStoreSignups, setLoadingStoreSignups] = useState<boolean>(false);
+  const [storeSignupBusyId, setStoreSignupBusyId] = useState<string | number | null>(null);
+  const [storeRejectTarget, setStoreRejectTarget] = useState<StoreSignupRequestEnriched | null>(null);
+  const [storeRejectReason, setStoreRejectReason] = useState<string>("");
+
   // بيانات المنشآت والاشتراكات
   const [subscriptions, setSubscriptions] = useState<SubscriptionItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -4609,6 +4655,328 @@ export const SuperAdminSubscriptions: React.FC = () => {
     }
   };
 
+  const fetchStoreSignupRequests = useCallback(async () => {
+    setLoadingStoreSignups(true);
+    try {
+      const [reqRes, tenantsRes, subsRes, plansRes] = await Promise.all([
+        supabase
+          .from("store_publish_requests")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("tenants")
+          .select("tenant_slug, name_ar, name_en, email, phone, address, is_active"),
+        supabase
+          .from("subscriptions")
+          .select("tenant_slug, plan_type, status")
+          .order("start_date", { ascending: false }),
+        supabase
+          .from("plan_configurations")
+          .select("plan_type, name_ar, price_usd, price"),
+      ]);
+
+      if (reqRes.error) {
+        if (reqRes.error.code !== "42P01") {
+          showToast("error", `تعذر جلب طلبات التسجيل الجديدة (store_publish_requests): ${reqRes.error.message}`);
+        }
+        setStoreSignupRequests([]);
+        return;
+      }
+
+      const tenantMap = new Map<string, any>();
+      (tenantsRes.data || []).forEach((t: any) => {
+        const key = String(t?.tenant_slug || "").trim().toLowerCase();
+        if (key) tenantMap.set(key, t);
+      });
+
+      const subMap = new Map<string, any>();
+      (subsRes.data || []).forEach((s: any) => {
+        const key = String(s?.tenant_slug || "").trim().toLowerCase();
+        if (key && !subMap.has(key)) subMap.set(key, s);
+      });
+
+      const planMap = new Map<string, any>();
+      (plansRes.data || []).forEach((p: any) => {
+        const key = String(p?.plan_type || "").trim().toLowerCase();
+        if (key) planMap.set(key, p);
+      });
+
+      const enriched: StoreSignupRequestEnriched[] = (reqRes.data || []).map((row: any) => {
+        const slugKey = String(row?.tenant_slug || "").trim().toLowerCase();
+        const t = tenantMap.get(slugKey);
+        const s = subMap.get(slugKey);
+        const resolvedPlan = String(row?.plan_type || s?.plan_type || "").trim();
+        const p = resolvedPlan ? planMap.get(resolvedPlan.toLowerCase()) : undefined;
+        const planPrice =
+          p && (p.price_usd != null || p.price != null) ? Number(p.price_usd ?? p.price) : null;
+        return {
+          id: row.id,
+          tenant_slug: String(row.tenant_slug || ""),
+          tenant_name: row.tenant_name || t?.name_ar || t?.name_en || row.tenant_slug || null,
+          entity_type: row.entity_type || null,
+          plan_type: resolvedPlan || null,
+          amount_usd: row.amount_usd != null ? Number(row.amount_usd) : planPrice,
+          status: String(row.status || "pending"),
+          request_date: row.request_date || null,
+          created_at: row.created_at || null,
+          reviewed_date: row.reviewed_date || null,
+          rejection_reason: row.rejection_reason || null,
+          email: t?.email || null,
+          phone: t?.phone || null,
+          address: t?.address || null,
+          tenant_is_active: typeof t?.is_active === "boolean" ? t.is_active : null,
+          subscription_status: s?.status || null,
+          plan_name_ar: p?.name_ar || null,
+          plan_price_usd: planPrice,
+        };
+      });
+
+      enriched.sort((a, b) => {
+        const ta = new Date(a.request_date || a.created_at || 0).getTime();
+        const tb = new Date(b.request_date || b.created_at || 0).getTime();
+        return tb - ta;
+      });
+
+      setStoreSignupRequests(enriched);
+    } catch (err: any) {
+      showToast("error", err?.message || "تعذر تحميل طلبات التسجيل الجديدة");
+    } finally {
+      setLoadingStoreSignups(false);
+    }
+  }, [showToast]);
+
+  const handleApproveStoreSignupRequest = async (req: StoreSignupRequestEnriched) => {
+    if (storeSignupBusyId !== null) return;
+    setStoreSignupBusyId(req.id);
+    try {
+      const nowIso = new Date().toISOString();
+      const expiresIso = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      const createUuid = (): string =>
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : generateSecureToken(32);
+
+      // 1) تحديث حالة الطلب في store_publish_requests
+      const { error: reqErr } = await supabase
+        .from("store_publish_requests")
+        .update({
+          status: "approved",
+          reviewed_date: nowIso,
+        })
+        .eq("id", req.id);
+
+      if (reqErr) {
+        throw new Error(`تعذر تحديث حالة الطلب: ${reqErr.message}`);
+      }
+
+      // 2) تفعيل الاشتراك لمدة 30 يوماً (أو إدراجه إذا لم يوجد)
+      const { data: updatedSubs, error: subErr } = await supabase
+        .from("subscriptions")
+        .update({
+          status: "active",
+          expires_at: expiresIso,
+        })
+        .eq("tenant_slug", req.tenant_slug)
+        .in("status", ["trial", "pending", "TRIAL", "PENDING"])
+        .select("id, plan_type, status");
+
+      if (subErr) {
+        throw new Error(`تم اعتماد الطلب لكن تعذر تحديث الاشتراك: ${subErr.message}`);
+      }
+
+      const defaultPlanByEntity: Record<string, string> = {
+        pharmacy: "pharmacy_SHOP",
+        pro_trader: "pro_trader_suite",
+        qat_farmer: "qat_farming_suite",
+        civil_defense: "civil_defense_suite",
+        tenant: "SHOP",
+      };
+      const resolvedPlanType =
+        updatedSubs?.[0]?.plan_type ||
+        req.plan_type ||
+        defaultPlanByEntity[(req.entity_type || "tenant").toLowerCase()] ||
+        "SHOP";
+
+      if (!updatedSubs || updatedSubs.length === 0) {
+        const { data: existingSub, error: existingSubErr } = await supabase
+          .from("subscriptions")
+          .select("id")
+          .eq("tenant_slug", req.tenant_slug)
+          .limit(1)
+          .maybeSingle();
+
+        if (existingSubErr) {
+          throw new Error(`تعذر التحقق من سجل الاشتراك: ${existingSubErr.message}`);
+        }
+
+        if (existingSub?.id) {
+          const { error: actErr } = await supabase
+            .from("subscriptions")
+            .update({
+              plan_type: resolvedPlanType,
+              status: "active",
+              expires_at: expiresIso,
+            })
+            .eq("id", existingSub.id);
+          if (actErr) throw new Error(`تعذر تفعيل الاشتراك: ${actErr.message}`);
+        } else {
+          const { error: insSubErr } = await supabase
+            .from("subscriptions")
+            .insert({
+              tenant_slug: req.tenant_slug,
+              plan_type: resolvedPlanType,
+              plan_id: resolvedPlanType,
+              status: "active",
+              start_date: nowIso,
+              expires_at: expiresIso,
+              billing_cycle: "monthly",
+            });
+          if (insSubErr) throw new Error(`تعذر إنشاء الاشتراك النشط: ${insSubErr.message}`);
+        }
+      }
+
+      // 3) تفعيل المنشأة في جدول tenants وضمان وجود access_token
+      const { data: tenantRow, error: tenantReadErr } = await supabase
+        .from("tenants")
+        .select("access_token")
+        .eq("tenant_slug", req.tenant_slug)
+        .maybeSingle();
+
+      if (tenantReadErr) {
+        throw new Error(`تعذر قراءة بيانات المنشأة: ${tenantReadErr.message}`);
+      }
+
+      const resolvedToken =
+        String((tenantRow as any)?.access_token || "").trim() || createUuid();
+
+      const { error: tenantUpdateErr } = await supabase
+        .from("tenants")
+        .update({
+          is_active: true,
+          access_token: resolvedToken,
+          updated_at: nowIso,
+        })
+        .eq("tenant_slug", req.tenant_slug);
+
+      if (tenantUpdateErr) {
+        throw new Error(`تعذر تفعيل المنشأة في tenants: ${tenantUpdateErr.message}`);
+      }
+
+      // 4) إدراج وحدات الباقة الناقصة في tenant_modules بشكل Idempotent
+      const { data: existingMods, error: modsReadErr } = await supabase
+        .from("tenant_modules")
+        .select("module_key")
+        .eq("tenant_slug", req.tenant_slug);
+
+      if (modsReadErr) {
+        throw new Error(`تعذر التحقق من وحدات المنشأة: ${modsReadErr.message}`);
+      }
+
+      const existingKeys = new Set(
+        (existingMods || []).map((m: any) => String(m?.module_key || "").trim()).filter(Boolean)
+      );
+
+      const { data: planCfgRow, error: planCfgErr } = await supabase
+        .from("plan_configurations")
+        .select("allowed_modules")
+        .eq("plan_type", resolvedPlanType)
+        .maybeSingle();
+
+      if (planCfgErr) {
+        throw new Error(`تعذر قراءة وحدات الباقة: ${planCfgErr.message}`);
+      }
+
+      let modulesList: string[] = [];
+      const rawAllowed = (planCfgRow as any)?.allowed_modules;
+      if (Array.isArray(rawAllowed)) {
+        modulesList = rawAllowed.map((m) => String(m || "").trim()).filter(Boolean);
+      } else if (typeof rawAllowed === "string" && rawAllowed.trim()) {
+        try {
+          const parsed = JSON.parse(rawAllowed);
+          if (Array.isArray(parsed)) {
+            modulesList = parsed.map((m) => String(m || "").trim()).filter(Boolean);
+          }
+        } catch {
+          modulesList = rawAllowed.split(",").map((m) => m.trim()).filter(Boolean);
+        }
+      }
+
+      const missingModules = Array.from(new Set(modulesList)).filter(
+        (k) => !existingKeys.has(k)
+      );
+
+      if (missingModules.length > 0) {
+        const rowsToInsert = missingModules.map((module_key) => ({
+          id: createUuid(),
+          tenant_slug: req.tenant_slug,
+          module_key,
+          is_enabled: true,
+        }));
+        const { error: modInsertErr } = await supabase
+          .from("tenant_modules")
+          .insert(rowsToInsert);
+        if (modInsertErr) {
+          throw new Error(`تعذر إدراج وحدات المنشأة: ${modInsertErr.message}`);
+        }
+      }
+
+      await logAudit(
+        "approve_store_signup",
+        `اعتماد وتفعيل طلب التسجيل (${req.tenant_name || req.tenant_slug} / ${req.tenant_slug}) بالباقة (${resolvedPlanType})`
+      );
+
+      showToast(
+        "success",
+        `✅ تم اعتماد وتفعيل "${req.tenant_name || req.tenant_slug}" لمدة 30 يوماً بنجاح`
+      );
+      await Promise.all([fetchStoreSignupRequests(), fetchData(), fetchPublishRequests()]);
+    } catch (err: any) {
+      showToast("error", err?.message || "فشل اعتماد طلب التسجيل");
+    } finally {
+      setStoreSignupBusyId(null);
+    }
+  };
+
+  const handleConfirmRejectStoreSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!storeRejectTarget || storeSignupBusyId !== null) return;
+    if (!storeRejectReason.trim()) {
+      showToast("error", "يرجى إدخال سبب الرفض");
+      return;
+    }
+
+    setStoreSignupBusyId(storeRejectTarget.id);
+    try {
+      const nowIso = new Date().toISOString();
+      const { error } = await supabase
+        .from("store_publish_requests")
+        .update({
+          status: "rejected",
+          rejection_reason: storeRejectReason.trim(),
+          reviewed_date: nowIso,
+        })
+        .eq("id", storeRejectTarget.id);
+
+      if (error) {
+        throw new Error(`تعذر رفض الطلب: ${error.message}`);
+      }
+
+      await logAudit(
+        "reject_store_signup",
+        `رفض طلب التسجيل (${storeRejectTarget.tenant_name || storeRejectTarget.tenant_slug}) - السبب: ${storeRejectReason.trim()}`
+      );
+
+      showToast("success", `تم رفض طلب "${storeRejectTarget.tenant_name || storeRejectTarget.tenant_slug}"`);
+      setStoreRejectTarget(null);
+      setStoreRejectReason("");
+      await Promise.all([fetchStoreSignupRequests(), fetchPublishRequests()]);
+    } catch (err: any) {
+      showToast("error", err?.message || "تعذر رفض الطلب");
+    } finally {
+      setStoreSignupBusyId(null);
+    }
+  };
+
   const fetchRegistrationRequests = useCallback(async () => {
     setLoadingRegistrations(true);
     try {
@@ -5086,21 +5454,57 @@ export const SuperAdminSubscriptions: React.FC = () => {
   useEffect(() => {
     fetchData();
     fetchRegistrationRequests();
+    fetchStoreSignupRequests();
     fetchPublishRequests();
-  }, [fetchData, fetchRegistrationRequests, fetchPublishRequests]);
+  }, [fetchData, fetchRegistrationRequests, fetchStoreSignupRequests, fetchPublishRequests]);
 
   useEffect(() => {
     if (activeMainTab === "private_tenants") {
       fetchPrivatePharmacies();
     } else if (activeMainTab === "registrations") {
       fetchRegistrationRequests();
+      fetchStoreSignupRequests();
     } else if (activeMainTab === "stores") {
       fetchStores();
       fetchPublishRequests();
     } else if (activeMainTab === "store_publish_requests") {
       fetchPublishRequests();
     }
-  }, [activeMainTab, fetchPrivatePharmacies, fetchRegistrationRequests, fetchStores, fetchPublishRequests]);
+  }, [activeMainTab, fetchPrivatePharmacies, fetchRegistrationRequests, fetchStoreSignupRequests, fetchStores, fetchPublishRequests]);
+
+  // قفل واستعادة تمرير الصفحة عند فتح أي نافذة منبثقة مخصصة في لوحة المالك
+  const isAnyOwnerCustomModalOpen = Boolean(
+    approveModalReq ||
+      rejectModalReq ||
+      storeRejectTarget ||
+      isAddModalOpen ||
+      manageModalOpen ||
+      isPaymentModalOpen ||
+      invoiceToPrint ||
+      selectedPaymentDetails ||
+      pharmacyPlanModal ||
+      pharmacyStatsModal ||
+      pharmacyDocsModal ||
+      customizingTenant
+  );
+
+  useEffect(() => {
+    if (typeof document === "undefined" || !isAnyOwnerCustomModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevTouchAction = document.body.style.touchAction;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+
+    document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "auto";
+    document.documentElement.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = prevOverflow === "hidden" ? "" : prevOverflow;
+      document.body.style.touchAction = prevTouchAction;
+      document.documentElement.style.overflow =
+        prevHtmlOverflow === "hidden" ? "" : prevHtmlOverflow;
+    };
+  }, [isAnyOwnerCustomModalOpen]);
 
   const handleApprovePayment = async (paymentId: string | number, tenantSlug: string, planType: string, billingCycle: string) => {
     if (!window.confirm(`هل أنت متأكد من اعتماد الدفعة وتمديد اشتراك (${tenantSlug})؟`)) return;
@@ -5872,10 +6276,30 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
     return { totalTenants, activeSubs, expiredTrials };
   }, [subscriptions]);
 
-  const pendingRegistrationsCount = useMemo(
-    () => registrationRequests.filter((r) => r.status === "PENDING").length,
-    [registrationRequests]
-  );
+  const pendingRegistrationsCount = useMemo(() => {
+    const legacyPending = registrationRequests.filter((r) => r.status === "PENDING").length;
+    const storePending = storeSignupRequests.filter(
+      (r) => String(r.status || "").toLowerCase() === "pending"
+    ).length;
+    return legacyPending + storePending;
+  }, [registrationRequests, storeSignupRequests]);
+
+  const filteredStoreSignupRequests = useMemo(() => {
+    const q = regSearch.trim().toLowerCase();
+    return storeSignupRequests.filter((req) => {
+      const upperStatus = String(req.status || "pending").toUpperCase();
+      const matchStatus = regStatusFilter === "ALL" || upperStatus === regStatusFilter;
+      if (!matchStatus) return false;
+      if (!q) return true;
+      return (
+        String(req.tenant_name || "").toLowerCase().includes(q) ||
+        req.tenant_slug.toLowerCase().includes(q) ||
+        String(req.email || "").toLowerCase().includes(q) ||
+        String(req.phone || "").toLowerCase().includes(q) ||
+        String(req.plan_type || "").toLowerCase().includes(q)
+      );
+    });
+  }, [storeSignupRequests, regStatusFilter, regSearch]);
 
   const filteredRegistrationRequests = useMemo(() => {
     const q = regSearch.trim().toLowerCase();
@@ -7755,11 +8179,12 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       {activeMainTab === "users_roles" && (
         <UnifiedUsersRolesView
           isOwnerMode
+          onUsersChanged={() => void fetchData()}
           tenantOptions={Array.from(
             [
               ...subscriptions.map((s) => ({
                 slug: String(s.tenant_slug || "").trim().toLowerCase(),
-                name: String(s.tenant_name || s.tenant_slug || "").trim(),
+                name: String((s as any).tenant_name || s.tenant_slug || "").trim(),
               })),
               ...privatePharmacies.map((ph) => ({
                 slug: String(ph.tenant_slug || "").trim().toLowerCase(),
@@ -7806,12 +8231,23 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
               )}
               <button
                 type="button"
-                onClick={fetchRegistrationRequests}
-                disabled={loadingRegistrations}
+                onClick={() => {
+                  void fetchRegistrationRequests();
+                  void fetchStoreSignupRequests();
+                }}
+                disabled={loadingRegistrations || loadingStoreSignups}
                 className="px-4 py-2 rounded-xl bg-[#071324] border border-[#1E3A5F] text-slate-200 hover:text-white text-xs font-bold flex items-center gap-2 cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingRegistrations ? "animate-spin text-amber-400" : ""}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingRegistrations || loadingStoreSignups ? "animate-spin text-amber-400" : ""}`} />
                 <span>تحديث الطلبات</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMainTab("app_distribution")}
+                className="px-4 py-2 rounded-xl bg-[#C9A227] hover:bg-amber-400 text-[#0A192F] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>اعتماد وتوزيع التطبيقات</span>
               </button>
             </div>
           </div>
@@ -7873,6 +8309,170 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                     : "مرفوض"}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* طلبات التسجيل الجديدة من نموذج التسجيل الموحد (store_publish_requests) */}
+          <div className="bg-[#112240] border border-[#C9A227]/35 rounded-3xl overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 bg-[#071324] border-b border-[#1E3A5F] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#C9A227]" />
+                <h3 className="text-sm font-black text-white">
+                  طلبات التسجيل والاشتراك المباشر (/marketing/signup)
+                </h3>
+                <span className="px-2 py-0.5 rounded-lg bg-[#C9A227]/15 text-[#C9A227] border border-[#C9A227]/35 text-[11px] font-bold tabular-nums">
+                  {filteredStoreSignupRequests.length}
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                تظهر الطلبات فوراً بالأحدث أولاً وتُفعّل في التوزيع تلقائياً عند الاعتماد
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs">
+                <thead>
+                  <tr className="bg-[#0A192F] text-slate-400 border-b border-[#1E3A5F] text-[11px]">
+                    <th className="py-3.5 px-4 font-bold">المنشأة والمعرّف</th>
+                    <th className="py-3.5 px-4 font-bold">النظام / النوع</th>
+                    <th className="py-3.5 px-4 font-bold">التواصل</th>
+                    <th className="py-3.5 px-4 font-bold">الباقة والمبلغ</th>
+                    <th className="py-3.5 px-4 font-bold">الحالة</th>
+                    <th className="py-3.5 px-4 font-bold text-center">الإجراءات</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1E3A5F]/60">
+                  {loadingStoreSignups ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400 font-bold">
+                        جاري تحميل طلبات التسجيل الواردة...
+                      </td>
+                    </tr>
+                  ) : filteredStoreSignupRequests.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400 font-bold">
+                        لا توجد طلبات واردة في store_publish_requests مطابقة للفلتر الحالي.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredStoreSignupRequests.map((req) => {
+                      const statusLower = String(req.status || "pending").toLowerCase();
+                      const isPending = statusLower === "pending";
+                      const isBusy = storeSignupBusyId === req.id;
+                      const entityLabels: Record<string, string> = {
+                        tenant: "🏢 منشأة عامة",
+                        pharmacy: "💊 صيدلية",
+                        pro_trader: "🏪 تاجر محترف",
+                        qat_farmer: "🌿 مزارع قات",
+                        civil_defense: "🛡️ الإنذار المدني",
+                      };
+                      const entityBadge =
+                        entityLabels[(req.entity_type || "tenant").toLowerCase()] ||
+                        req.entity_type ||
+                        "🏢 منشأة عامة";
+
+                      return (
+                        <tr key={`spr-${req.id}`} className="hover:bg-[#162D50] transition">
+                          <td className="py-3.5 px-4">
+                            <div className="font-black text-white text-sm">
+                              {req.tenant_name || req.tenant_slug}
+                            </div>
+                            <div className="text-[11px] font-mono text-amber-300" dir="ltr">
+                              {req.tenant_slug}
+                            </div>
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                              {req.request_date || req.created_at
+                                ? new Date(req.request_date || req.created_at || "").toLocaleString("ar-YE")
+                                : "-"}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span className="inline-block px-2.5 py-1 rounded-lg bg-[#071324] border border-[#1E3A5F] text-slate-200 font-bold text-[11px]">
+                              {entityBadge}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="text-[11px] text-blue-300 font-mono">
+                              {req.email || "—"}
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-mono" dir="ltr">
+                              {req.phone || "—"}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="font-bold text-white">
+                              {req.plan_name_ar || req.plan_type || "—"}
+                            </div>
+                            <div className="text-[11px] font-mono text-emerald-400 font-bold">
+                              {req.amount_usd != null ? `$${Number(req.amount_usd).toFixed(0)} / شهر` : "—"}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span
+                              className={`inline-block px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                                isPending
+                                  ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                                  : statusLower === "approved"
+                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                  : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                              }`}
+                            >
+                              {isPending
+                                ? "قيد الانتظار"
+                                : statusLower === "approved"
+                                ? "معتمد ومفعّل"
+                                : "مرفوض"}
+                            </span>
+                            {req.rejection_reason && statusLower === "rejected" && (
+                              <div className="text-[10px] text-rose-300 mt-1 max-w-[180px] truncate">
+                                {req.rejection_reason}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-center">
+                            {isPending ? (
+                              <div className="flex items-center justify-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isBusy || storeSignupBusyId !== null}
+                                  onClick={() => void handleApproveStoreSignupRequest(req)}
+                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>{isBusy ? "جاري التفعيل..." : "✅ اعتماد وتفعيل"}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy || storeSignupBusyId !== null}
+                                  onClick={() => {
+                                    setStoreRejectTarget(req);
+                                    setStoreRejectReason("");
+                                  }}
+                                  className="px-3 py-1.5 bg-rose-600/80 hover:bg-rose-600 text-white rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  <span>❌ رفض</span>
+                                </button>
+                              </div>
+                            ) : statusLower === "approved" ? (
+                              <button
+                                type="button"
+                                onClick={() => setActiveMainTab("app_distribution")}
+                                className="px-3 py-1.5 bg-[#071324] hover:bg-slate-800 border border-[#C9A227]/40 text-[#C9A227] rounded-xl font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>عرض في التوزيع</span>
+                              </button>
+                            ) : (
+                              <span className="text-slate-500 text-[11px]">مرفوض</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -7998,10 +8598,67 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </div>
       )}
 
+      {/* Modal: رفض طلب التسجيل الجديد (store_publish_requests) */}
+      {storeRejectTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
+              <h3 className="text-base font-black text-white">
+                رفض طلب ({storeRejectTarget.tenant_name || storeRejectTarget.tenant_slug})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setStoreRejectTarget(null)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmRejectStoreSignup} className="space-y-4 text-xs">
+              <div>
+                <label className="font-bold text-slate-300 block mb-1.5">سبب الرفض *</label>
+                <textarea
+                  rows={3}
+                  value={storeRejectReason}
+                  onChange={(e) => setStoreRejectReason(e.target.value)}
+                  placeholder="أدخل سبب رفض الطلب..."
+                  className="w-full bg-[#071324] border border-[#1E3A5F] rounded-xl p-3 text-white focus:outline-none focus:border-rose-500"
+                  required
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={storeSignupBusyId === storeRejectTarget.id}
+                  className="flex-1 py-3 bg-rose-600 hover:bg-rose-500 text-white font-black rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {storeSignupBusyId === storeRejectTarget.id ? "جاري الرفض..." : "تأكيد رفض الطلب"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStoreRejectTarget(null)}
+                  className="px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Modal: اعتماد طلب التسجيل وإنشاء المنشأة + الاشتراك */}
       {approveModalReq && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
               <h3 className="text-base font-black text-white flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400" />
@@ -8117,8 +8774,12 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
 
       {/* Modal: رفض طلب التسجيل */}
       {rejectModalReq && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
               <h3 className="text-base font-black text-white">
                 رفض طلب التسجيل ({rejectModalReq.requestNumber})
@@ -8170,14 +8831,18 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           Modal: تسجيل منشأة جديدة
           ======================================================== */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md p-6 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
               <h3 className="text-lg font-black text-white flex items-center gap-2">
                 <PlusCircle className="w-5 h-5 text-emerald-400" />
                 تسجيل منشأة جديدة
               </h3>
-              <button onClick={() => setIsAddModalOpen(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setIsAddModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -8332,8 +8997,12 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           Modal: إدارة موظفي المنشأة بنقاط FUE
           ======================================================== */}
       {manageModalOpen && activeTenant && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-3xl p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-3xl p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-4 mb-4">
               <div>
                 <h3 className="text-base sm:text-lg font-black text-white">
@@ -8363,7 +9032,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>معاينة النظام</span>
                 </a>
-                <button onClick={() => setManageModalOpen(false)} className="text-slate-400 hover:text-white p-2">
+                <button type="button" onClick={() => setManageModalOpen(false)} className="text-slate-400 hover:text-white p-2 cursor-pointer">
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -8498,14 +9167,18 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           Modal: تسجيل دفعة جديدة
           ======================================================== */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md p-6 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
               <h3 className="text-lg font-black text-white flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-emerald-400" />
                 تسجيل دفعة واشتراك جديد
               </h3>
-              <button onClick={() => setIsPaymentModalOpen(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setIsPaymentModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -8675,8 +9348,12 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           Modal: معاينة وطباعة الفاتورة الرسمية (SAP Fiori)
           ======================================================== */}
       {invoiceToPrint && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#071324] border border-amber-500/40 rounded-3xl w-full max-w-2xl p-6 sm:p-8 shadow-2xl text-right relative">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain"
+        >
+          <div className="bg-[#071324] border border-amber-500/40 rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain p-6 sm:p-8 shadow-2xl text-right relative">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-4 mb-6 print:hidden">
               <div className="flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-[#C9A227]" />
@@ -8684,6 +9361,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => universalPrint("official-tax-invoice")}
                   className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition cursor-pointer"
                 >
@@ -8691,6 +9369,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   <span>طباعة الآن (Print)</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setInvoiceToPrint(null)}
                   className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl transition cursor-pointer"
                 >
@@ -8779,11 +9458,17 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
 
       {/* 🟢 نافذة عرض تفاصيل الدفع المنبثقة */}
       {selectedPaymentDetails && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4" dir="rtl">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-6 max-w-md w-full shadow-2xl relative animate-fadeIn">
-            <button 
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4"
+          dir="rtl"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto overscroll-contain shadow-2xl relative animate-fadeIn">
+            <button
+              type="button"
               onClick={() => setSelectedPaymentDetails(null)}
-              className="absolute top-4 left-4 text-slate-400 hover:text-white bg-slate-800 w-8 h-8 rounded-full flex items-center justify-center transition"
+              className="absolute top-4 left-4 text-slate-400 hover:text-white bg-slate-800 w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer"
             >
               ✕
             </button>
@@ -8850,8 +9535,13 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           Modal: إدارة باقة المنشأة
           ======================================================== */}
       {pharmacyPlanModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md p-6 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          dir="rtl"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
               <h3 className="text-base font-black text-white flex items-center gap-2">
                 <Package className="w-5 h-5 text-amber-400" />
@@ -8912,8 +9602,13 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           Modal: عرض إحصائيات المنشأة المعزولة
           ======================================================== */}
       {pharmacyStatsModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-lg p-6 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          dir="rtl"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
               <div>
                 <h3 className="text-base font-black text-white flex items-center gap-2">
@@ -8983,8 +9678,13 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           Modal: وثائق وإثباتات الدفع الخاصة بالمنشأة
           ======================================================== */}
       {pharmacyDocsModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto" dir="rtl">
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-3xl p-6 shadow-2xl my-6">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          dir="rtl"
+        >
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-3xl max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl my-6">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E3A5F] pb-4 mb-5">
               <div>
                 <h3 className="text-lg font-black text-white flex items-center gap-2">
@@ -9216,10 +9916,12 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           ======================================================== */}
       {customizingTenant && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto touch-pan-y"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
-          <div className="bg-[#112240] border border-indigo-500/40 rounded-3xl w-full max-w-4xl p-5 sm:p-6 shadow-2xl my-auto">
+          <div className="bg-[#112240] border border-indigo-500/40 rounded-3xl w-full max-w-4xl max-h-[90vh] overflow-y-auto overscroll-contain p-5 sm:p-6 shadow-2xl my-auto">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E3A5F] pb-4 mb-4">
               <div>
                 <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
@@ -9271,7 +9973,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                 جاري تحميل تخصيصات المنشأة...
               </div>
             ) : (
-              <div className="max-h-[55vh] overflow-y-auto touch-pan-y pr-1 space-y-4">
+              <div className="max-h-[55vh] overflow-y-auto overscroll-contain pr-1 space-y-4">
                 {Array.from(
                   ERP_MODULES_CATALOG.reduce((acc, item) => {
                     const q = tenantOverrideSearch.trim().toLowerCase();

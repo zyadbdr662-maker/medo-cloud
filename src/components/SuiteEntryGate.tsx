@@ -67,7 +67,7 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
   return (
     <div
       dir="rtl"
-      className="min-h-screen w-full bg-[#0A192F] text-white flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif] overflow-y-auto overflow-x-hidden"
+      className="min-h-screen w-full bg-[#0A192F] text-white flex items-center justify-center p-4 sm:p-6 font-['Cairo','Tajawal',sans-serif] overflow-x-hidden"
     >
       <div className="w-full max-w-md bg-[#112240] border-2 border-[#C9A227]/45 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6 text-center">
         {/* Product Logo & Title */}

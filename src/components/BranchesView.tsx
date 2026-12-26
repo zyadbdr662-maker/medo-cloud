@@ -37,6 +37,7 @@ import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { formatMoney } from "../services/erpStorage";
 import { useActiveBranch } from "../hooks/useActiveBranch";
+import { PLANS_CONFIG, normalizePlanKey } from "../config/plans";
 import { Branch, Invoice, JournalEntry, CurrencyCode } from "../types/erp";
 
 interface BranchWithLink extends Branch {
@@ -78,6 +79,20 @@ const normalizeRoleValue = (raw: unknown): BranchRoleType => {
     return val;
   }
   return "cashier";
+};
+
+const mapBranchRoleToTenantRole = (role: BranchRoleType): string => {
+  switch (role) {
+    case "branch_manager":
+      return "branch_manager";
+    case "branch_accountant":
+      return "branch_accountant";
+    case "branch_viewer":
+      return "viewer";
+    case "cashier":
+    default:
+      return "cashier";
+  }
 };
 
 const generateBranchToken = (): string => {
@@ -625,6 +640,60 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
           return;
         }
       } else {
+        // التحقق من حد المستخدمين في الباقة إذا كان البريد جديداً على المنشأة
+        const { data: existingTenantUser } = await supabase
+          .from("tenant_users")
+          .select("id")
+          .eq("tenant_slug", activeSlug)
+          .eq("email", cleanEmail)
+          .maybeSingle();
+
+        if (!existingTenantUser?.id) {
+          const [{ data: subRow }, { count: currentUsersCount }] = await Promise.all([
+            supabase
+              .from("subscriptions")
+              .select("plan_type")
+              .eq("tenant_slug", activeSlug)
+              .order("start_date", { ascending: false })
+              .limit(1)
+              .maybeSingle(),
+            supabase
+              .from("tenant_users")
+              .select("id", { count: "exact", head: true })
+              .eq("tenant_slug", activeSlug),
+          ]);
+
+          const planKeyRaw = String((subRow as any)?.plan_type || "TRIAL").trim();
+          let maxUsers = PLANS_CONFIG[normalizePlanKey(planKeyRaw)]?.maxUsers ?? 2;
+
+          const { data: planCfg } = await supabase
+            .from("plan_configurations")
+            .select("*")
+            .eq("plan_type", planKeyRaw)
+            .maybeSingle();
+
+          if (planCfg && typeof (planCfg as any).max_users === "number" && (planCfg as any).max_users > 0) {
+            maxUsers = Number((planCfg as any).max_users);
+          } else if (planKeyRaw.toLowerCase() === "pharmacy_shop") {
+            maxUsers = PLANS_CONFIG.SHOP.maxUsers;
+          } else if (planKeyRaw.toLowerCase() === "pharmacy_basic") {
+            maxUsers = PLANS_CONFIG.BASIC.maxUsers;
+          } else if (planKeyRaw.toLowerCase() === "pharmacy_pro") {
+            maxUsers = PLANS_CONFIG.PRO.maxUsers;
+          } else if (planKeyRaw.toLowerCase() === "pharmacy_enterprise") {
+            maxUsers = PLANS_CONFIG.ENTERPRISE.maxUsers;
+          }
+
+          const used = Number(currentUsersCount || 0);
+          if (used >= maxUsers) {
+            setTeamFeedback({
+              type: "error",
+              message: `تم بلوغ الحد الأقصى للمستخدمين المسموح به في الباقة (${used} / ${maxUsers}). يرجى ترقية الباقة أولاً.`,
+            });
+            return;
+          }
+        }
+
         const payload = {
           tenant_slug: activeSlug,
           branch_id: teamModalBranch.id,
@@ -658,11 +727,18 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         }
       }
 
+      // مزامنة الدور مع tenant_users لنفس المنشأة إن وُجد المستخدم
+      await supabase
+        .from("tenant_users")
+        .update({ role: mapBranchRoleToTenantRole(newMemberRole) })
+        .eq("tenant_slug", activeSlug)
+        .eq("email", cleanEmail);
+
       setNewMemberEmail("");
       await fetchTeamForBranch(teamModalBranch.id);
       setTeamFeedback({
         type: "success",
-        message: `✅ تم إضافة الموظف لفرع ${teamModalBranch.nameAr}`,
+        message: `✅ تم إضافة الموظف لفرع ${teamModalBranch.nameAr} ومزامنة الصلاحية`,
       });
     } catch (err: any) {
       setTeamFeedback({
@@ -674,7 +750,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
     }
   };
 
-  // تغيير دور موظف داخل الفرع
+  // تغيير دور موظف داخل الفرع ومزامنته مع tenant_users
   const handleChangeMemberRole = async (
     member: BranchUserRecord,
     nextRole: BranchRoleType
@@ -698,10 +774,16 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         return;
       }
 
+      await supabase
+        .from("tenant_users")
+        .update({ role: mapBranchRoleToTenantRole(nextRole) })
+        .eq("tenant_slug", activeSlug)
+        .eq("email", member.user_email.trim().toLowerCase());
+
       await fetchTeamForBranch(teamModalBranch.id);
       setTeamFeedback({
         type: "success",
-        message: `تم تحديث دور "${member.user_email}" بنجاح.`,
+        message: `تم تحديث ومزامنة دور "${member.user_email}" بنجاح.`,
       });
     } catch (err: any) {
       setTeamFeedback({

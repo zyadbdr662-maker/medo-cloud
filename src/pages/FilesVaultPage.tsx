@@ -627,7 +627,7 @@ export const FilesVaultPage: React.FC = () => {
     return (
       <div
         dir="rtl"
-        className="min-h-dvh w-full bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
+        className="min-h-screen w-full bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
       >
         <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl p-8 max-w-md w-full text-center shadow-2xl">
           <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-[#0A192F] border border-[#C9A227]/40 flex items-center justify-center">
@@ -644,7 +644,7 @@ export const FilesVaultPage: React.FC = () => {
     return (
       <div
         dir="rtl"
-        className="min-h-dvh w-full bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
+        className="min-h-screen w-full bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
       >
         <div className="bg-[#112240] border border-rose-500/40 rounded-2xl p-8 max-w-md w-full text-center shadow-2xl">
           <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center">
@@ -666,7 +666,7 @@ export const FilesVaultPage: React.FC = () => {
     return (
       <div
         dir="rtl"
-        className="min-h-dvh w-full bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
+        className="min-h-screen w-full bg-[#0A192F] text-slate-100 flex items-center justify-center p-4 font-['Cairo','Tajawal',sans-serif]"
       >
         <form
           onSubmit={handlePinVerify}
@@ -1820,8 +1820,8 @@ export const FilesVaultPage: React.FC = () => {
 
       {/* Preview Modal */}
       {previewState && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain" role="dialog" aria-modal="true">
+          <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto overscroll-contain flex flex-col shadow-2xl my-auto">
             <div className="px-5 py-3.5 border-b border-[#1E3A8A] flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-white truncate">

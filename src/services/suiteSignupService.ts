@@ -482,7 +482,7 @@ export async function createIndependentTenant(
       nowDate.getTime() + 14 * 24 * 60 * 60 * 1000
     ).toISOString();
 
-    // 5) INSERT tenants
+    // 5) INSERT tenants (تظل المنشأة غير مفعلة حتى اعتمادها من بوابة المالك)
     const { error: tenantErr } = await supabase.from('tenants').insert({
       tenant_slug: tenantSlug,
       name_ar: cleanName,
@@ -493,7 +493,7 @@ export async function createIndependentTenant(
       logo_url: logoUrl,
       current_points: 0,
       max_points: 0,
-      is_active: true,
+      is_active: false,
       module_overrides: {},
     });
 
@@ -532,10 +532,10 @@ export async function createIndependentTenant(
       return { success: false, error: `تعذر تسجيل المالك: ${userErr.message}` };
     }
 
-    // 8) قراءة allowed_modules ديناميكياً من plan_configurations وإدراجها في tenant_modules
+    // 8) قراءة allowed_modules والسعر ديناميكياً من plan_configurations وإدراجها في tenant_modules
     const { data: planConfig, error: planConfigErr } = await supabase
       .from('plan_configurations')
-      .select('allowed_modules')
+      .select('allowed_modules, price_usd, price')
       .eq('plan_type', planType)
       .maybeSingle();
 
@@ -605,15 +605,36 @@ export async function createIndependentTenant(
       return { success: false, error: `تعذر تهيئة رصيد النقاط: ${balanceErr.message}` };
     }
 
-    // 10) INSERT store_publish_requests
-    const { error: reqErr } = await supabase.from('store_publish_requests').insert({
+    // 10) INSERT store_publish_requests مع السعر الفعلي والباقة المطلوبة
+    const rawPlanPrice = Number((planConfig as any)?.price_usd ?? (planConfig as any)?.price);
+    const resolvedAmountUsd =
+      Number.isFinite(rawPlanPrice) && rawPlanPrice >= 0
+        ? rawPlanPrice
+        : SUITE_PRODUCT_META[suiteType]?.priceUsd || 5;
+
+    const publishReqBase = {
       tenant_slug: tenantSlug,
       tenant_name: cleanName,
       status: 'pending',
       request_date: nowIso,
-      amount_usd: SUITE_PRODUCT_META[suiteType]?.priceUsd || 5,
+      amount_usd: resolvedAmountUsd,
       entity_type: suiteType,
-    });
+    };
+
+    let { error: reqErr } = await supabase
+      .from('store_publish_requests')
+      .insert({ ...publishReqBase, plan_type: planType });
+
+    if (
+      reqErr &&
+      (String(reqErr.code || '') === '42703' ||
+        String(reqErr.code || '') === 'PGRST204' ||
+        String(reqErr.message || '').toLowerCase().includes('plan_type'))
+    ) {
+      const retry = await supabase.from('store_publish_requests').insert(publishReqBase);
+      reqErr = retry.error;
+    }
+
     if (reqErr) {
       return { success: false, error: `تعذر تسجيل طلب المراجعة: ${reqErr.message}` };
     }

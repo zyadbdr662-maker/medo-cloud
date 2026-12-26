@@ -24,7 +24,9 @@ import { supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import { WindowModal } from "./ui/WindowModal";
 import { BackButton } from "./common/BackButton";
-import { ERP_MODULES_CATALOG } from "../config/plans";
+import { ERP_MODULES_CATALOG, PLANS_CONFIG, normalizePlanKey } from "../config/plans";
+
+export const ALL_TENANTS_KEY = "__ALL__";
 
 export type UnifiedTab = "USERS" | "ROLES" | "BRANCHES";
 export type UnifiedRoleCode =
@@ -61,6 +63,7 @@ interface TenantUserRow {
 
 interface BranchRow {
   id: string;
+  tenant_slug?: string;
   branch_name: string;
   branch_code?: string | null;
   is_active: boolean;
@@ -261,6 +264,29 @@ function parseModulesArray(val: unknown): string[] | null {
   return null;
 }
 
+function mapUnifiedRoleToBranchRole(role: UnifiedRoleCode): string {
+  switch (role) {
+    case "admin":
+    case "branch_manager":
+      return "branch_manager";
+    case "branch_accountant":
+      return "branch_accountant";
+    case "viewer":
+      return "branch_viewer";
+    case "cashier":
+    default:
+      return "cashier";
+  }
+}
+
+function mapBranchRoleToUnifiedRole(branchRole: string): UnifiedRoleCode {
+  const clean = String(branchRole || "").trim().toLowerCase();
+  if (clean === "branch_manager") return "branch_manager";
+  if (clean === "branch_accountant") return "branch_accountant";
+  if (clean === "branch_viewer" || clean === "viewer") return "viewer";
+  return "cashier";
+}
+
 function isMissingColumnError(err: any): boolean {
   const code = String(err?.code || "");
   const msg = String(err?.message || "").toLowerCase();
@@ -281,8 +307,8 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
     if (initialTenantSlug && initialTenantSlug.trim()) {
       return initialTenantSlug.trim().toLowerCase();
     }
-    if (isOwnerMode && tenantOptions.length > 0) {
-      return tenantOptions[0].slug.trim().toLowerCase();
+    if (isOwnerMode) {
+      return ALL_TENANTS_KEY;
     }
     return resolveDefaultSlug();
   });
@@ -307,8 +333,10 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
   // تبويب 1: المستخدمون
   const [userSearch, setUserSearch] = useState<string>("");
+  const [roleFilter, setRoleFilter] = useState<"ALL" | UnifiedRoleCode>("ALL");
   const [isUserModalOpen, setIsUserModalOpen] = useState<boolean>(false);
   const [editingUser, setEditingUser] = useState<TenantUserRow | null>(null);
+  const [formTenantSlug, setFormTenantSlug] = useState<string>("");
   const [formName, setFormName] = useState<string>("");
   const [formEmail, setFormEmail] = useState<string>("");
   const [formPassword, setFormPassword] = useState<string>("");
@@ -320,11 +348,13 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
   // تبويب 2: الأدوار
   const [selectedRoleCode, setSelectedRoleCode] = useState<UnifiedRoleCode>("branch_manager");
+  const [roleTargetTenantSlug, setRoleTargetTenantSlug] = useState<string>("");
   const [isSavingRole, setIsSavingRole] = useState<boolean>(false);
 
   // تبويب 3: ربط الفروع
   const [branchFilterId, setBranchFilterId] = useState<string>("");
   const [linkEmailSearch, setLinkEmailSearch] = useState<string>("");
+  const [newLinkTenantSlug, setNewLinkTenantSlug] = useState<string>("");
   const [newLinkEmail, setNewLinkEmail] = useState<string>("");
   const [newLinkBranchId, setNewLinkBranchId] = useState<string>("");
   const [newLinkRole, setNewLinkRole] = useState<string>("cashier");
@@ -332,16 +362,10 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
   const [busyLinkId, setBusyLinkId] = useState<string | null>(null);
   const [confirmDeleteLinkId, setConfirmDeleteLinkId] = useState<string | null>(null);
 
-  // تحديث قائمة المنشآت في وضع المالك
-  useEffect(() => {
-    if (Array.isArray(tenantOptions) && tenantOptions.length > 0) {
-      setAvailableTenants(tenantOptions);
-      if (!activeSlug || (isOwnerMode && !tenantOptions.some((t) => t.slug === activeSlug))) {
-        setActiveSlug(tenantOptions[0].slug.trim().toLowerCase());
-      }
-      return;
-    }
+  const isAllTenantsView = isOwnerMode && activeSlug === ALL_TENANTS_KEY;
 
+  // تحديث قائمة المنشآت في وضع المالك من الجدول الصحيح (tenant_slug, name_ar)
+  useEffect(() => {
     if (!isOwnerMode) return;
 
     let mounted = true;
@@ -349,23 +373,43 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       try {
         const { data, error } = await supabase
           .from("tenants")
-          .select("slug, name")
-          .order("name", { ascending: true });
+          .select("tenant_slug, name_ar, name_en")
+          .order("name_ar", { ascending: true });
 
-        if (!mounted || error || !Array.isArray(data)) return;
-        const mapped: TenantPickerOption[] = data
-          .map((t: any) => ({
-            slug: String(t?.slug || "").trim().toLowerCase(),
-            name: String(t?.name || t?.slug || "").trim(),
-          }))
-          .filter((t) => Boolean(t.slug));
+        if (!mounted) return;
+        const dbTenants: TenantPickerOption[] =
+          !error && Array.isArray(data)
+            ? data
+                .map((t: any) => ({
+                  slug: String(t?.tenant_slug || t?.slug || "").trim().toLowerCase(),
+                  name: String(t?.name_ar || t?.name_en || t?.tenant_slug || "").trim(),
+                }))
+                .filter((t) => Boolean(t.slug))
+            : [];
 
-        if (mapped.length > 0) {
-          setAvailableTenants(mapped);
-          if (!activeSlug) setActiveSlug(mapped[0].slug);
+        const mergedMap = new Map<string, TenantPickerOption>();
+        dbTenants.forEach((item) => {
+          if (!mergedMap.has(item.slug)) mergedMap.set(item.slug, item);
+        });
+        (tenantOptions || []).forEach((item) => {
+          const cleanSlug = String(item?.slug || "").trim().toLowerCase();
+          if (cleanSlug && !mergedMap.has(cleanSlug)) {
+            mergedMap.set(cleanSlug, { slug: cleanSlug, name: item.name || cleanSlug });
+          }
+        });
+
+        const mergedList = Array.from(mergedMap.values());
+        if (mergedList.length > 0) {
+          setAvailableTenants(mergedList);
+          setRoleTargetTenantSlug((prev) => prev || mergedList[0].slug);
+          setNewLinkTenantSlug((prev) => prev || mergedList[0].slug);
+        } else if (Array.isArray(tenantOptions) && tenantOptions.length > 0) {
+          setAvailableTenants(tenantOptions);
         }
       } catch {
-        // تجاهل الخطأ والاعتماد على المنشأة الافتراضية
+        if (Array.isArray(tenantOptions) && tenantOptions.length > 0) {
+          setAvailableTenants(tenantOptions);
+        }
       }
     };
 
@@ -373,34 +417,54 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, [isOwnerMode, tenantOptions, activeSlug]);
+  }, [isOwnerMode, tenantOptions]);
 
-  // جلب بيانات المنشأة المحددة (مستخدمون + أدوار + فروع + branch_users)
+  // جلب بيانات المنشأة المحددة أو جميع المنشآت (مستخدمون + أدوار + فروع + branch_users)
   const fetchAllTenantAccessData = useCallback(async () => {
     const slug = activeSlug.trim().toLowerCase();
     if (!slug) return;
+    const fetchAll = isOwnerMode && slug === ALL_TENANTS_KEY;
+    const roleSlug = fetchAll
+      ? (roleTargetTenantSlug || availableTenants[0]?.slug || "").trim().toLowerCase()
+      : slug;
 
     setIsLoading(true);
     try {
+      const usersQuery = fetchAll
+        ? supabase.from("tenant_users").select("*").order("created_at", { ascending: false })
+        : supabase
+            .from("tenant_users")
+            .select("*")
+            .eq("tenant_slug", slug)
+            .order("created_at", { ascending: false });
+
+      const branchesQuery = fetchAll
+        ? supabase.from("branches").select("id, tenant_slug, branch_name, branch_code, is_active")
+        : supabase
+            .from("branches")
+            .select("id, tenant_slug, branch_name, branch_code, is_active")
+            .eq("tenant_slug", slug);
+
+      const branchUsersQuery = fetchAll
+        ? supabase.from("branch_users").select("*").order("created_at", { ascending: false })
+        : supabase
+            .from("branch_users")
+            .select("*")
+            .eq("tenant_slug", slug)
+            .order("created_at", { ascending: false });
+
+      const rolePermsPromise = roleSlug
+        ? supabase
+            .from("role_permissions")
+            .select("role_name, allowed_modules")
+            .eq("tenant_slug", roleSlug)
+        : Promise.resolve({ data: [], error: null });
+
       const [usersRes, branchesRes, branchUsersRes, rolePermsRes] = await Promise.allSettled([
-        supabase
-          .from("tenant_users")
-          .select("*")
-          .eq("tenant_slug", slug)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("branches")
-          .select("id, branch_name, branch_code, is_active")
-          .eq("tenant_slug", slug),
-        supabase
-          .from("branch_users")
-          .select("*")
-          .eq("tenant_slug", slug)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("role_permissions")
-          .select("role_name, allowed_modules")
-          .eq("tenant_slug", slug),
+        usersQuery,
+        branchesQuery,
+        branchUsersQuery,
+        rolePermsPromise,
       ]);
 
       // 1. المستخدمون
@@ -411,7 +475,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       ) {
         const mappedUsers: TenantUserRow[] = usersRes.value.data.map((u: any) => ({
           id: String(u.id),
-          tenant_slug: String(u.tenant_slug || slug),
+          tenant_slug: String(u.tenant_slug || slug).trim().toLowerCase(),
           name: String(u.name || u.email || "مستخدم"),
           email: String(u.email || ""),
           role: String(u.role || "cashier"),
@@ -435,6 +499,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       ) {
         const mappedBranches: BranchRow[] = branchesRes.value.data.map((b: any) => ({
           id: String(b.id),
+          tenant_slug: b.tenant_slug ? String(b.tenant_slug).trim().toLowerCase() : undefined,
           branch_name: String(b.branch_name || b.branch_code || b.id),
           branch_code: b.branch_code ? String(b.branch_code) : null,
           is_active: b.is_active !== false,
@@ -453,7 +518,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       ) {
         const mappedLinks: BranchUserLinkRow[] = branchUsersRes.value.data.map((l: any) => ({
           id: String(l.id),
-          tenant_slug: String(l.tenant_slug || slug),
+          tenant_slug: String(l.tenant_slug || slug).trim().toLowerCase(),
           user_email: String(l.user_email || ""),
           branch_id: String(l.branch_id || ""),
           branch_role: String(l.branch_role || "cashier"),
@@ -500,11 +565,19 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [activeSlug]);
+  }, [activeSlug, isOwnerMode, roleTargetTenantSlug, availableTenants]);
 
   useEffect(() => {
     void fetchAllTenantAccessData();
   }, [fetchAllTenantAccessData]);
+
+  const tenantNameBySlug = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const t of availableTenants) {
+      if (t.slug) map[t.slug.toLowerCase()] = t.name || t.slug;
+    }
+    return map;
+  }, [availableTenants]);
 
   const branchNameById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -516,37 +589,56 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
+    return users.filter((u) => {
+      if (roleFilter !== "ALL" && normalizeDisplayRole(u.role) !== roleFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const tenantLabel = (tenantNameBySlug[u.tenant_slug] || u.tenant_slug || "").toLowerCase();
+      return (
         u.name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
+        u.tenant_slug.toLowerCase().includes(q) ||
+        tenantLabel.includes(q) ||
         getRoleArabicLabel(u.role).toLowerCase().includes(q)
-    );
-  }, [users, userSearch]);
+      );
+    });
+  }, [users, userSearch, roleFilter, tenantNameBySlug]);
 
   const filteredBranchLinks = useMemo(() => {
     const q = linkEmailSearch.trim().toLowerCase();
     return branchLinks.filter((l) => {
       if (branchFilterId && l.branch_id !== branchFilterId) return false;
-      if (q && !l.user_email.toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !l.user_email.toLowerCase().includes(q) &&
+        !l.tenant_slug.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [branchLinks, branchFilterId, linkEmailSearch]);
 
   // فتح مودال إضافة / تعديل مستخدم
   const openAddUserModal = () => {
+    const defaultSlug = isAllTenantsView ? availableTenants[0]?.slug || "" : activeSlug;
+    const tenantBranches = branches.filter(
+      (b) => !b.tenant_slug || b.tenant_slug === defaultSlug
+    );
     setEditingUser(null);
+    setFormTenantSlug(defaultSlug);
     setFormName("");
     setFormEmail("");
     setFormPassword("");
     setFormRole("cashier");
-    setFormDefaultBranchId(branches[0]?.id || "");
+    setFormDefaultBranchId(tenantBranches[0]?.id || "");
     setIsUserModalOpen(true);
   };
 
   const openEditUserModal = (user: TenantUserRow) => {
     setEditingUser(user);
+    setFormTenantSlug(user.tenant_slug || activeSlug);
     setFormName(user.name);
     setFormEmail(user.email);
     setFormPassword("");
@@ -555,11 +647,115 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
     setIsUserModalOpen(true);
   };
 
+  // التحقق من حد المستخدمين في الباقة قبل إضافة مستخدم جديد
+  const checkTenantUserQuota = async (targetSlug: string): Promise<{ allowed: boolean; message?: string }> => {
+    try {
+      const [{ data: subRow }, { count: currentCount }] = await Promise.all([
+        supabase
+          .from("subscriptions")
+          .select("plan_type")
+          .eq("tenant_slug", targetSlug)
+          .order("start_date", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from("tenant_users")
+          .select("id", { count: "exact", head: true })
+          .eq("tenant_slug", targetSlug),
+      ]);
+
+      const planKeyRaw = String((subRow as any)?.plan_type || "TRIAL").trim();
+      let maxUsers = PLANS_CONFIG[normalizePlanKey(planKeyRaw)]?.maxUsers ?? 2;
+
+      const { data: planCfg } = await supabase
+        .from("plan_configurations")
+        .select("*")
+        .eq("plan_type", planKeyRaw)
+        .maybeSingle();
+
+      if (planCfg && typeof (planCfg as any).max_users === "number" && (planCfg as any).max_users > 0) {
+        maxUsers = Number((planCfg as any).max_users);
+      } else if (planKeyRaw.toLowerCase() === "pharmacy_shop") {
+        maxUsers = PLANS_CONFIG.SHOP.maxUsers;
+      } else if (planKeyRaw.toLowerCase() === "pharmacy_basic") {
+        maxUsers = PLANS_CONFIG.BASIC.maxUsers;
+      } else if (planKeyRaw.toLowerCase() === "pharmacy_pro") {
+        maxUsers = PLANS_CONFIG.PRO.maxUsers;
+      } else if (planKeyRaw.toLowerCase() === "pharmacy_enterprise") {
+        maxUsers = PLANS_CONFIG.ENTERPRISE.maxUsers;
+      }
+
+      const used = Number(currentCount || 0);
+      if (used >= maxUsers) {
+        return {
+          allowed: false,
+          message: `تم بلوغ الحد الأقصى للمستخدمين المسموح به في باقة "${planKeyRaw}" (${used} / ${maxUsers}). يرجى ترقية الباقة لإضافة مستخدمين جدد.`,
+        };
+      }
+      return { allowed: true };
+    } catch {
+      return { allowed: true };
+    }
+  };
+
+  // مزامنة الربط في branch_users عند تحديد الفرع الافتراضي للمستخدم
+  const syncUserBranchLink = async (
+    targetSlug: string,
+    email: string,
+    branchId: string | null,
+    role: UnifiedRoleCode
+  ) => {
+    if (!branchId) return;
+    const branchRole = mapUnifiedRoleToBranchRole(role);
+    const { data: existing } = await supabase
+      .from("branch_users")
+      .select("id")
+      .eq("tenant_slug", targetSlug)
+      .eq("user_email", email)
+      .eq("branch_id", branchId)
+      .maybeSingle();
+
+    if (existing?.id) {
+      await supabase
+        .from("branch_users")
+        .update({ branch_role: branchRole, is_active: true })
+        .eq("tenant_slug", targetSlug)
+        .eq("id", existing.id);
+    } else {
+      const payload = {
+        tenant_slug: targetSlug,
+        branch_id: branchId,
+        user_email: email,
+        branch_role: branchRole,
+        is_active: true,
+      };
+      const { error } = await supabase
+        .from("branch_users")
+        .upsert([payload], { onConflict: "tenant_slug,user_email,branch_id" })
+        .select()
+        .maybeSingle();
+      if (error && String(error.code || "") === "42P10") {
+        await supabase.from("branch_users").insert([payload]);
+      }
+    }
+  };
+
   // حفظ مستخدم (إضافة أو تعديل)
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = formName.trim();
     const cleanEmail = formEmail.trim().toLowerCase();
+    const targetSlug = (editingUser?.tenant_slug || formTenantSlug || (isAllTenantsView ? "" : activeSlug))
+      .trim()
+      .toLowerCase();
+
+    if (!targetSlug || targetSlug === ALL_TENANTS_KEY) {
+      setFeedback({
+        type: "error",
+        message: "يرجى اختيار المنشأة المستهدفة أولاً.",
+      });
+      return;
+    }
 
     if (!cleanName || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setFeedback({
@@ -594,7 +790,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         let { error } = await supabase
           .from("tenant_users")
           .update(updatePayload)
-          .eq("tenant_slug", activeSlug)
+          .eq("tenant_slug", targetSlug)
           .eq("id", editingUser.id);
 
         if (error && isMissingColumnError(error)) {
@@ -606,7 +802,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           const retry = await supabase
             .from("tenant_users")
             .update(fallbackPayload)
-            .eq("tenant_slug", activeSlug)
+            .eq("tenant_slug", targetSlug)
             .eq("id", editingUser.id);
           error = retry.error;
         }
@@ -616,16 +812,25 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           return;
         }
 
+        await syncUserBranchLink(targetSlug, cleanEmail, formDefaultBranchId || null, formRole);
+
         setIsUserModalOpen(false);
         await fetchAllTenantAccessData();
         if (onUsersChanged) onUsersChanged();
-        setFeedback({ type: "success", message: `تم تحديث بيانات "${cleanName}" بنجاح.` });
+        setFeedback({ type: "success", message: `تم تحديث بيانات "${cleanName}" ومزامنة الفرع بنجاح.` });
       } else {
+        // التحقق من حد الباقة (maxUsers)
+        const quota = await checkTenantUserQuota(targetSlug);
+        if (!quota.allowed) {
+          setFeedback({ type: "error", message: quota.message || "تم بلوغ الحد الأقصى للمستخدمين في الباقة." });
+          return;
+        }
+
         // التحقق من عدم تكرار البريد داخل نفس المنشأة
         const { data: existing, error: checkErr } = await supabase
           .from("tenant_users")
           .select("id")
-          .eq("tenant_slug", activeSlug)
+          .eq("tenant_slug", targetSlug)
           .eq("email", cleanEmail)
           .maybeSingle();
 
@@ -637,13 +842,13 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         if (existing?.id) {
           setFeedback({
             type: "error",
-            message: `المستخدم (${cleanEmail}) مسجل بالفعل في هذه المنشأة.`,
+            message: `المستخدم (${cleanEmail}) مسجل بالفعل في منشأة (${targetSlug}).`,
           });
           return;
         }
 
         const insertPayload: Record<string, any> = {
-          tenant_slug: activeSlug,
+          tenant_slug: targetSlug,
           name: cleanName,
           email: cleanEmail,
           password: formPassword.trim(),
@@ -657,7 +862,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
         if (error && isMissingColumnError(error)) {
           const minimalInsert = {
-            tenant_slug: activeSlug,
+            tenant_slug: targetSlug,
             name: cleanName,
             email: cleanEmail,
             password: formPassword.trim(),
@@ -673,10 +878,12 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           return;
         }
 
+        await syncUserBranchLink(targetSlug, cleanEmail, formDefaultBranchId || null, formRole);
+
         setIsUserModalOpen(false);
         await fetchAllTenantAccessData();
         if (onUsersChanged) onUsersChanged();
-        setFeedback({ type: "success", message: `✅ تم إضافة المستخدم "${cleanName}" بنجاح.` });
+        setFeedback({ type: "success", message: `✅ تم إضافة المستخدم "${cleanName}" ومزامنته بنجاح.` });
       }
     } catch (err: any) {
       setFeedback({
@@ -690,6 +897,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
   // تفعيل / إيقاف مستخدم
   const handleToggleUserActive = async (user: TenantUserRow) => {
+    const targetSlug = (user.tenant_slug || activeSlug).trim().toLowerCase();
     setBusyUserId(user.id);
     setFeedback(null);
     const nextActive = !user.is_active;
@@ -701,14 +909,14 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           is_active: nextActive,
           status: nextActive ? "ACTIVE" : "INACTIVE",
         })
-        .eq("tenant_slug", activeSlug)
+        .eq("tenant_slug", targetSlug)
         .eq("id", user.id);
 
       if (error && isMissingColumnError(error)) {
         const retry = await supabase
           .from("tenant_users")
           .update({ is_active: nextActive })
-          .eq("tenant_slug", activeSlug)
+          .eq("tenant_slug", targetSlug)
           .eq("id", user.id);
         error = retry.error;
       }
@@ -733,6 +941,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
   // حذف مستخدم
   const handleDeleteUser = async (user: TenantUserRow) => {
+    const targetSlug = (user.tenant_slug || activeSlug).trim().toLowerCase();
     setBusyUserId(user.id);
     setFeedback(null);
 
@@ -740,7 +949,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       const { error } = await supabase
         .from("tenant_users")
         .delete()
-        .eq("tenant_slug", activeSlug)
+        .eq("tenant_slug", targetSlug)
         .eq("id", user.id);
 
       if (error) {
@@ -779,6 +988,18 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       return;
     }
 
+    const targetSlug = (isAllTenantsView ? roleTargetTenantSlug || availableTenants[0]?.slug : activeSlug)
+      .trim()
+      .toLowerCase();
+
+    if (!targetSlug || targetSlug === ALL_TENANTS_KEY) {
+      setFeedback({
+        type: "error",
+        message: "يرجى اختيار المنشأة المراد حفظ مصفوفة الصلاحيات لها.",
+      });
+      return;
+    }
+
     setIsSavingRole(true);
     setFeedback(null);
     const allowedModules = roleModulesMap[roleCode] || [];
@@ -787,7 +1008,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       const { data: existing, error: checkErr } = await supabase
         .from("role_permissions")
         .select("id")
-        .eq("tenant_slug", activeSlug)
+        .eq("tenant_slug", targetSlug)
         .eq("role_name", roleCode)
         .maybeSingle();
 
@@ -803,7 +1024,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         const { error: updErr } = await supabase
           .from("role_permissions")
           .update({ allowed_modules: allowedModules })
-          .eq("tenant_slug", activeSlug)
+          .eq("tenant_slug", targetSlug)
           .eq("id", existing.id);
 
         if (updErr) {
@@ -813,7 +1034,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       } else {
         const { error: insErr } = await supabase.from("role_permissions").insert([
           {
-            tenant_slug: activeSlug,
+            tenant_slug: targetSlug,
             role_name: roleCode,
             allowed_modules: allowedModules,
           },
@@ -827,7 +1048,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
       setFeedback({
         type: "success",
-        message: `✅ تم حفظ صلاحيات دور "${getRoleArabicLabel(roleCode)}" بنجاح.`,
+        message: `✅ تم حفظ صلاحيات دور "${getRoleArabicLabel(roleCode)}" لمنشأة (${targetSlug}) بنجاح.`,
       });
     } catch (err: any) {
       setFeedback({
@@ -839,10 +1060,18 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
     }
   };
 
-  // ربط مستخدم بفرع في branch_users
+  // ربط مستخدم بفرع في branch_users + مزامنة الدور مع tenant_users
   const handleAddBranchLink = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = newLinkEmail.trim().toLowerCase();
+    const targetSlug = (isAllTenantsView ? newLinkTenantSlug || availableTenants[0]?.slug : activeSlug)
+      .trim()
+      .toLowerCase();
+
+    if (!targetSlug || targetSlug === ALL_TENANTS_KEY) {
+      setFeedback({ type: "error", message: "يرجى اختيار المنشأة أولاً." });
+      return;
+    }
 
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setFeedback({ type: "error", message: "يرجى إدخال بريد إلكتروني صحيح للموظف." });
@@ -860,7 +1089,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       const { data: existing, error: checkErr } = await supabase
         .from("branch_users")
         .select("id")
-        .eq("tenant_slug", activeSlug)
+        .eq("tenant_slug", targetSlug)
         .eq("user_email", cleanEmail)
         .eq("branch_id", newLinkBranchId)
         .maybeSingle();
@@ -874,7 +1103,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         const { error: updErr } = await supabase
           .from("branch_users")
           .update({ branch_role: newLinkRole, is_active: true })
-          .eq("tenant_slug", activeSlug)
+          .eq("tenant_slug", targetSlug)
           .eq("id", existing.id);
 
         if (updErr) {
@@ -883,7 +1112,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         }
       } else {
         const payload = {
-          tenant_slug: activeSlug,
+          tenant_slug: targetSlug,
           branch_id: newLinkBranchId,
           user_email: cleanEmail,
           branch_role: newLinkRole,
@@ -907,11 +1136,19 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         }
       }
 
+      // مزامنة tenant_users.role إذا كان المستخدم مسجلاً في المنشأة
+      await supabase
+        .from("tenant_users")
+        .update({ role: mapBranchRoleToUnifiedRole(newLinkRole) })
+        .eq("tenant_slug", targetSlug)
+        .eq("email", cleanEmail);
+
       setNewLinkEmail("");
       await fetchAllTenantAccessData();
+      if (onUsersChanged) onUsersChanged();
       setFeedback({
         type: "success",
-        message: `✅ تم ربط "${cleanEmail}" بفرع "${branchNameById[newLinkBranchId] || newLinkBranchId}" بنجاح.`,
+        message: `✅ تم ربط "${cleanEmail}" بفرع "${branchNameById[newLinkBranchId] || newLinkBranchId}" ومزامنة الدور بنجاح.`,
       });
     } catch (err: any) {
       setFeedback({
@@ -924,6 +1161,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
   };
 
   const handleChangeBranchLinkRole = async (link: BranchUserLinkRow, nextRole: string) => {
+    const targetSlug = (link.tenant_slug || activeSlug).trim().toLowerCase();
     setBusyLinkId(link.id);
     setFeedback(null);
 
@@ -931,7 +1169,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       const { error } = await supabase
         .from("branch_users")
         .update({ branch_role: nextRole })
-        .eq("tenant_slug", activeSlug)
+        .eq("tenant_slug", targetSlug)
         .eq("id", link.id);
 
       if (error) {
@@ -939,8 +1177,16 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         return;
       }
 
+      // مزامنة tenant_users.role مع دور الفرع الجديد
+      await supabase
+        .from("tenant_users")
+        .update({ role: mapBranchRoleToUnifiedRole(nextRole) })
+        .eq("tenant_slug", targetSlug)
+        .eq("email", link.user_email.trim().toLowerCase());
+
       await fetchAllTenantAccessData();
-      setFeedback({ type: "success", message: `تم تحديث دور "${link.user_email}" في الفرع.` });
+      if (onUsersChanged) onUsersChanged();
+      setFeedback({ type: "success", message: `تم تحديث ومزامنة دور "${link.user_email}" بنجاح.` });
     } catch (err: any) {
       setFeedback({ type: "error", message: `خطأ: ${err?.message || "تعذر التحديث"}` });
     } finally {
@@ -949,6 +1195,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
   };
 
   const handleToggleBranchLinkActive = async (link: BranchUserLinkRow) => {
+    const targetSlug = (link.tenant_slug || activeSlug).trim().toLowerCase();
     setBusyLinkId(link.id);
     setFeedback(null);
     const nextActive = !link.is_active;
@@ -957,7 +1204,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       const { error } = await supabase
         .from("branch_users")
         .update({ is_active: nextActive })
-        .eq("tenant_slug", activeSlug)
+        .eq("tenant_slug", targetSlug)
         .eq("id", link.id);
 
       if (error) {
@@ -980,6 +1227,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
   };
 
   const handleDeleteBranchLink = async (link: BranchUserLinkRow) => {
+    const targetSlug = (link.tenant_slug || activeSlug).trim().toLowerCase();
     setBusyLinkId(link.id);
     setFeedback(null);
 
@@ -987,7 +1235,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
       const { error } = await supabase
         .from("branch_users")
         .delete()
-        .eq("tenant_slug", activeSlug)
+        .eq("tenant_slug", targetSlug)
         .eq("id", link.id);
 
       if (error) {
@@ -1029,7 +1277,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                   إدارة المستخدمين والأدوار والصلاحيات الموحدة
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#C9A227]/15 text-[#C9A227] border border-[#C9A227]/40 font-mono">
-                  {activeSlug}
+                  {isAllTenantsView ? "جميع المنشآت" : activeSlug}
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-1">
@@ -1039,15 +1287,18 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {isOwnerMode && availableTenants.length > 0 && (
+            {isOwnerMode && (
               <div className="flex items-center gap-2 bg-[#0A192F] border border-[#C9A227]/40 rounded-xl px-3 py-1.5">
                 <Building2 className="w-4 h-4 text-[#C9A227] shrink-0" />
                 <select
                   value={activeSlug}
                   onChange={(e) => setActiveSlug(e.target.value)}
                   aria-label="اختيار المنشأة في لوحة المالك"
-                  className="bg-transparent text-xs font-bold text-white outline-none cursor-pointer min-w-[180px]"
+                  className="bg-transparent text-xs font-bold text-white outline-none cursor-pointer min-w-[200px]"
                 >
+                  <option value={ALL_TENANTS_KEY} className="bg-[#0A192F] text-[#C9A227]">
+                    جميع المنشآت ({availableTenants.length})
+                  </option>
                   {availableTenants.map((t) => (
                     <option key={t.slug} value={t.slug} className="bg-[#0A192F] text-white">
                       {t.name} ({t.slug})
@@ -1159,15 +1410,31 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           </div>
 
           <div className="bg-[#112240] border border-[#1E3A8A]/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="بحث بالاسم أو البريد أو الدور..."
-                className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl pr-10 pl-4 py-2 text-xs text-white outline-none"
-              />
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="بحث بالاسم أو البريد أو المنشأة أو الدور..."
+                  className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl pr-10 pl-4 py-2 text-xs text-white outline-none"
+                />
+              </div>
+
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value as "ALL" | UnifiedRoleCode)}
+                aria-label="تصفية حسب الدور"
+                className="bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3 py-2 text-xs font-bold text-white outline-none cursor-pointer min-w-[170px]"
+              >
+                <option value="ALL">كل الأدوار</option>
+                {UNIFIED_ROLES.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.labelAr}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <button
@@ -1187,7 +1454,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
               </div>
             ) : filteredUsers.length === 0 ? (
               <div className="p-10 text-center text-xs font-bold text-slate-400">
-                لا يوجد مستخدمون مسجلون في هذه المنشأة.
+                لا يوجد مستخدمون مطابقون للبحث أو الفلتر الحالي.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1195,6 +1462,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                   <thead className="bg-[#0A192F] text-[#C9A227] border-b border-[#1E3A8A]">
                     <tr>
                       <th className="py-3 px-4 font-bold">الاسم</th>
+                      {isAllTenantsView && <th className="py-3 px-4 font-bold">المنشأة</th>}
                       <th className="py-3 px-4 font-bold">البريد الإلكتروني</th>
                       <th className="py-3 px-4 font-bold">الدور</th>
                       <th className="py-3 px-4 font-bold">الفرع الافتراضي</th>
@@ -1209,6 +1477,16 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                       return (
                         <tr key={user.id} className="hover:bg-[#0A192F]/40 transition-colors">
                           <td className="py-3 px-4 font-bold text-white">{user.name}</td>
+                          {isAllTenantsView && (
+                            <td className="py-3 px-4">
+                              <div className="font-bold text-amber-300">
+                                {tenantNameBySlug[user.tenant_slug] || user.tenant_slug}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-400" dir="ltr">
+                                {user.tenant_slug}
+                              </div>
+                            </td>
+                          )}
                           <td className="py-3 px-4 font-mono text-slate-300" dir="ltr">
                             {user.email}
                           </td>
@@ -1348,15 +1626,31 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">{selectedRoleMeta.summaryAr}</p>
               </div>
-              <button
-                type="button"
-                disabled={isSavingRole}
-                onClick={() => void handleSaveRolePermissions(selectedRoleMeta.code)}
-                className="px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{isSavingRole ? "جاري الحفظ..." : "حفظ الصلاحيات"}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {isAllTenantsView && availableTenants.length > 0 && (
+                  <select
+                    value={roleTargetTenantSlug}
+                    onChange={(e) => setRoleTargetTenantSlug(e.target.value)}
+                    aria-label="المنشأة المستهدفة للأدوار"
+                    className="bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3 py-2 text-xs font-bold text-white outline-none cursor-pointer"
+                  >
+                    {availableTenants.map((t) => (
+                      <option key={t.slug} value={t.slug}>
+                        {t.name} ({t.slug})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  disabled={isSavingRole}
+                  onClick={() => void handleSaveRolePermissions(selectedRoleMeta.code)}
+                  className="px-4 py-2 bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isSavingRole ? "جاري الحفظ..." : "حفظ الصلاحيات"}</span>
+                </button>
+              </div>
             </div>
 
             {/* ملخص قدرات الدور */}
@@ -1428,6 +1722,33 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              {isAllTenantsView && availableTenants.length > 0 && (
+                <div className="md:col-span-12 space-y-1">
+                  <label className="text-[11px] font-semibold text-slate-300 block">
+                    المنشأة المستهدفة *
+                  </label>
+                  <select
+                    value={newLinkTenantSlug}
+                    onChange={(e) => {
+                      const nextSlug = e.target.value;
+                      setNewLinkTenantSlug(nextSlug);
+                      const firstBr = branches.find(
+                        (b) => !b.tenant_slug || b.tenant_slug === nextSlug
+                      );
+                      setNewLinkBranchId(firstBr?.id || "");
+                    }}
+                    aria-label="اختيار المنشأة لربط الفرع"
+                    className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3 py-2 text-xs font-bold text-white outline-none cursor-pointer"
+                  >
+                    {availableTenants.map((t) => (
+                      <option key={t.slug} value={t.slug}>
+                        {t.name} ({t.slug})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="md:col-span-4 space-y-1">
                 <label className="text-[11px] font-semibold text-slate-300 block">
                   البريد الإلكتروني للمستخدم
@@ -1443,11 +1764,13 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                   className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3 py-2 text-xs text-white outline-none"
                 />
                 <datalist id="unified-tenant-user-emails">
-                  {users.map((u) => (
-                    <option key={u.id} value={u.email}>
-                      {u.name}
-                    </option>
-                  ))}
+                  {users
+                    .filter((u) => !isAllTenantsView || !newLinkTenantSlug || u.tenant_slug === newLinkTenantSlug)
+                    .map((u) => (
+                      <option key={u.id} value={u.email}>
+                        {u.name}
+                      </option>
+                    ))}
                 </datalist>
               </div>
 
@@ -1460,12 +1783,14 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                   className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3 py-2 text-xs font-bold text-white outline-none cursor-pointer"
                 >
                   <option value="">-- اختر الفرع --</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.branch_name}
-                      {b.branch_code ? ` (${b.branch_code})` : ""}
-                    </option>
-                  ))}
+                  {branches
+                    .filter((b) => !isAllTenantsView || !newLinkTenantSlug || !b.tenant_slug || b.tenant_slug === newLinkTenantSlug)
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.branch_name}
+                        {b.branch_code ? ` (${b.branch_code})` : ""}
+                      </option>
+                    ))}
                 </select>
               </div>
 
@@ -1542,6 +1867,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                   <thead className="bg-[#0A192F] text-[#C9A227] border-b border-[#1E3A8A]">
                     <tr>
                       <th className="py-3 px-4 font-bold">البريد الإلكتروني</th>
+                      {isAllTenantsView && <th className="py-3 px-4 font-bold">المنشأة</th>}
                       <th className="py-3 px-4 font-bold">الفرع</th>
                       <th className="py-3 px-4 font-bold">الدور في الفرع</th>
                       <th className="py-3 px-4 font-bold">الحالة</th>
@@ -1557,6 +1883,13 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                           <td className="py-3 px-4 font-mono text-white" dir="ltr">
                             {link.user_email}
                           </td>
+                          {isAllTenantsView && (
+                            <td className="py-3 px-4 text-xs">
+                              <span className="font-bold text-slate-200">
+                                {tenantNameBySlug[link.tenant_slug] || link.tenant_slug}
+                              </span>
+                            </td>
+                          )}
                           <td className="py-3 px-4 font-bold text-[#C9A227]">
                             {branchNameById[link.branch_id] || link.branch_id}
                           </td>
@@ -1654,6 +1987,33 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           title={editingUser ? `تعديل المستخدم: ${editingUser.name}` : "إضافة مستخدم جديد"}
         >
           <form onSubmit={handleSaveUser} className="space-y-4 text-xs" dir="rtl">
+            {isAllTenantsView && !editingUser && (
+              <div className="space-y-1">
+                <label className="font-bold text-slate-300 block">المنشأة المستهدفة *</label>
+                <select
+                  required
+                  value={formTenantSlug}
+                  onChange={(e) => {
+                    const nextSlug = e.target.value;
+                    setFormTenantSlug(nextSlug);
+                    const tenantBranches = branches.filter(
+                      (b) => !b.tenant_slug || b.tenant_slug === nextSlug
+                    );
+                    setFormDefaultBranchId(tenantBranches[0]?.id || "");
+                  }}
+                  aria-label="اختيار المنشأة للمستخدم الجديد"
+                  className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3 py-2.5 text-white font-bold outline-none cursor-pointer"
+                >
+                  <option value="">-- اختر المنشأة --</option>
+                  {availableTenants.map((t) => (
+                    <option key={t.slug} value={t.slug}>
+                      {t.name} ({t.slug})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="space-y-1">
               <label className="font-bold text-slate-300 block">الاسم الكامل *</label>
               <div className="relative">
@@ -1731,11 +2091,13 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                   className="w-full bg-[#0A192F] border border-[#1E3A8A] focus:border-[#C9A227] rounded-xl px-3 py-2.5 text-white font-bold outline-none cursor-pointer"
                 >
                   <option value="">المركز الرئيسي / غير مقيد</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.branch_name}
-                    </option>
-                  ))}
+                  {branches
+                    .filter((b) => !formTenantSlug || !b.tenant_slug || b.tenant_slug === formTenantSlug)
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.branch_name}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>

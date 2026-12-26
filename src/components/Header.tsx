@@ -243,7 +243,7 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <div className="flex items-center gap-2 text-rose-200">
             <AlertTriangle className="w-4 h-4 text-[#EF4444] shrink-0" />
-            <span>اشتراكك انتهى - اشترك بالنقاط لإعادة التفعيل</span>
+            <span>اشتراكك انتهى - قم بالترقية بالنقاط لإعادة التفعيل</span>
           </div>
           <button
             type="button"
@@ -256,7 +256,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
             className="px-3.5 py-1.5 rounded-lg bg-[#C9A227] text-[#0A192F] hover:bg-yellow-500 font-black text-[11px] transition cursor-pointer shrink-0"
           >
-            اشترك بالنقاط
+            الترقية بالنقاط
           </button>
         </div>
       )}

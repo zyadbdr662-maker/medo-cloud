@@ -346,7 +346,7 @@ export const PharmacyExpensesRevenuesTab: React.FC<PharmacyExpensesRevenuesTabPr
               </button>
             </div>
           ) : (
-            <div className="overflow-x-auto touch-pan-x touch-pan-y">
+            <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
                 <thead className="bg-[#0A192F] border-b border-[#1E3A8A]/60 text-slate-300">
                   <tr>

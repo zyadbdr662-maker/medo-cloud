@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, ShieldAlert } from "lucide-react";
+import { supabase } from "../../lib/supabaseClient";
 import { MarketingHeader } from "../../components/marketing/MarketingHeader";
 import { MarketingFooter } from "../../components/marketing/MarketingFooter";
 import { PWAInstallButton } from "../../components/PWAInstallButton";
@@ -16,6 +17,41 @@ const FEATURES = [
 
 export const MarketingCivilDefensePage: React.FC = () => {
   const navigate = useNavigate();
+  const [priceUsd, setPriceUsd] = useState<number>(5);
+  const [pointsCost, setPointsCost] = useState<number>(10000);
+  const [modulesCount, setModulesCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadCivilPlan = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("plan_configurations")
+          .select("price_usd, price, points_cost, points_price, allowed_modules")
+          .eq("plan_type", "civil_defense_suite")
+          .maybeSingle();
+        if (!mounted || error || !data) return;
+
+        const rawPrice = Number((data as any).price_usd ?? (data as any).price);
+        if (Number.isFinite(rawPrice) && rawPrice >= 0) {
+          setPriceUsd(rawPrice);
+        }
+        const rawPoints = Number((data as any).points_cost ?? (data as any).points_price);
+        if (Number.isFinite(rawPoints) && rawPoints > 0) {
+          setPointsCost(rawPoints);
+        }
+        if (Array.isArray((data as any).allowed_modules)) {
+          setModulesCount((data as any).allowed_modules.length);
+        }
+      } catch {
+        // retain defaults
+      }
+    };
+    void loadCivilPlan();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   return (
     <div
@@ -40,10 +76,10 @@ export const MarketingCivilDefensePage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={() => navigate("/marketing/signup?suite=civil_defense")}
+              onClick={() => navigate("/marketing/signup?suite=civil_defense&plan=civil_defense_suite")}
               className="px-7 py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-black text-sm inline-flex items-center gap-2 cursor-pointer"
             >
-              <span>ابدأ التجربة ($5/شهر — 14 يوم بعد الاعتماد)</span>
+              <span>ابدأ التجربة (${priceUsd}/شهر — 14 يوم بعد الاعتماد)</span>
               <ArrowLeft className="w-4 h-4" />
             </button>
             <PWAInstallButton variant="banner" />
@@ -54,10 +90,18 @@ export const MarketingCivilDefensePage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#C9A227]/20 pb-4">
             <div>
               <h2 className="text-xl font-black text-[#C9A227]">باقة الإنذار المدني (civil_defense_suite)</h2>
-              <p className="text-xs text-slate-300 mt-0.5">حساب مستقل + عزل تام + تطبيق هاتف PWA/APK</p>
+              <p className="text-xs text-slate-300 mt-0.5">
+                حساب مستقل + عزل تام + تطبيق هاتف PWA/APK
+                {modulesCount !== null ? ` • ${modulesCount} وحدة مفعلة` : ""}
+              </p>
             </div>
-            <div className="text-3xl font-black text-white tabular-nums">
-              $5 <span className="text-xs font-normal text-slate-400">/ شهر</span>
+            <div className="text-left">
+              <div className="text-3xl font-black text-white tabular-nums">
+                ${priceUsd} <span className="text-xs font-normal text-slate-400">/ شهر</span>
+              </div>
+              <div className="text-xs font-mono text-[#C9A227]">
+                {pointsCost.toLocaleString()} نقطة
+              </div>
             </div>
           </div>
 
@@ -70,7 +114,14 @@ export const MarketingCivilDefensePage: React.FC = () => {
             ))}
           </ul>
 
-          <div className="pt-2 flex justify-center">
+          <div className="pt-2 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate("/marketing/signup?suite=civil_defense&plan=civil_defense_suite")}
+              className="px-8 py-3 rounded-xl bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-black text-sm cursor-pointer"
+            >
+              الترقية — طلب اشتراك الإنذار المدني
+            </button>
             <button
               type="button"
               onClick={() => navigate("/civil-defense")}

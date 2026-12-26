@@ -1080,6 +1080,42 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
     [activeSlug]
   );
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const anyModalOpen =
+      isMedModalOpen ||
+      isCustomerModalOpen ||
+      isSupplierModalOpen ||
+      Boolean(viewingCustomerHistory) ||
+      Boolean(selectedSaleReceipt) ||
+      Boolean(viewingPartyStatement) ||
+      isUpgradeModalOpen;
+    if (!anyModalOpen) return;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyTouchAction = document.body.style.touchAction;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+
+    document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "auto";
+    document.documentElement.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow === "hidden" ? "" : prevBodyOverflow;
+      document.body.style.touchAction = prevBodyTouchAction;
+      document.documentElement.style.overflow =
+        prevHtmlOverflow === "hidden" ? "" : prevHtmlOverflow;
+    };
+  }, [
+    isMedModalOpen,
+    isCustomerModalOpen,
+    isSupplierModalOpen,
+    viewingCustomerHistory,
+    selectedSaleReceipt,
+    viewingPartyStatement,
+    isUpgradeModalOpen,
+  ]);
+
   // تحميل وحدات المنشأة المفعلة من tenant_modules لربط تبويبات النظام والإدارة والذكاء
   useEffect(() => {
     if (!activeSlug) return;
@@ -5492,7 +5528,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
             </div>
           )}
 
-          <nav className="flex items-center gap-2 overflow-x-auto touch-pan-x touch-pan-y pb-1">
+          <nav className="flex items-center gap-2 overflow-x-auto pb-1">
             {displayedNavTabs.map((tab, index) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -6474,7 +6510,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto touch-pan-x touch-pan-y">
+                  <div className="overflow-x-auto">
                     <table className="w-full text-right text-xs">
                       <thead className="bg-[#0A192F] border-b border-[#1E3A8A]/60 text-slate-300">
                         <tr>
@@ -7168,7 +7204,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto touch-pan-x touch-pan-y">
+                  <div className="overflow-x-auto">
                     <table className="w-full text-right text-xs">
                       <thead className="bg-[#0A192F] border-b border-[#1E3A8A]/60 text-slate-300">
                         <tr>
@@ -7402,7 +7438,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto touch-pan-x touch-pan-y">
+                  <div className="overflow-x-auto">
                     <table className="w-full text-right text-xs">
                       <thead className="bg-[#0A192F] border-b border-[#1E3A8A]/60 text-slate-300">
                         <tr>
@@ -7590,7 +7626,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                     <p className="text-sm font-bold text-slate-200">لا توجد فواتير مطابقة</p>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto touch-pan-x touch-pan-y">
+                  <div className="overflow-x-auto">
                     <table className="w-full text-right text-xs">
                       <thead className="bg-[#0A192F] border-b border-[#1E3A8A]/60 text-slate-300">
                         <tr>
@@ -8291,7 +8327,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                             جميع الأصناف المتوفرة في المخزون عليها حركة بيع نشطة.
                           </div>
                         ) : (
-                          <div className="overflow-x-auto touch-pan-x touch-pan-y lg:max-h-72 lg:overflow-y-auto">
+                          <div className="overflow-x-auto lg:max-h-72 lg:overflow-y-auto">
                             <table className="w-full text-right text-xs">
                               <thead>
                                 <tr className="border-b border-[#1E3A8A]/50 text-slate-400">
@@ -9022,7 +9058,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
                     لا توجد قيود يومية مرحّلة من المنشأة في السجل العام بعد. عند إتمام أي عملية بيع أو سند سيتم ترحيل قيدها آلياً هنا.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto touch-pan-x touch-pan-y lg:max-h-64 lg:overflow-y-auto">
+                  <div className="overflow-x-auto lg:max-h-64 lg:overflow-y-auto">
                     <table className="w-full text-right text-xs">
                       <thead className="bg-[#0A192F] text-slate-300">
                         <tr>
@@ -9137,8 +9173,12 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           MODAL: ADD / EDIT MEDICINE
          ============================================================ */}
       {isMedModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-xl w-full max-w-lg p-5 space-y-4 my-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+        >
+          <div className="bg-[#112240] border border-[#1E3A8A] rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain p-5 space-y-4 my-auto">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <h3 className="text-base font-bold text-white">
                 {medForm.id ? "تعديل بيانات الصنف" : "إضافة صنف جديد للمخزون"}
@@ -9340,8 +9380,12 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           MODAL: ADD / EDIT CUSTOMER
          ============================================================ */}
       {isCustomerModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-xl w-full max-w-md p-5 space-y-4 my-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+        >
+          <div className="bg-[#112240] border border-[#1E3A8A] rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-5 space-y-4 my-auto">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <h3 className="text-base font-bold text-white">
                 {customerForm.id ? "تعديل بيانات العميل" : "إضافة عميل جديد"}
@@ -9473,8 +9517,12 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           MODAL: ADD / EDIT SUPPLIER
          ============================================================ */}
       {isSupplierModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-xl w-full max-w-md p-5 space-y-4 my-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+        >
+          <div className="bg-[#112240] border border-[#1E3A8A] rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-5 space-y-4 my-auto">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <h3 className="text-base font-bold text-white">
                 {supplierForm.id ? "تعديل بيانات المورد" : "إضافة مورد / شركة توريد"}
@@ -9554,8 +9602,12 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           MODAL: CUSTOMER PURCHASE HISTORY
          ============================================================ */}
       {viewingCustomerHistory && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]">
-          <div className="bg-[#112240] border border-[#1E3A8A] rounded-xl w-full max-w-lg p-5 space-y-4 my-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+        >
+          <div className="bg-[#112240] border border-[#1E3A8A] rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain p-5 space-y-4 my-auto">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white">سجل مشتريات العميل: {viewingCustomerHistory.name}</h3>
@@ -9585,7 +9637,7 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
               </div>
             </div>
 
-            <div className="max-h-72 overflow-y-auto touch-pan-y space-y-2">
+            <div className="max-h-72 overflow-y-auto overscroll-contain space-y-2">
               {sales.filter(
                 (s) => s.customer_id === viewingCustomerHistory.id || s.customer_name === viewingCustomerHistory.name
               ).length === 0 ? (
@@ -9622,8 +9674,12 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           MODAL: SALE RECEIPT PREVIEW (With Share + PDF + Print)
          ============================================================ */}
       {selectedSaleReceipt && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]">
-          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto touch-pan-y my-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+        >
+          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-md p-5 space-y-4 max-h-[90vh] overflow-y-auto overscroll-contain my-auto">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white">إيصال مبيعات منشأة</h3>
@@ -9821,8 +9877,12 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
           MODAL: PARTY ACCOUNT STATEMENT (كشف حساب عميل / مورد + شارة كشف تفصيلي)
          ============================================================ */}
       {viewingPartyStatement && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]">
-          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-3xl p-5 space-y-4 max-h-[92vh] overflow-y-auto touch-pan-y my-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+        >
+          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto overscroll-contain my-auto">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E3A8A]/60 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white">
@@ -10094,10 +10154,12 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
       {/* Pharmacy Plan Upgrade Modal (Placed outside PrintPortal so it renders normally on screen) */}
       {isUpgradeModalOpen && (
         <div
-          className="fixed inset-0 z-[80] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[80] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
-          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-2xl sm:rounded-3xl w-full max-w-5xl max-h-[92vh] overflow-y-auto touch-pan-y p-4 sm:p-6 shadow-2xl space-y-5 my-auto">
+          <div className="bg-[#112240] border border-[#C9A227]/60 rounded-2xl sm:rounded-3xl w-full max-w-5xl max-h-[90vh] overflow-y-auto overscroll-contain p-4 sm:p-6 shadow-2xl space-y-5 my-auto">
             <div className="flex items-center justify-between border-b border-[#1E3A8A] pb-3 md:sticky md:top-0 bg-[#112240] z-10">
               <div>
                 <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">

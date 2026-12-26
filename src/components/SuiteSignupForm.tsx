@@ -1,10 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { supabase } from '../lib/supabaseClient';
 import {
   createIndependentTenant,
   IndependentSuiteType,
   SUITE_PRODUCT_META,
 } from '../services/suiteSignupService';
+
+interface DynamicPlanOption {
+  plan_type: string;
+  name_ar: string;
+  price_usd: number;
+  points_cost: number;
+  modules_count: number;
+}
 
 export interface SuiteSignupFormProps {
   suiteType: IndependentSuiteType;
@@ -55,9 +64,109 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
     suiteType: IndependentSuiteType;
   } | null>(null);
 
+  const [selectedPlan, setSelectedPlan] = useState<string>(() => {
+    const cleanInit = (initialPlan || '').trim();
+    return cleanInit || (SUITE_PRODUCT_META[suiteType]?.defaultPlan || 'SHOP');
+  });
+  const [livePlans, setLivePlans] = useState<DynamicPlanOption[]>([]);
+  const [plansLoadError, setPlansLoadError] = useState<string | null>(null);
+
   useEffect(() => {
     setSelectedSuite(suiteType);
-  }, [suiteType]);
+    const metaForSuite = SUITE_PRODUCT_META[suiteType] || SUITE_PRODUCT_META.pro_trader;
+    if (initialPlan && initialPlan.trim()) {
+      setSelectedPlan(initialPlan.trim());
+    } else {
+      setSelectedPlan(metaForSuite.defaultPlan);
+    }
+  }, [suiteType, initialPlan]);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadPlanConfigurations = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('plan_configurations')
+          .select('plan_type, name_ar, price_usd, price, points_cost, points_price, allowed_modules');
+        if (!mounted) return;
+        if (error) {
+          setPlansLoadError(`تعذر جلب الباقات من الخادم: ${error.message}`);
+          return;
+        }
+        if (Array.isArray(data)) {
+          const mapped: DynamicPlanOption[] = data
+            .map((row: any) => {
+              const plan_type = String(row.plan_type || '').trim();
+              if (!plan_type) return null;
+              const rawPrice = Number(row.price_usd ?? row.price);
+              const rawPoints = Number(row.points_cost ?? row.points_price);
+              const mods = Array.isArray(row.allowed_modules) ? row.allowed_modules.length : 0;
+              return {
+                plan_type,
+                name_ar: String(row.name_ar || plan_type).trim(),
+                price_usd: Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : 5,
+                points_cost: Number.isFinite(rawPoints) && rawPoints >= 0 ? rawPoints : 0,
+                modules_count: mods,
+              };
+            })
+            .filter((item): item is DynamicPlanOption => Boolean(item));
+          setLivePlans(mapped);
+          setPlansLoadError(null);
+        }
+      } catch (err: any) {
+        if (!mounted) return;
+        setPlansLoadError(`تعذر تحميل الباقات: ${err?.message || 'خطأ غير متوقع'}`);
+      }
+    };
+    void loadPlanConfigurations();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const suitePlanOptions = useMemo(() => {
+    const filtered = livePlans.filter((p) => {
+      const lower = p.plan_type.toLowerCase();
+      if (selectedSuite === 'pharmacy') return lower.startsWith('pharmacy_');
+      if (selectedSuite === 'pro_trader') return lower === 'pro_trader_suite';
+      if (selectedSuite === 'qat_farmer') return lower === 'qat_farming_suite';
+      if (selectedSuite === 'civil_defense') return lower === 'civil_defense_suite';
+      return (
+        !lower.startsWith('pharmacy_') &&
+        lower !== 'pro_trader_suite' &&
+        lower !== 'qat_farming_suite' &&
+        lower !== 'civil_defense_suite'
+      );
+    });
+    if (filtered.length > 0) return filtered;
+    return [
+      {
+        plan_type: meta.defaultPlan,
+        name_ar: meta.labelAr,
+        price_usd: meta.priceUsd,
+        points_cost: 0,
+        modules_count: 0,
+      },
+    ];
+  }, [livePlans, selectedSuite, meta]);
+
+  useEffect(() => {
+    if (suitePlanOptions.length === 0) return;
+    const match = suitePlanOptions.find(
+      (p) => p.plan_type.toLowerCase() === selectedPlan.trim().toLowerCase()
+    );
+    if (!match) {
+      setSelectedPlan(suitePlanOptions[0].plan_type);
+    }
+  }, [suitePlanOptions, selectedPlan]);
+
+  const activePlanOption = useMemo(
+    () =>
+      suitePlanOptions.find(
+        (p) => p.plan_type.toLowerCase() === selectedPlan.trim().toLowerCase()
+      ) || suitePlanOptions[0],
+    [suitePlanOptions, selectedPlan]
+  );
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -107,7 +216,7 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
     try {
       const res = await createIndependentTenant({
         suiteType: selectedSuite,
-        planType: initialPlan,
+        planType: activePlanOption?.plan_type || selectedPlan || initialPlan,
         tenantName,
         ownerName,
         email,
@@ -216,7 +325,9 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
                 طلب تسجيل منشأة جديدة — {meta.labelAr}
               </h1>
               <p className="text-xs text-slate-300 mt-0.5">
-                الباقة: <span className="font-mono text-[#C9A227]">{initialPlan || meta.defaultPlan}</span> • ${meta.priceUsd}/شهر - 14 يوم تجريبي بعد الاعتماد
+                الباقة: <span className="font-mono text-[#C9A227]">{activePlanOption?.plan_type || selectedPlan}</span> • ${activePlanOption?.price_usd ?? meta.priceUsd}/شهر
+                {activePlanOption && activePlanOption.points_cost > 0 ? ` • ${activePlanOption.points_cost.toLocaleString()} نقطة` : ''}
+                {' '}— 14 يوم تجريبي بعد الاعتماد
               </p>
             </div>
           </div>
@@ -231,24 +342,28 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
         </div>
 
         {/* Error Banner */}
-        {errorMsg && (
+        {(errorMsg || plansLoadError) && (
           <div
             role="alert"
             className="bg-red-950/75 border border-red-400/60 rounded-xl p-3 text-xs font-bold text-red-200"
           >
-            ⚠️ {errorMsg}
+            ⚠️ {errorMsg || plansLoadError}
           </div>
         )}
 
         {/* Form Fields */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1 sm:col-span-2">
+          <div className="space-y-1">
             <label className="block text-xs font-bold text-[#C9A227]">
               نوع المنشأة / المنتج *
             </label>
             <select
               value={selectedSuite}
-              onChange={(e) => setSelectedSuite(e.target.value as IndependentSuiteType)}
+              onChange={(e) => {
+                const nextSuite = e.target.value as IndependentSuiteType;
+                setSelectedSuite(nextSuite);
+                setSelectedPlan(SUITE_PRODUCT_META[nextSuite]?.defaultPlan || 'SHOP');
+              }}
               className="w-full bg-[#0A192F] border border-[#C9A227]/50 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white font-bold focus:outline-none"
             >
               <option value="tenant">🏢 منشأة عامة — النظام العام الكامل (SHOP → /)</option>
@@ -256,6 +371,24 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
               <option value="pro_trader">🏪 نظام التاجر المحترف (pro_trader_suite → /pro-trader)</option>
               <option value="qat_farmer">🌿 نظام مزارع القات (qat_farming_suite → /qat-farm)</option>
               <option value="civil_defense">🛡️ الإنذار المدني (civil_defense_suite → /civil-defense)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-[#C9A227]">
+              الباقة المطلوبة *
+            </label>
+            <select
+              value={activePlanOption?.plan_type || selectedPlan}
+              onChange={(e) => setSelectedPlan(e.target.value)}
+              className="w-full bg-[#0A192F] border border-[#C9A227]/50 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white font-bold focus:outline-none"
+            >
+              {suitePlanOptions.map((opt) => (
+                <option key={opt.plan_type} value={opt.plan_type}>
+                  {opt.name_ar} (${opt.price_usd}/شهر
+                  {opt.points_cost > 0 ? ` • ${opt.points_cost.toLocaleString()} نقطة` : ''})
+                </option>
+              ))}
             </select>
           </div>
 

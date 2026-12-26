@@ -1146,7 +1146,7 @@ export const SapEnterpriseLoginPortal: React.FC<SapEnterpriseLoginPortalProps> =
   return (
     <div
       id="sap-enterprise-login-portal"
-      className="login-screen min-h-screen min-h-[100dvh] w-full bg-[#0A192F] text-slate-100 flex flex-col font-sans select-none relative overflow-x-hidden p-0"
+      className="login-screen min-h-screen w-full bg-[#0A192F] text-slate-100 flex flex-col font-sans select-none relative overflow-x-hidden p-0"
       dir="rtl"
     >
       {/* Subtle SAP-style geometric background highlights */}

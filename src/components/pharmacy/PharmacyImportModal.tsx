@@ -45,6 +45,18 @@ export const PharmacyImportModal: React.FC<PharmacyImportModalProps> = ({
     }
   }, [isOpen, defaultTarget]);
 
+  React.useEffect(() => {
+    if (!isOpen || typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    const prevTouchAction = document.body.style.touchAction;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow || "";
+      document.body.style.touchAction = prevTouchAction || "";
+      document.documentElement.style.overflow = "";
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleDownloadCsvTemplate = () => {
@@ -107,10 +119,12 @@ export const PharmacyImportModal: React.FC<PharmacyImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]"
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
       dir="rtl"
+      role="dialog"
+      aria-modal="true"
     >
-      <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto touch-pan-y my-auto">
+      <div className="bg-[#112240] border border-[#C9A227]/60 rounded-xl w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto overscroll-contain my-auto">
         <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
           <div className="flex items-center gap-2.5">
             <FileSpreadsheet className="w-5 h-5 text-[#C9A227]" />

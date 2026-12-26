@@ -1,15 +1,28 @@
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, ArrowLeft, ShieldCheck } from "lucide-react";
+import { supabase } from "../../lib/supabaseClient";
 import { MarketingHeader } from "../../components/marketing/MarketingHeader";
 import { MarketingFooter } from "../../components/marketing/MarketingFooter";
 import { PWAInstallButton } from "../../components/PWAInstallButton";
 
-const PHARMACY_PLANS = [
+interface PharmacyMarketingPlan {
+  id: string;
+  name: string;
+  price: number;
+  pointsCost: number;
+  modulesCount?: number;
+  badge: string;
+  recommended?: boolean;
+  features: string[];
+}
+
+const DEFAULT_PHARMACY_PLANS: PharmacyMarketingPlan[] = [
   {
     id: "pharmacy_SHOP",
     name: "باقة المحل / الصيدلية",
     price: 5,
+    pointsCost: 1000,
     badge: "اقتصادية",
     features: ["نقطة بيع POS ومخزون", "مبيعات ومشتريات ومرتجعات", "العملاء والموردون", "تقارير مبيعات يومية"],
   },
@@ -17,6 +30,7 @@ const PHARMACY_PLANS = [
     id: "pharmacy_BASIC",
     name: "الباقة التأسيسية",
     price: 29,
+    pointsCost: 2500,
     badge: "نامية",
     features: ["كل ميزات المحل", "شجرة الحسابات والقيود", "سندات القبض والصرف", "المدينون والذمم (AR)"],
   },
@@ -24,6 +38,7 @@ const PHARMACY_PLANS = [
     id: "pharmacy_PRO",
     name: "الباقة الاحترافية",
     price: 79,
+    pointsCost: 10000,
     badge: "الأكثر طلباً",
     recommended: true,
     features: ["كل ميزات التأسيسية", "الفروع المتعددة", "الموارد البشرية والرواتب", "الأصول ومراكز التكلفة"],
@@ -32,6 +47,7 @@ const PHARMACY_PLANS = [
     id: "pharmacy_ENTERPRISE",
     name: "الباقة المؤسسية",
     price: 199,
+    pointsCost: 100000,
     badge: "غير محدود",
     features: ["وصول كامل لجميع الوحدات", "مستخدمون وفروع غير محدودة", "الذكاء الاصطناعي وتعدد العملات", "نسخ BADR ودعم مخصص"],
   },
@@ -39,6 +55,60 @@ const PHARMACY_PLANS = [
 
 export const MarketingPharmacyPage: React.FC = () => {
   const navigate = useNavigate();
+  const [liveOverrides, setLiveOverrides] = useState<
+    Record<string, { name?: string; price?: number; pointsCost?: number; modulesCount?: number }>
+  >({});
+
+  useEffect(() => {
+    let mounted = true;
+    const loadPharmacyPlans = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("plan_configurations")
+          .select("plan_type, name_ar, price_usd, price, points_cost, points_price, allowed_modules");
+        if (!mounted || error || !Array.isArray(data)) return;
+
+        const next: Record<string, { name?: string; price?: number; pointsCost?: number; modulesCount?: number }> = {};
+        data.forEach((row: any) => {
+          const rawType = String(row.plan_type || "").trim();
+          const lower = rawType.toLowerCase();
+          if (!lower.startsWith("pharmacy_")) return;
+          const normalizedKey = `pharmacy_${rawType.slice("pharmacy_".length).toUpperCase()}`;
+          const rawPrice = Number(row.price_usd ?? row.price);
+          const rawPoints = Number(row.points_cost ?? row.points_price);
+          next[normalizedKey] = {
+            name: typeof row.name_ar === "string" && row.name_ar.trim() ? row.name_ar.trim() : undefined,
+            price: Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : undefined,
+            pointsCost: Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : undefined,
+            modulesCount: Array.isArray(row.allowed_modules) ? row.allowed_modules.length : undefined,
+          };
+        });
+        setLiveOverrides(next);
+      } catch {
+        // retain defaults
+      }
+    };
+    void loadPharmacyPlans();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const pharmacyPlans = useMemo(
+    () =>
+      DEFAULT_PHARMACY_PLANS.map((base) => {
+        const live = liveOverrides[base.id];
+        if (!live) return base;
+        return {
+          ...base,
+          name: live.name || base.name,
+          price: live.price ?? base.price,
+          pointsCost: live.pointsCost ?? base.pointsCost,
+          modulesCount: live.modulesCount,
+        };
+      }),
+    [liveOverrides]
+  );
 
   return (
     <div
@@ -74,7 +144,7 @@ export const MarketingPharmacyPage: React.FC = () => {
         </section>
 
         <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-          {PHARMACY_PLANS.map((plan) => (
+          {pharmacyPlans.map((plan) => (
             <div
               key={plan.id}
               className={`bg-[#112240] rounded-2xl p-6 flex flex-col justify-between border-2 ${
@@ -90,9 +160,19 @@ export const MarketingPharmacyPage: React.FC = () => {
                     {plan.badge}
                   </span>
                 </div>
-                <div className="text-3xl font-black text-[#C9A227] tabular-nums pb-4 mb-4 border-b border-[#1E3A8A]/50">
-                  ${plan.price} <span className="text-xs font-normal text-slate-400">/ شهر</span>
+                <div className="pb-4 mb-4 border-b border-[#1E3A8A]/50 flex items-baseline justify-between gap-2">
+                  <div className="text-3xl font-black text-[#C9A227] tabular-nums">
+                    ${plan.price} <span className="text-xs font-normal text-slate-400">/ شهر</span>
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-300">
+                    {plan.pointsCost.toLocaleString()} نقطة
+                  </span>
                 </div>
+                {typeof plan.modulesCount === "number" && plan.modulesCount > 0 && (
+                  <p className="text-[11px] font-bold text-[#C9A227] mb-3">
+                    الوحدات المشمولة: {plan.modulesCount} وحدة
+                  </p>
+                )}
                 <ul className="space-y-2 mb-6 text-xs text-slate-200">
                   {plan.features.map((f) => (
                     <li key={f} className="flex items-start gap-2">

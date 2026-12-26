@@ -636,7 +636,7 @@ export async function getActivePlans(): Promise<ActivePlanWithModules[]> {
           .filter((m): m is SystemModuleRecord => Boolean(m));
 
         const discountPct = Math.min(100, Math.max(0, Number(row.discount_percent ?? 0) || 0));
-        const rawPointsPrice = Number(row.points_price);
+        const rawPointsPrice = Number(row.points_cost ?? row.points_price);
         const computedFromMods = Math.max(
           0,
           Math.round(
@@ -646,27 +646,52 @@ export async function getActivePlans(): Promise<ActivePlanWithModules[]> {
         const finalPointsPrice =
           Number.isFinite(rawPointsPrice) && rawPointsPrice >= 0 ? rawPointsPrice : computedFromMods;
 
+        const rawPriceUsd = Number(row.price_usd ?? row.price);
+        const finalPriceUsd =
+          Number.isFinite(rawPriceUsd) && rawPriceUsd >= 0
+            ? rawPriceUsd
+            : fallbackMeta?.priceMonthlyUSD ?? 0;
+
+        let finalModules = includedMods;
+        if (finalModules.length === 0 && Array.isArray(row.allowed_modules)) {
+          finalModules = row.allowed_modules
+            .map((modKey: unknown) => {
+              const keyStr = String(modKey || "").trim();
+              if (!keyStr) return null;
+              return (
+                sysMap.get(keyStr) || {
+                  id: keyStr,
+                  module_key: keyStr,
+                  name_ar: keyStr,
+                  points_cost: 0,
+                  is_active: true,
+                }
+              );
+            })
+            .filter((m): m is SystemModuleRecord => Boolean(m));
+        }
+
+        const suiteNameFallback = planTypeStr.includes("PRO_TRADER")
+          ? "نظام التاجر المحترف"
+          : planTypeStr.includes("QAT_FARMING")
+          ? "نظام مزارع القات"
+          : planTypeStr.includes("CIVIL_DEFENSE")
+          ? "نظام الإنذار المدني"
+          : planTypeStr.startsWith("PHARMACY_")
+          ? `باقة الصيدلية (${planTypeStr.replace("PHARMACY_", "")})`
+          : undefined;
+
         return {
           id: planIdStr,
           plan_type: planTypeStr,
-          name_ar: String(
-            row.name_ar ||
-              row.name ||
-              (planTypeStr.includes("PRO_TRADER")
-                ? "نظام التاجر المحترف"
-                : planTypeStr.includes("QAT_FARMING")
-                ? "نظام مزارع القات"
-                : undefined) ||
-              fallbackMeta?.nameAr ||
-              planTypeStr
-          ),
-          price_usd: Number(row.price ?? fallbackMeta?.priceMonthlyUSD ?? 0) || 0,
+          name_ar: String(row.name_ar || row.name || suiteNameFallback || fallbackMeta?.nameAr || planTypeStr),
+          price_usd: finalPriceUsd,
           points_price: finalPointsPrice,
           discount_percent: discountPct,
           billing_cycle: String(row.billing_cycle || "MONTHLY").toUpperCase(),
           is_active: true,
           terms: typeof row.terms === "string" ? row.terms : fallbackMeta?.terms || null,
-          modules: includedMods,
+          modules: finalModules,
         };
       });
   } catch (err: any) {
