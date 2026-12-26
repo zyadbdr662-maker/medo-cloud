@@ -72,6 +72,7 @@ import { PasswordManagementView } from "../components/owner/PasswordManagementVi
 import { ModuleAppsManager } from "../components/owner/ModuleAppsManager";
 import { OwnerAppDistributionTab } from "../components/OwnerAppDistributionTab";
 import { OwnerGuideTab } from "../components/OwnerGuideTab";
+import { OwnerSessionSummaryView } from "../components/OwnerSessionSummaryView";
 import { useActiveBranch } from "../hooks/useActiveBranch";
 import {
   listSystemModules,
@@ -3651,7 +3652,7 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const { activeSlug, activeBranchId } = useActiveBranch();
   // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام وتطبيقات الوحدات)
   const [activeMainTab, setActiveMainTab] = useState<
-    "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "app_distribution" | "owner_guide" | "users_roles" | "billing" | "finance" | "modules" | "module-apps" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
+    "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "app_distribution" | "owner_guide" | "session_summary" | "users_roles" | "billing" | "finance" | "modules" | "module-apps" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
   >(() => {
     const tab = searchParams.get("tab");
     if (tab === "project-map") return "project_map";
@@ -3659,6 +3660,7 @@ export const SuperAdminSubscriptions: React.FC = () => {
     if (tab === "module-apps") return "module-apps";
     if (tab === "app-distribution") return "app_distribution";
     if (tab === "owner-guide" || tab === "owner_guide") return "owner_guide";
+    if (tab === "session-summary" || tab === "session_summary") return "session_summary";
     return "overview";
   });
 
@@ -3672,6 +3674,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
       setActiveMainTab("app_distribution");
     } else if (tab === "owner-guide" || tab === "owner_guide") {
       setActiveMainTab("owner_guide");
+    } else if (tab === "session-summary" || tab === "session_summary") {
+      setActiveMainTab("session_summary");
     }
   }, [searchParams]);
 
@@ -6478,6 +6482,11 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   icon: <span className="text-sm leading-none shrink-0" aria-hidden="true">📘</span>,
                 },
                 {
+                  id: "session_summary",
+                  label: "ملخص جلسة العمل",
+                  icon: <span className="text-sm leading-none shrink-0" aria-hidden="true">📋</span>,
+                },
+                {
                   id: "users_roles",
                   label: "المستخدمون والأدوار",
                   icon: <Users className="w-4 h-4 shrink-0" />,
@@ -6702,6 +6711,19 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         >
           <span className="text-sm leading-none" aria-hidden="true">📘</span>
           <span>دليل الإنذار المدني</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveMainTab("session_summary")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
+            activeMainTab === "session_summary"
+              ? "bg-[#112240] text-[#C9A227] shadow-[0_0_14px_rgba(201,162,39,0.25)] border border-[#C9A227]/50"
+              : "text-slate-400 hover:text-white hover:bg-[#112240]/50"
+          }`}
+        >
+          <span className="text-sm leading-none" aria-hidden="true">📋</span>
+          <span>ملخص جلسة العمل</span>
         </button>
 
         <button
@@ -7696,6 +7718,12 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       {activeMainTab === "owner_guide" && (
         <ModuleErrorBoundary moduleName="دليل الإنذار المدني">
           <OwnerGuideTab onToast={showToast} />
+        </ModuleErrorBoundary>
+      )}
+
+      {activeMainTab === "session_summary" && (
+        <ModuleErrorBoundary moduleName="ملخص جلسة العمل">
+          <OwnerSessionSummaryView onToast={showToast} />
         </ModuleErrorBoundary>
       )}
 
