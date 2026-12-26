@@ -358,7 +358,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           {showLegacyTabs && (
             <div className="bg-[#112240] border border-[#1E3A8A]/50 p-1.5 rounded-xl flex flex-wrap gap-2 w-full lg:w-fit">
               {[
-                { id: "DIRECTORY", label: `دليل الشركاء (${partners.length})`, icon: Users },
+                { id: "DIRECTORY", label: "دليل الشركاء", icon: Users },
                 { id: "PROFITS", label: `توزيع الأرباح (${profitDistributions.length})`, icon: Coins },
                 { id: "STATEMENTS", label: "كشوفات الحساب", icon: FileText },
                 { id: "ANALYTICS", label: "التقارير و ROI", icon: TrendingUp },
@@ -433,7 +433,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
 
         {/* Legacy Tab Body (Preserved intact without deletion) */}
         {activeTab === "DIRECTORY" && (
-          <PartnersDirectoryTab partners={partners} contributions={partnerContributions} profitDistributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} onOpenAddPartner={() => { setPartnerToEdit(null); setIsAddPartnerOpen(true); }} onSelectPartner={(p) => setSelectedPartnerDetails(p)} onOpenStatement={(id) => { setStatementPartnerId(id); setActiveTab("STATEMENTS"); }} onOpenAddContribution={(id) => { setContributionPartnerId(id); setIsContributionOpen(true); }} onOpenAddWithdrawal={(id) => { setWithdrawalPartnerId(id); setIsWithdrawalOpen(true); }} onEditPartner={(p) => { setPartnerToEdit(p); setIsAddPartnerOpen(true); }} onDeletePartner={handleDeletePartner} onGoToProfits={() => setActiveTab("PROFITS")} />
+          <PartnersDirectoryTab activeSlug={activeSlug} partners={partners} contributions={partnerContributions} profitDistributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} onOpenAddPartner={() => { setPartnerToEdit(null); setIsAddPartnerOpen(true); }} onSelectPartner={(p) => setSelectedPartnerDetails(p)} onOpenStatement={(id) => { setStatementPartnerId(id); setActiveTab("STATEMENTS"); }} onOpenAddContribution={(id) => { setContributionPartnerId(id); setIsContributionOpen(true); }} onOpenAddWithdrawal={(id) => { setWithdrawalPartnerId(id); setIsWithdrawalOpen(true); }} onEditPartner={(p) => { setPartnerToEdit(p); setIsAddPartnerOpen(true); }} onDeletePartner={handleDeletePartner} onGoToProfits={() => setActiveTab("PROFITS")} />
         )}
         {activeTab === "PROFITS" && (
           <ProfitDistributionTab partners={partners} distributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} onSaveDistribution={handleSaveDistribution} onMarkSharePaid={handleMarkSharePaid} />
