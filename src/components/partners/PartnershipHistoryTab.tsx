@@ -31,6 +31,7 @@ interface TimelineYearGroup {
   yearEquityCapital: number;
   cumulativeEquityCapital: number;
   yearLoanTotal: number;
+  cumulativeLoanTotal: number;
 }
 
 const ENTRY_TYPE_LABELS: Record<string, string> = {
@@ -131,11 +132,21 @@ export const PartnershipHistoryTab: React.FC<PartnershipHistoryTabProps> = ({
     capitalEntries.forEach((c) => yearSet.add(Number(c.fiscal_year)));
     dbPartners.forEach((p) => yearSet.add(Number(p.join_year)));
 
-    const sortedYears = Array.from(yearSet)
+    const rawYears = Array.from(yearSet)
       .filter((y) => Number.isFinite(y) && y > 0)
       .sort((a, b) => a - b);
 
+    const sortedYears: number[] = [];
+    if (rawYears.length > 0) {
+      const minY = rawYears[0];
+      const maxY = rawYears[rawYears.length - 1];
+      for (let y = minY; y <= maxY; y += 1) {
+        sortedYears.push(y);
+      }
+    }
+
     let runningEquity = 0;
+    let runningDebt = 0;
     return sortedYears.map((year) => {
       const fy = fiscalYears.find((item) => item.fiscal_year === year) || null;
       const yearCaps = capitalEntries.filter((c) => Number(c.fiscal_year) === year);
@@ -155,6 +166,7 @@ export const PartnershipHistoryTab: React.FC<PartnershipHistoryTabProps> = ({
         0
       );
       runningEquity += yearEquityCapital;
+      runningDebt += yearLoanTotal;
 
       return {
         year,
@@ -165,6 +177,7 @@ export const PartnershipHistoryTab: React.FC<PartnershipHistoryTabProps> = ({
         yearEquityCapital,
         cumulativeEquityCapital: runningEquity,
         yearLoanTotal,
+        cumulativeLoanTotal: runningDebt,
       };
     });
   }, [fiscalYears, capitalEntries, dbPartners]);
@@ -291,6 +304,12 @@ export const PartnershipHistoryTab: React.FC<PartnershipHistoryTabProps> = ({
                         <span className="text-base font-black font-mono text-emerald-400">
                           {formatYER(group.cumulativeEquityCapital)} ر.ي
                         </span>
+                        {group.cumulativeLoanTotal > 0 && (
+                          <span className="text-[10px] text-[#C9A227] block font-mono">
+                            + دين {formatYER(group.cumulativeLoanTotal)} ={" "}
+                            {formatYER(group.cumulativeEquityCapital + group.cumulativeLoanTotal)} ر.ي
+                          </span>
+                        )}
                       </div>
                       {shareValue > 0 && (
                         <div>
@@ -337,6 +356,13 @@ export const PartnershipHistoryTab: React.FC<PartnershipHistoryTabProps> = ({
                           {group.joinedPartners.length}
                         </span>
                       </div>
+                    </div>
+                  )}
+
+                  {/* Operational Year Notice when no capital entries */}
+                  {group.equityEntries.length === 0 && group.loanEntries.length === 0 && (
+                    <div className="bg-[#0A192F]/80 rounded-xl p-3 border border-[#1E3A8A]/40 text-xs text-slate-300">
+                      لا توجد تغييرات رأسمالية مسجلة في هذه السنة — سنة تشغيل واستمرار فقط.
                     </div>
                   )}
 

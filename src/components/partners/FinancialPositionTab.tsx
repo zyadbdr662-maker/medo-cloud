@@ -768,6 +768,11 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
           <strong className="text-emerald-400 font-mono text-sm mt-0.5 block">
             {formatYER(cumulativeEquityCapital)} ر.ي
           </strong>
+          {cumulativePartnerLoans > 0 && (
+            <span className="text-[10px] text-slate-400 font-mono block">
+              الإجمالي مع القروض: {formatYER(cumulativeEquityCapital + cumulativePartnerLoans)} ر.ي
+            </span>
+          )}
         </div>
         <div>
           <span className="text-slate-400 flex items-center gap-1">
@@ -1227,7 +1232,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
         </div>
       </div>
 
-      {/* Add Expense Modal (replaces forbidden prompt()) */}
+      {/* Add Expense Modal */}
       {isAddExpenseOpen && (
         <div
           className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overscroll-contain"
@@ -1289,7 +1294,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
         </div>
       )}
 
-      {/* Confirm Post Journal Entry Modal (replaces forbidden window.confirm()) */}
+      {/* Confirm Post Journal Entry Modal */}
       {isConfirmPostOpen && (
         <div
           className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overscroll-contain"

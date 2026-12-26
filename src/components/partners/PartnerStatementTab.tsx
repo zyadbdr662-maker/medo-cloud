@@ -702,6 +702,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             </span>
             <span className="text-[10px] text-slate-400 block mt-1 font-mono">
               مساهمات: {formatYER(totalCapitalCredit)} · أرباح: {formatYER(totalProfitCredit)}
+              {totalLoanAmount > 0 ? ` · دين منفصل: ${formatYER(totalLoanAmount)}` : ""}
             </span>
           </div>
 
