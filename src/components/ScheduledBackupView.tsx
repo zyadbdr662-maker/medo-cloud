@@ -1,5 +1,10 @@
 import React, { useState } from "react";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  supabase as sharedSupabaseClient,
+  isSupabaseConfigured,
+  supabaseConfigError,
+} from "../lib/supabaseClient";
 import {
   Database, Cloud, ShieldCheck, Download, Lock, KeyRound,
   LayoutDashboard, CloudUpload, CheckCircle2, AlertTriangle, RefreshCw,
@@ -13,17 +18,9 @@ import { strToU8, unzipSync, zipSync } from "fflate";
 import { decode, encode } from "@msgpack/msgpack";
 import { BackButton } from "./common/BackButton";
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-const supabase: SupabaseClient | null =
-  SUPABASE_URL && SUPABASE_ANON_KEY
-    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true,
-        },
-      })
-    : null;
+const supabase: SupabaseClient | null = isSupabaseConfigured
+  ? sharedSupabaseClient
+  : null;
 
 interface ScheduledBackupViewProps {
   systemSettings: SystemSettings;
@@ -99,7 +96,10 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
     try {
       if (!supabase) {
-        throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+        throw new Error(
+          supabaseConfigError ||
+            "إعدادات Supabase مفقودة: يرجى ضبط VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو NEXT_PUBLIC_SUPABASE_*)."
+        );
       }
 
       const { payload, isEncrypted, sizeBytes } = await prepareData();
@@ -487,7 +487,10 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
     try {
       if (!supabase) {
-        throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+        throw new Error(
+          supabaseConfigError ||
+            "إعدادات Supabase مفقودة: يرجى ضبط VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو NEXT_PUBLIC_SUPABASE_*)."
+        );
       }
 
       const rawText = await readJsonFileWithFileReader(selectedJsonFile);
@@ -924,7 +927,10 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
     totalFetchedRows: number;
   }> => {
     if (!supabase) {
-      throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+      throw new Error(
+        supabaseConfigError ||
+          "إعدادات Supabase مفقودة: يرجى ضبط VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو NEXT_PUBLIC_SUPABASE_*)."
+      );
     }
 
     const tablesData: Record<string, Record<string, any>[]> = {};
@@ -1133,7 +1139,10 @@ export const ScheduledBackupView: React.FC<ScheduledBackupViewProps> = ({
 
     try {
       if (!supabase) {
-        throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+        throw new Error(
+          supabaseConfigError ||
+            "إعدادات Supabase مفقودة: يرجى ضبط VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو NEXT_PUBLIC_SUPABASE_*)."
+        );
       }
 
       const arrayBuffer = await file.arrayBuffer();

@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  supabase as sharedSupabaseClient,
+  isSupabaseConfigured,
+  supabaseConfigError,
+} from "../../lib/supabaseClient";
 import {
   AlertTriangle,
   Check,
@@ -28,18 +33,9 @@ import {
 } from "../../services/cryptoBackup";
 import { escapeSqlValue } from "../../services/sqlDumpService";
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-
-const supabaseSystemClient: SupabaseClient | null =
-  SUPABASE_URL && SUPABASE_ANON_KEY
-    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true,
-        },
-      })
-    : null;
+const supabaseSystemClient: SupabaseClient | null = isSupabaseConfigured
+  ? sharedSupabaseClient
+  : null;
 
 export interface SystemBackupPanelProps {
   activeSlug?: string;
@@ -335,7 +331,10 @@ export const SystemBackupPanel: React.FC<SystemBackupPanelProps> = ({
   const fetchProtectedTableRows = useCallback(
     async (table: ProtectedSystemTable, scopeAll: boolean, slug: string) => {
       if (!supabaseSystemClient) {
-        throw new Error("متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+        throw new Error(
+          supabaseConfigError ||
+            "إعدادات Supabase مفقودة: يرجى ضبط VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو NEXT_PUBLIC_SUPABASE_*)."
+        );
       }
 
       const pageSize = 500;
@@ -568,7 +567,11 @@ export const SystemBackupPanel: React.FC<SystemBackupPanelProps> = ({
   // 1) حفظ نسخة المنصة في جدول cloud_backups (مع دعم قائمة المزامنة دون اتصال Offline-First)
   const handleSaveToSupabase = async () => {
     if (!supabaseSystemClient) {
-      notify("error", "متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.");
+      notify(
+        "error",
+        supabaseConfigError ||
+          "إعدادات Supabase مفقودة: يرجى ضبط VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو NEXT_PUBLIC_SUPABASE_*)."
+      );
       return;
     }
 

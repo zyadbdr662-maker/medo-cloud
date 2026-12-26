@@ -6,6 +6,11 @@ interface ImportMetaEnv {
   readonly VITE_CLARITY_ID: string
   readonly VITE_HOTJAR_ID: string
   readonly VITE_FB_PIXEL_ID: string
+  readonly VITE_SUPABASE_URL?: string
+  readonly NEXT_PUBLIC_SUPABASE_URL?: string
+  readonly VITE_SUPABASE_ANON_KEY?: string
+  readonly NEXT_PUBLIC_SUPABASE_ANON_KEY?: string
+  readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string
 }
 
 interface ImportMeta {

@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  supabase as sharedSupabaseClient,
+  isSupabaseConfigured,
+  supabaseConfigError,
+} from "../../lib/supabaseClient";
 import {
   AlertTriangle,
   Check,
@@ -44,18 +49,9 @@ import {
   resolveActiveConnectionsForTenant,
 } from "../../services/externalCloudDbService";
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-
-const supabaseBackupClient: SupabaseClient | null =
-  SUPABASE_URL && SUPABASE_ANON_KEY
-    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true,
-        },
-      })
-    : null;
+const supabaseBackupClient: SupabaseClient | null = isSupabaseConfigured
+  ? sharedSupabaseClient
+  : null;
 
 export interface PharmacyBackupPanelProps {
   activeSlug: string;
@@ -404,7 +400,9 @@ export const PharmacyBackupPanel: React.FC<PharmacyBackupPanelProps> = ({
   // 1) حفظ في Supabase (جدول cloud_backups مع عزل tenant_slug)
   const handleSaveToSupabase = async () => {
     if (!supabaseBackupClient) {
-      const msg = "متغيرات البيئة VITE_SUPABASE_URL أو VITE_SUPABASE_ANON_KEY غير مضبوطة.";
+      const msg =
+        supabaseConfigError ||
+        "إعدادات Supabase مفقودة: يرجى ضبط VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو NEXT_PUBLIC_SUPABASE_*).";
       setCloudStatus({ type: "error", text: msg });
       onNotify("error", msg);
       return;
