@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   Download,
   FileText,
+  FileCode2,
   Globe,
   Copy,
   Check,
@@ -10,19 +11,23 @@ import {
   Pencil,
   RotateCcw,
   RefreshCw,
+  Eye,
   X,
 } from "lucide-react";
 import {
   SESSION_SUMMARY_META,
   SESSION_SUMMARY_MD,
   SESSION_SUMMARY_SECTIONS,
+  type SessionSummarySection,
 } from "../data/sessionSummaryData";
 import {
-  exportHTML,
   exportMD,
   exportTXT,
-} from "../services/legalDocExporter";
-import { universalPrint } from "../utils/printHelper";
+  exportHTML,
+  exportDOC,
+  printSummary,
+  copyToClipboard,
+} from "../services/sessionSummaryExporter";
 import { SafeMarkdownPreview } from "./partners/v2/LegalDocPrintView";
 
 interface OwnerSessionSummaryViewProps {
@@ -35,18 +40,25 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
   const [contentMd, setContentMd] = useState<string>(SESSION_SUMMARY_MD);
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [isFullModalOpen, setIsFullModalOpen] = useState<boolean>(false);
+  const [selectedSection, setSelectedSection] =
+    useState<SessionSummarySection | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
-  // Body scroll lock for full view Modal
+  const isModalOpen = isFullModalOpen || selectedSection !== null;
+
+  // Body scroll lock for modal (with guaranteed cleanup)
   useEffect(() => {
-    if (!isFullModalOpen) return;
+    if (!isModalOpen) return;
     const prevOverflow = document.body.style.overflow;
     const prevTouchAction = document.body.style.touchAction;
     document.body.style.overflow = "hidden";
     document.body.style.touchAction = "none";
 
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsFullModalOpen(false);
+      if (e.key === "Escape") {
+        setIsFullModalOpen(false);
+        setSelectedSection(null);
+      }
     };
     window.addEventListener("keydown", handleEsc);
     return () => {
@@ -54,17 +66,46 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
       document.body.style.touchAction = prevTouchAction || "";
       window.removeEventListener("keydown", handleEsc);
     };
-  }, [isFullModalOpen]);
+  }, [isModalOpen]);
+
+  const totalLines = useMemo(
+    () => String(contentMd || "").split("\n").length,
+    [contentMd]
+  );
+
+  const activeModalTitle = selectedSection
+    ? `${selectedSection.icon} ${selectedSection.id}) ${selectedSection.title}`
+    : `📋 ${SESSION_SUMMARY_META.title}`;
+
+  const activeModalContent = selectedSection
+    ? selectedSection.content
+    : contentMd;
+
+  const closeModal = () => {
+    setIsFullModalOpen(false);
+    setSelectedSection(null);
+  };
+
+  const handleOpenFullModal = () => {
+    setSelectedSection(null);
+    setIsFullModalOpen(true);
+  };
+
+  const handleOpenSectionModal = (section: SessionSummarySection) => {
+    setIsFullModalOpen(false);
+    setSelectedSection(section);
+  };
 
   const handleReload = () => {
     setContentMd(SESSION_SUMMARY_MD);
     setIsEditing(false);
+    setSelectedSection(null);
     onToast("success", "تمت إعادة تحميل النسخة الأصلية لملخص الجلسة.");
   };
 
   const handleDownloadMd = () => {
     try {
-      exportMD("medo_session_summary", contentMd);
+      exportMD(contentMd, "medo_session_summary");
       onToast("success", "تم تنزيل ملخص الجلسة بصيغة .md");
     } catch (err) {
       onToast(
@@ -76,7 +117,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
 
   const handleDownloadTxt = () => {
     try {
-      exportTXT("medo_session_summary", contentMd);
+      exportTXT(contentMd, "medo_session_summary");
       onToast("success", "تم تنزيل ملخص الجلسة بصيغة .txt");
     } catch (err) {
       onToast(
@@ -88,7 +129,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
 
   const handleDownloadHtml = () => {
     try {
-      exportHTML("medo_session_summary", contentMd, SESSION_SUMMARY_META.title);
+      exportHTML(contentMd, SESSION_SUMMARY_META.title, "medo_session_summary");
       onToast("success", "تم تنزيل ملخص الجلسة بصيغة .html (جاهز للطباعة A4)");
     } catch (err) {
       onToast(
@@ -98,20 +139,24 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
     }
   };
 
-  const handleCopy = async () => {
+  const handleDownloadDoc = () => {
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(contentMd);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = contentMd;
-        ta.setAttribute("readonly", "true");
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
+      exportDOC(contentMd, SESSION_SUMMARY_META.title, "medo_session_summary");
+      onToast("success", "تم تنزيل ملخص الجلسة بصيغة .doc (Word)");
+    } catch (err) {
+      onToast(
+        "error",
+        `تعذر تنزيل ملف .doc: ${err instanceof Error ? err.message : "خطأ غير معروف"}`
+      );
+    }
+  };
+
+  const handleCopy = async (textToCopy?: string) => {
+    try {
+      const ok = await copyToClipboard(textToCopy ?? contentMd);
+      if (!ok) {
+        onToast("error", "تعذر نسخ النص إلى الحافظة في هذا المتصفح.");
+        return;
       }
       setCopied(true);
       onToast("success", "تم نسخ ملخص الجلسة إلى الحافظة.");
@@ -125,7 +170,14 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
   };
 
   const handlePrint = () => {
-    universalPrint("owner-session-summary-print-area");
+    try {
+      printSummary(contentMd, SESSION_SUMMARY_META.title);
+    } catch (err) {
+      onToast(
+        "error",
+        `تعذر بدء الطباعة: ${err instanceof Error ? err.message : "خطأ غير معروف"}`
+      );
+    }
   };
 
   return (
@@ -141,9 +193,17 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
               📋
             </div>
             <div>
-              <h2 className="text-lg md:text-2xl font-black text-white">
-                {SESSION_SUMMARY_META.title}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg md:text-2xl font-black text-white">
+                  ملخص جلسة العمل
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#C9A227]/20 border border-[#C9A227]/50 text-[#C9A227] text-xs font-black">
+                  {SESSION_SUMMARY_SECTIONS.length} قسماً
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-[#0A192F] border border-[#1E3A8A] text-slate-300 text-[11px] font-mono font-bold">
+                  v{SESSION_SUMMARY_META.version}
+                </span>
+              </div>
               <p className="text-xs text-slate-400 mt-1">
                 التاريخ:{" "}
                 <span className="font-mono text-[#C9A227]">
@@ -153,7 +213,8 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
                 <span className="text-slate-200 font-bold">
                   {SESSION_SUMMARY_META.author}
                 </span>{" "}
-                · {SESSION_SUMMARY_SECTIONS.length} قسماً
+                · إجمالي الأسطر:{" "}
+                <span className="font-mono text-slate-200">{totalLines}</span> سطر
               </p>
             </div>
           </div>
@@ -172,7 +233,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
         <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#1E3A8A]/45">
           <button
             type="button"
-            onClick={() => setIsFullModalOpen(true)}
+            onClick={() => handleOpenFullModal()}
             className="min-h-[40px] px-3.5 rounded-xl bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
           >
             <BookOpen className="w-4 h-4" />
@@ -189,7 +250,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
             }`}
           >
             <Pencil className="w-4 h-4 text-[#C9A227]" />
-            <span>{isEditing ? "إخفاء المحرر" : "تعديل مؤقت"}</span>
+            <span>{isEditing ? "إخفاء المحرر" : "تعديل"}</span>
           </button>
 
           <button
@@ -221,6 +282,15 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
 
           <button
             type="button"
+            onClick={() => handleDownloadDoc()}
+            className="min-h-[40px] px-3.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A] text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileCode2 className="w-4 h-4 text-indigo-400" />
+            <span>تنزيل .doc</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => void handleCopy()}
             className="min-h-[40px] px-3.5 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A] text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
@@ -229,7 +299,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
             ) : (
               <Copy className="w-4 h-4 text-[#C9A227]" />
             )}
-            <span>{copied ? "تم النسخ" : "نسخ إلى الحافظة"}</span>
+            <span>{copied ? "تم النسخ" : "نسخ"}</span>
           </button>
 
           <button
@@ -249,10 +319,10 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-black text-[#C9A227]">
-                محرر مؤقت قبل التنزيل أو الطباعة
+                محرر مؤقت قبل التنزيل أو النسخ أو الطباعة
               </h3>
               <p className="text-xs text-slate-400">
-                التعديلات هنا مؤقتة للتصدير/النسخ/الطباعة فقط ولا تُحفظ في قاعدة البيانات.
+                التعديلات هنا مؤقتة في جلسة المتصفح فقط ولا تُكتب إلى قاعدة البيانات.
               </p>
             </div>
             <button
@@ -265,7 +335,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
             </button>
           </div>
           <textarea
-            rows={16}
+            rows={18}
             value={contentMd}
             onChange={(e) => setContentMd(e.target.value)}
             aria-label="محرر ملخص جلسة العمل"
@@ -279,40 +349,47 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
         {SESSION_SUMMARY_SECTIONS.map((section) => (
           <article
             key={section.id}
-            className="bg-[#112240] border border-[#1E3A8A]/60 hover:border-[#C9A227]/50 rounded-2xl p-4 flex flex-col gap-3 transition-colors shadow-lg shadow-black/15"
+            className="bg-[#112240] border border-[#1E3A8A]/60 hover:border-[#C9A227]/50 rounded-2xl p-4 flex flex-col justify-between gap-3 transition-colors shadow-lg shadow-black/15"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-xl leading-none shrink-0" aria-hidden="true">
-                  {section.icon}
+            <div className="space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-xl leading-none shrink-0" aria-hidden="true">
+                    {section.icon}
+                  </span>
+                  <h3 className="text-sm font-black text-white leading-snug">
+                    {section.id}) {section.title}
+                  </h3>
+                </div>
+                <span className="px-2 py-0.5 rounded-md bg-[#0A192F] border border-[#C9A227]/40 text-[11px] font-mono font-black text-[#C9A227] shrink-0">
+                  {section.id}
                 </span>
-                <h3 className="text-sm font-black text-white leading-snug">
-                  {section.title}
-                </h3>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[#0A192F] border border-[#C9A227]/40 text-[11px] font-mono font-black text-[#C9A227] shrink-0">
-                {section.id}
-              </span>
+
+              <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
+                {section.preview}
+              </p>
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {section.summary}
-            </p>
-
-            <ul className="space-y-1.5 text-xs text-slate-200 border-t border-[#1E3A8A]/40 pt-3">
-              {section.items.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2 leading-relaxed">
-                  <span className="text-[#C9A227] shrink-0 mt-0.5">•</span>
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#1E3A8A]/45">
+              <span className="text-[11px] font-mono text-slate-400">
+                {section.lineCount} سطر
+              </span>
+              <button
+                type="button"
+                onClick={() => handleOpenSectionModal(section)}
+                className="min-h-[34px] px-3 rounded-lg bg-[#0A192F] hover:bg-[#C9A227] hover:text-[#0A192F] border border-[#C9A227]/45 text-[#C9A227] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>عرض</span>
+              </button>
+            </div>
           </article>
         ))}
       </div>
 
-      {/* Full View Modal */}
-      {isFullModalOpen && (
+      {/* Full / Section View Modal */}
+      {isModalOpen && (
         <div
           className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 font-['Cairo','Tajawal',sans-serif] print:hidden"
           dir="rtl"
@@ -320,7 +397,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
           aria-modal="true"
           aria-labelledby="session-summary-modal-title"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setIsFullModalOpen(false);
+            if (e.target === e.currentTarget) closeModal();
           }}
         >
           <div className="bg-[#112240] border border-[#1E3A8A] rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
@@ -330,13 +407,25 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
                   id="session-summary-modal-title"
                   className="text-base md:text-lg font-black text-white truncate"
                 >
-                  📋 {SESSION_SUMMARY_META.title}
+                  {activeModalTitle}
                 </h2>
                 <p className="text-xs text-slate-400">
-                  التاريخ: {SESSION_SUMMARY_META.date} · {SESSION_SUMMARY_META.author}
+                  التاريخ: {SESSION_SUMMARY_META.date} · {SESSION_SUMMARY_META.author} · v
+                  {SESSION_SUMMARY_META.version}
+                  {selectedSection ? ` · ${selectedSection.lineCount} سطر` : ` · ${totalLines} سطر`}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {selectedSection && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenFullModal()}
+                    className="min-h-[36px] px-3 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A] text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#C9A227]" />
+                    <span>عرض الملخص كاملاً</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handlePrint()}
@@ -347,8 +436,8 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsFullModalOpen(false)}
-                  aria-label="إغلاق العرض الكامل"
+                  onClick={() => closeModal()}
+                  aria-label="إغلاق النافذة"
                   className="min-w-[36px] min-h-[36px] rounded-lg bg-[#112240] hover:bg-rose-500/20 border border-[#1E3A8A] text-slate-200 hover:text-rose-300 inline-flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -357,13 +446,13 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
             </div>
 
             <div className="flex-1 overflow-y-auto overscroll-contain p-5 md:p-6 bg-[#0A192F]/70">
-              <SafeMarkdownPreview content={contentMd} theme="dark" />
+              <SafeMarkdownPreview content={activeModalContent} theme="dark" />
             </div>
 
             <div className="px-5 py-3 bg-[#0A192F] border-t border-[#1E3A8A]/70 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => void handleCopy()}
+                onClick={() => void handleCopy(activeModalContent)}
                 className="min-h-[38px] px-3.5 rounded-lg bg-[#112240] border border-[#1E3A8A] text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5 text-[#C9A227]" />
@@ -371,7 +460,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
               </button>
               <button
                 type="button"
-                onClick={() => setIsFullModalOpen(false)}
+                onClick={() => closeModal()}
                 className="min-h-[38px] px-4 rounded-lg bg-[#112240] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A] text-slate-200 text-xs font-bold cursor-pointer"
               >
                 إغلاق
@@ -407,7 +496,8 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
             {SESSION_SUMMARY_META.title}
           </h1>
           <p className="text-xs text-slate-600 mt-1">
-            التاريخ: {SESSION_SUMMARY_META.date} · إعداد: {SESSION_SUMMARY_META.author} · MeDo Cloud ERP
+            التاريخ: {SESSION_SUMMARY_META.date} · إعداد: {SESSION_SUMMARY_META.author} · v
+            {SESSION_SUMMARY_META.version} · MeDo Cloud ERP
           </p>
         </div>
         <SafeMarkdownPreview content={contentMd} theme="print" />
