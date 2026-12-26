@@ -49,8 +49,6 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
   // Body scroll lock for modal (with guaranteed cleanup)
   useEffect(() => {
     if (!isModalOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    const prevTouchAction = document.body.style.touchAction;
     document.body.style.overflow = "hidden";
     document.body.style.touchAction = "none";
 
@@ -62,9 +60,12 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
     };
     window.addEventListener("keydown", handleEsc);
     return () => {
-      document.body.style.overflow = prevOverflow || "";
-      document.body.style.touchAction = prevTouchAction || "";
       window.removeEventListener("keydown", handleEsc);
+      if (!document.querySelector('[aria-modal="true"]')) {
+        document.body.style.overflow = "";
+        document.body.style.touchAction = "";
+        document.documentElement.style.overflow = "";
+      }
     };
   }, [isModalOpen]);
 

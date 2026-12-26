@@ -46,14 +46,13 @@ export const WindowModal: React.FC<WindowModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || isMinimized || typeof document === "undefined") return;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevBodyTouchAction = document.body.style.touchAction;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = prevBodyOverflow || "";
-      document.body.style.touchAction = prevBodyTouchAction || "";
-      document.documentElement.style.overflow = prevHtmlOverflow || "";
+      if (!document.querySelector('[aria-modal="true"]')) {
+        document.body.style.overflow = "";
+        document.body.style.touchAction = "";
+        document.documentElement.style.overflow = "";
+      }
     };
   }, [isOpen, isMinimized]);
 

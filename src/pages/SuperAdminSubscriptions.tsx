@@ -1,4 +1,4 @@
-import React, { Suspense, useState, useEffect, useCallback, useMemo } from "react";
+import React, { Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Building2,
@@ -504,9 +504,9 @@ export const AdminAuditLogTab: React.FC<{
       </div>
 
       {/* جدول الحركات */}
-      <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl overflow-hidden shadow-2xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
+      <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl shadow-2xl">
+        <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+          <table className="min-w-[900px] w-full text-right text-xs">
             <thead>
               <tr className="bg-[#071324] text-slate-400 border-b border-[#1E3A5F] uppercase tracking-wider text-[11px]">
                 <th className="py-4 px-5 font-bold w-12 text-center">الأيقونة</th>
@@ -2428,16 +2428,14 @@ export const PlatformFinanceTab: React.FC<{
 
   useEffect(() => {
     if (typeof document === "undefined" || !isExpenseModalOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    const prevTouchAction = document.body.style.touchAction;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = "hidden";
-    document.body.style.touchAction = "auto";
     document.documentElement.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = prevOverflow === "hidden" ? "" : prevOverflow;
-      document.body.style.touchAction = prevTouchAction;
-      document.documentElement.style.overflow = prevHtmlOverflow === "hidden" ? "" : prevHtmlOverflow;
+      if (!document.querySelector('[aria-modal="true"]')) {
+        document.body.style.overflow = "";
+        document.body.style.touchAction = "";
+        document.documentElement.style.overflow = "";
+      }
     };
   }, [isExpenseModalOpen]);
 
@@ -2556,9 +2554,9 @@ export const PlatformFinanceTab: React.FC<{
       </div>
 
       {/* Expenses Table */}
-      <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
+      <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl shadow-xl">
+        <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+          <table className="min-w-[900px] w-full text-right text-xs">
             <thead>
               <tr className="bg-[#071324] text-slate-400 border-b border-[#1E3A5F] uppercase tracking-wider text-[11px]">
                 <th className="py-4 px-6 font-bold">نوع المصروف</th>
@@ -2609,7 +2607,7 @@ export const PlatformFinanceTab: React.FC<{
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
@@ -3197,9 +3195,9 @@ export const QuickLinksTab: React.FC<{
       </div>
 
       {/* جدول / بطاقات الروابط */}
-      <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl overflow-hidden shadow-2xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
+      <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl shadow-2xl">
+        <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+          <table className="min-w-[900px] w-full text-right text-xs">
             <thead>
               <tr className="bg-[#071324] text-slate-400 border-b border-[#1E3A5F] text-[11px]">
                 <th className="py-4 px-5 font-bold">اسم الصفحة</th>
@@ -3650,6 +3648,15 @@ interface AdminStoreItem {
 export const SuperAdminSubscriptions: React.FC = () => {
   const [searchParams] = useSearchParams();
   const { activeSlug, activeBranchId } = useActiveBranch();
+  const inFlightRef = useRef<Record<string, boolean>>({});
+  const unlockPageScroll = useCallback(() => {
+    if (typeof document === "undefined") return;
+    if (!document.querySelector('[aria-modal="true"]')) {
+      document.body.style.overflow = "";
+      document.body.style.touchAction = "";
+      document.documentElement.style.overflow = "";
+    }
+  }, []);
   // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام وتطبيقات الوحدات)
   const [activeMainTab, setActiveMainTab] = useState<
     "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "app_distribution" | "owner_guide" | "session_summary" | "users_roles" | "billing" | "finance" | "modules" | "module-apps" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
@@ -3678,6 +3685,10 @@ export const SuperAdminSubscriptions: React.FC = () => {
       setActiveMainTab("session_summary");
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    unlockPageScroll();
+  }, [activeMainTab, unlockPageScroll]);
 
   const [isAdminMobileMenuOpen, setIsAdminMobileMenuOpen] = useState<boolean>(false);
 
@@ -3964,6 +3975,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
 
   // 1. جلب الاشتراكات والفواتير من Supabase مباشرة
   const fetchData = useCallback(async () => {
+    if (inFlightRef.current.fetchData) return;
+    inFlightRef.current.fetchData = true;
     setLoading(true);
     try {
       // الاشتراكات + رموز الدخول المشفرة من جدول tenants
@@ -4061,12 +4074,16 @@ export const SuperAdminSubscriptions: React.FC = () => {
     } catch (err: any) {
       console.warn("استثناء أثناء تحميل البيانات:", err);
     } finally {
+      inFlightRef.current.fetchData = false;
       setLoading(false);
+      unlockPageScroll();
     }
-  }, [showToast]);
+  }, [showToast, unlockPageScroll]);
 
   // الخطوة 1: جلب المنشآت المسجلة من pharmacy_settings وربط باقتها الحالية
   const fetchPrivatePharmacies = useCallback(async () => {
+    if (inFlightRef.current.fetchPrivatePharmacies) return;
+    inFlightRef.current.fetchPrivatePharmacies = true;
     setLoadingPrivatePharmacies(true);
     try {
       let { data: settingsRows, error: settingsErr } = await supabase
@@ -4121,9 +4138,11 @@ export const SuperAdminSubscriptions: React.FC = () => {
     } catch (err: any) {
       console.warn("Exception fetching private pharmacies:", err);
     } finally {
+      inFlightRef.current.fetchPrivatePharmacies = false;
       setLoadingPrivatePharmacies(false);
+      unlockPageScroll();
     }
-  }, [showToast]);
+  }, [showToast, unlockPageScroll]);
 
   // الخطوة 3: إيقاف / تفعيل المنشأة في جدول pharmacy_settings دون المساس بهيكل subscriptions أو tenant_states
   const handleTogglePharmacyStatus = async (pharmacy: PrivatePharmacyTenant) => {
@@ -4660,6 +4679,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
   };
 
   const fetchStoreSignupRequests = useCallback(async () => {
+    if (inFlightRef.current.fetchStoreSignupRequests) return;
+    inFlightRef.current.fetchStoreSignupRequests = true;
     setLoadingStoreSignups(true);
     try {
       const [reqRes, tenantsRes, subsRes, plansRes] = await Promise.all([
@@ -4745,9 +4766,11 @@ export const SuperAdminSubscriptions: React.FC = () => {
     } catch (err: any) {
       showToast("error", err?.message || "تعذر تحميل طلبات التسجيل الجديدة");
     } finally {
+      inFlightRef.current.fetchStoreSignupRequests = false;
       setLoadingStoreSignups(false);
+      unlockPageScroll();
     }
-  }, [showToast]);
+  }, [showToast, unlockPageScroll]);
 
   const handleApproveStoreSignupRequest = async (req: StoreSignupRequestEnriched) => {
     if (storeSignupBusyId !== null) return;
@@ -4982,6 +5005,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
   };
 
   const fetchRegistrationRequests = useCallback(async () => {
+    if (inFlightRef.current.fetchRegistrationRequests) return;
+    inFlightRef.current.fetchRegistrationRequests = true;
     setLoadingRegistrations(true);
     try {
       const { requests, tableMissing } = await fetchRegistrationRequestsFromCloud();
@@ -4990,9 +5015,11 @@ export const SuperAdminSubscriptions: React.FC = () => {
     } catch (err: any) {
       console.warn("fetchRegistrationRequests error:", err);
     } finally {
+      inFlightRef.current.fetchRegistrationRequests = false;
       setLoadingRegistrations(false);
+      unlockPageScroll();
     }
-  }, []);
+  }, [unlockPageScroll]);
 
   const openApproveRegistrationModal = (req: RegistrationRequest) => {
     const planKey = normalizePlanKey(req.planType || "TRIAL");
@@ -5285,6 +5312,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
   };
 
   const fetchStores = useCallback(async () => {
+    if (inFlightRef.current.fetchStores) return;
+    inFlightRef.current.fetchStores = true;
     setLoadingStores(true);
     try {
       const { data, error } = await supabase
@@ -5309,9 +5338,11 @@ export const SuperAdminSubscriptions: React.FC = () => {
     } catch (err: any) {
       showToast("error", err?.message || "تعذر تحميل بيانات المتاجر");
     } finally {
+      inFlightRef.current.fetchStores = false;
       setLoadingStores(false);
+      unlockPageScroll();
     }
-  }, [showToast]);
+  }, [showToast, unlockPageScroll]);
 
   const handleOpenEditStoreModal = (store: AdminStoreItem) => {
     setEditingStore(store);
@@ -5374,6 +5405,8 @@ export const SuperAdminSubscriptions: React.FC = () => {
   };
 
   const fetchPublishRequests = useCallback(async () => {
+    if (inFlightRef.current.fetchPublishRequests) return;
+    inFlightRef.current.fetchPublishRequests = true;
     setLoadingPublishRequests(true);
     try {
       const pending = await fetchPendingStorePublishRequests();
@@ -5396,9 +5429,11 @@ export const SuperAdminSubscriptions: React.FC = () => {
       setPublishRequests([]);
       showToast("error", err?.message || "حدث خطأ أثناء جلب طلبات نشر المتاجر");
     } finally {
+      inFlightRef.current.fetchPublishRequests = false;
       setLoadingPublishRequests(false);
+      unlockPageScroll();
     }
-  }, []);
+  }, [showToast, unlockPageScroll]);
 
   const handleApprovePublishRequest = async (req: StorePublishRequestRecord) => {
     setProcessingPublishReqId(req.id);
@@ -5494,21 +5529,13 @@ export const SuperAdminSubscriptions: React.FC = () => {
 
   useEffect(() => {
     if (typeof document === "undefined" || !isAnyOwnerCustomModalOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    const prevTouchAction = document.body.style.touchAction;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-
     document.body.style.overflow = "hidden";
-    document.body.style.touchAction = "auto";
     document.documentElement.style.overflow = "hidden";
 
     return () => {
-      document.body.style.overflow = prevOverflow === "hidden" ? "" : prevOverflow;
-      document.body.style.touchAction = prevTouchAction;
-      document.documentElement.style.overflow =
-        prevHtmlOverflow === "hidden" ? "" : prevHtmlOverflow;
+      unlockPageScroll();
     };
-  }, [isAnyOwnerCustomModalOpen]);
+  }, [isAnyOwnerCustomModalOpen, unlockPageScroll]);
 
   const handleApprovePayment = async (paymentId: string | number, tenantSlug: string, planType: string, billingCycle: string) => {
     if (!window.confirm(`هل أنت متأكد من اعتماد الدفعة وتمديد اشتراك (${tenantSlug})؟`)) return;
@@ -6350,7 +6377,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
   }, [activeTenant, tenantUsers]);
 
   return (
-    <div className="w-full min-h-screen bg-[#071322] text-slate-100 p-4 sm:p-6 lg:p-8 font-sans relative" dir="rtl">
+    <div className="min-h-screen w-full overflow-x-hidden pb-24 bg-[#071322] text-slate-100 p-4 sm:p-6 lg:p-8 font-sans relative" dir="rtl">
       {/* 🔔 Toast Notification الصارم */}
       {toast && (
         <div
@@ -6988,9 +7015,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           </div>
 
           {/* جدول المنشآت العامة */}
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl shadow-2xl">
+            <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+              <table className="min-w-[900px] w-full text-right text-xs">
                 <thead>
                   <tr className="bg-[#071324] text-slate-400 border-b border-[#1E3A5F] uppercase tracking-wider text-[11px]">
                     <th className="py-4 px-6 font-bold">معرّف المنشأة (Slug)</th>
@@ -7263,16 +7290,16 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           </div>
 
           {/* الخطوة 2: جدول المنشآت المسجلة (pharmacy_settings) */}
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 rounded-3xl overflow-hidden shadow-2xl">
-            <div className="px-6 py-4 border-b border-[#1E3A5F] bg-[#0A192F]/80 flex items-center justify-between">
+          <div className="bg-[#112240] border border-[#1E3A8A]/50 rounded-3xl shadow-2xl">
+            <div className="px-6 py-4 border-b border-[#1E3A5F] bg-[#0A192F]/80 flex items-center justify-between rounded-t-3xl">
               <h3 className="text-sm font-black text-white flex items-center gap-2">
                 <Activity className="w-4 h-4 text-[#C9A227]" />
                 المنشآت المسجلة ({privatePharmacies.length})
               </h3>
               <span className="text-[11px] text-slate-400 font-mono">Table: pharmacy_settings</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
+            <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+              <table className="min-w-[900px] w-full text-right text-xs">
                 <thead>
                   <tr className="bg-[#071324] text-slate-400 border-b border-[#1E3A5F] uppercase tracking-wider text-[11px]">
                     <th className="py-4 px-6 font-bold">اسم المنشأة</th>
@@ -7472,12 +7499,12 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           </div>
 
           {/* جدول الاشتراكات الخاصة المسجلة في subscriptions (للربط المباشر) */}
-          <div className="bg-[#112240] border border-[#1E3A8A]/50 rounded-3xl overflow-hidden shadow-2xl">
-            <div className="px-6 py-4 border-b border-[#1E3A5F] bg-[#0A192F]/80">
+          <div className="bg-[#112240] border border-[#1E3A8A]/50 rounded-3xl shadow-2xl">
+            <div className="px-6 py-4 border-b border-[#1E3A5F] bg-[#0A192F]/80 rounded-t-3xl">
               <h3 className="text-sm font-black text-white">تراخيص الاشتراكات الخاصة (المنشآت والوحدات)</h3>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
+            <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+              <table className="min-w-[900px] w-full text-right text-xs">
                 <thead>
                   <tr className="bg-[#071324] text-slate-400 border-b border-[#1E3A5F] uppercase tracking-wider text-[11px]">
                     <th className="py-4 px-6 font-bold">معرّف المنشأة</th>
@@ -7573,9 +7600,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
             </div>
           </div>
 
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl shadow-2xl">
+            <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+              <table className="min-w-[900px] w-full text-right text-xs">
                 <thead>
                   <tr className="bg-[#071324] text-slate-400 border-b border-[#1E3A5F] uppercase tracking-wider text-[11px]">
                     <th className="py-4 px-6 font-bold">رقم الفاتورة</th>
@@ -8003,9 +8030,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                 </div>
 
                 {/* عرض الجدول على الشاشات المتوسطة والكبيرة */}
-                <div className="hidden md:block bg-[#112240] border border-[#1E3A5F] rounded-2xl overflow-hidden shadow-lg">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-right text-xs">
+                <div className="hidden md:block bg-[#112240] border border-[#1E3A5F] rounded-2xl shadow-lg">
+                  <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+                    <table className="min-w-[900px] w-full text-right text-xs">
                       <thead className="bg-[#0A192F] border-b border-[#1E3A5F] text-slate-300 font-bold">
                         <tr>
                           <th className="py-3.5 px-4">اسم المنشأة</th>
@@ -8341,7 +8368,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           </div>
 
           {/* طلبات التسجيل الجديدة من نموذج التسجيل الموحد (store_publish_requests) */}
-          <div className="bg-[#112240] border border-[#C9A227]/35 rounded-3xl overflow-hidden shadow-2xl">
+          <div className="bg-[#112240] border border-[#C9A227]/35 rounded-3xl shadow-2xl">
             <div className="px-5 py-4 bg-[#071324] border-b border-[#1E3A5F] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#C9A227]" />
@@ -8357,8 +8384,8 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
+            <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+              <table className="min-w-[900px] w-full text-right text-xs">
                 <thead>
                   <tr className="bg-[#0A192F] text-slate-400 border-b border-[#1E3A5F] text-[11px]">
                     <th className="py-3.5 px-4 font-bold">المنشأة والمعرّف</th>
@@ -8505,9 +8532,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           </div>
 
           {/* Requests Table */}
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl overflow-hidden shadow-2xl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl shadow-2xl">
+            <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+              <table className="min-w-[900px] w-full text-right text-xs">
                 <thead>
                   <tr className="bg-[#071324] text-slate-400 border-b border-[#1E3A5F] text-[11px]">
                     <th className="py-4 px-5 font-bold">رقم الطلب</th>
@@ -8631,7 +8658,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
@@ -8684,7 +8711,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
@@ -8805,7 +8832,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
@@ -8862,7 +8889,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
@@ -9135,9 +9162,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
             </form>
 
             {/* جدول الموظفين */}
-            <div className="bg-[#071324] border border-[#1E3A5F] rounded-2xl overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs">
+            <div className="bg-[#071324] border border-[#1E3A5F] rounded-2xl">
+              <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+                <table className="min-w-[900px] w-full text-right text-xs">
                   <thead>
                     <tr className="border-b border-[#1E3A5F] text-slate-400 text-[11px]">
                       <th className="py-2.5 px-4 font-bold">الاسم</th>
@@ -9198,7 +9225,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
@@ -9489,7 +9516,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4"
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto overscroll-contain shadow-2xl relative animate-fadeIn">
@@ -9566,7 +9593,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
@@ -9633,7 +9660,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">

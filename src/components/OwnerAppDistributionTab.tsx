@@ -248,7 +248,19 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const soundEnabledRef = useRef<boolean>(soundEnabled);
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
   const prevPendingIdsRef = useRef<Set<string> | null>(null);
+  const inFlightRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Action loading states (prevent double-click)
   const [approvingId, setApprovingId] = useState<string | number | null>(null);
@@ -302,19 +314,15 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
     if (typeof document === "undefined") return;
     if (!rejectTarget && !distModalReq) return;
 
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevBodyTouchAction = document.body.style.touchAction;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-
     document.body.style.overflow = "hidden";
-    document.body.style.touchAction = "auto";
     document.documentElement.style.overflow = "hidden";
 
     return () => {
-      document.body.style.overflow = prevBodyOverflow === "hidden" ? "" : prevBodyOverflow;
-      document.body.style.touchAction = prevBodyTouchAction;
-      document.documentElement.style.overflow =
-        prevHtmlOverflow === "hidden" ? "" : prevHtmlOverflow;
+      if (!document.querySelector('[aria-modal="true"]')) {
+        document.body.style.overflow = "";
+        document.body.style.touchAction = "";
+        document.documentElement.style.overflow = "";
+      }
     };
   }, [rejectTarget, distModalReq]);
 
@@ -364,8 +372,10 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
 
   const fetchAllData = useCallback(
     async (opts?: { silent?: boolean }) => {
-      if (!opts?.silent) setLoading(true);
-      setLoadError(null);
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      if (!opts?.silent && isMountedRef.current) setLoading(true);
+      if (isMountedRef.current) setLoadError(null);
       try {
         // 1) store_publish_requests (Owner panel — no tenant filter)
         const { data: reqData, error: reqError } = await supabase
@@ -386,7 +396,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
             .filter((r) => (r.status || "").toLowerCase() === "pending")
             .map((r) => String(r.id))
         );
-        if (prevPendingIdsRef.current !== null && soundEnabled) {
+        if (prevPendingIdsRef.current !== null && soundEnabledRef.current) {
           let hasNewPending = false;
           currentPendingIds.forEach((id) => {
             if (!prevPendingIdsRef.current?.has(id)) {
@@ -471,13 +481,19 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
       } catch (err: unknown) {
         const msg =
           err instanceof Error ? err.message : "حدث خطأ غير متوقع أثناء تحميل الطلبات";
-        setLoadError(msg);
+        if (isMountedRef.current) setLoadError(msg);
         showFeedback("error", msg);
       } finally {
-        setLoading(false);
+        inFlightRef.current = false;
+        if (isMountedRef.current) setLoading(false);
+        if (typeof document !== "undefined" && !document.querySelector('[aria-modal="true"]')) {
+          document.body.style.overflow = "";
+          document.body.style.touchAction = "";
+          document.documentElement.style.overflow = "";
+        }
       }
     },
-    [soundEnabled, showFeedback]
+    [showFeedback]
   );
 
   useEffect(() => {
@@ -1403,7 +1419,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
       {/* Reject Reason Modal (Conditional Mount) */}
       {rejectTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           role="dialog"
           aria-modal="true"
         >
@@ -1457,7 +1473,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
       {/* Encrypted Link + QR Modal (Conditional Mount) */}
       {distModalReq && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           role="dialog"
           aria-modal="true"
         >

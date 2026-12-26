@@ -1008,7 +1008,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
   }, [selectedBranchForDetails, invoices]);
 
   return (
-    <div className="w-full min-h-screen bg-[#0A192F] text-slate-100 p-4 md:p-6 space-y-6 animate-in fade-in" dir="rtl">
+    <div className="min-h-screen w-full overflow-x-hidden pb-24 bg-[#0A192F] text-slate-100 p-4 md:p-6 space-y-6 animate-in fade-in" dir="rtl">
       {/* Top Header */}
       <div className="bg-[#112240] border border-[#1E3A8A]/60 p-6 rounded-2xl shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -1453,8 +1453,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                 <span className="text-[10px] text-slate-400 font-mono">Tenant: {activeSlug}</span>
               </div>
 
-              <div className="overflow-x-auto border border-[#1E3A8A] rounded-xl bg-[#0A192F]">
-                <table className="w-full text-right border-collapse">
+              <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2 border border-[#1E3A8A] rounded-xl bg-[#0A192F]">
+                <table className="min-w-[900px] w-full text-right border-collapse">
                   <thead>
                     <tr className="border-b border-[#1E3A8A] bg-[#112240] text-slate-300 text-[11px]">
                       <th className="p-2.5">الوقت والتاريخ</th>
@@ -1671,7 +1671,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
             )}
 
             {/* جدول الموظفين المرتبطين بالفرع */}
-            <div className="bg-[#0A192F] border border-[#1E3A8A] rounded-xl overflow-hidden">
+            <div className="bg-[#0A192F] border border-[#1E3A8A] rounded-xl">
               <div className="px-3.5 py-2.5 bg-[#112240] border-b border-[#1E3A8A] flex items-center justify-between">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
                   <Users className="w-4 h-4 text-[#C9A227]" />
@@ -1688,8 +1688,8 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                   لا يوجد موظفون مرتبطون بهذا الفرع حالياً.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-right text-xs border-collapse">
+                <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+                  <table className="min-w-[900px] w-full text-right text-xs border-collapse">
                     <thead className="bg-[#112240]/70 text-[#C9A227] border-b border-[#1E3A8A]">
                       <tr>
                         <th className="py-2.5 px-3 font-bold">البريد الإلكتروني</th>

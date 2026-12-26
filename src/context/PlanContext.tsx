@@ -503,35 +503,70 @@ export const PlanProvider: React.FC<{
     fetchRealPlan();
   }, [propTenantSlug]);
 
-  // حارس التمرير العام: يعيد ضبط overflow و touchAction عند عدم وجود أي نافذة منبثقة مفتوحة
+  // حارس التمرير العام (مقيّد بـ requestAnimationFrame + مهلة 150ms لمنع التجمّد)
   useEffect(() => {
     if (typeof document === "undefined" || typeof window === "undefined") return;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let rafId: number | null = null;
+
     const ensureBodyScrollUnlocked = () => {
-      const openModal = document.querySelector('[aria-modal="true"]');
-      if (!openModal) {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (document.body.style.overflow === "hidden") {
+        document.body.style.overflow = "";
+      }
+      if (document.body.style.touchAction !== "") {
+        document.body.style.touchAction = "";
+      }
+      if (document.documentElement.style.overflow === "hidden") {
+        document.documentElement.style.overflow = "";
+      }
+    };
+
+    const scheduleCheck = () => {
+      if (timerId !== null) return;
+      timerId = setTimeout(() => {
+        timerId = null;
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          ensureBodyScrollUnlocked();
+        });
+      }, 150);
+    };
+
+    ensureBodyScrollUnlocked();
+    const observer = new MutationObserver(() => {
+      scheduleCheck();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-modal", "style"],
+    });
+    window.addEventListener("focus", scheduleCheck);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("focus", scheduleCheck);
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (!document.querySelector('[aria-modal="true"]')) {
         if (document.body.style.overflow === "hidden") {
           document.body.style.overflow = "";
         }
-        if (document.body.style.touchAction) {
+        if (document.body.style.touchAction !== "") {
           document.body.style.touchAction = "";
         }
         if (document.documentElement.style.overflow === "hidden") {
           document.documentElement.style.overflow = "";
         }
       }
-    };
-    ensureBodyScrollUnlocked();
-    const observer = new MutationObserver(() => {
-      ensureBodyScrollUnlocked();
-    });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal", "style"] });
-    window.addEventListener("focus", ensureBodyScrollUnlocked);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("focus", ensureBodyScrollUnlocked);
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-      document.documentElement.style.overflow = "";
     };
   }, []);
 

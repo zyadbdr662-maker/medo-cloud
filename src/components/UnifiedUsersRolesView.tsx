@@ -1447,7 +1447,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
             </button>
           </div>
 
-          <div className="bg-[#112240] border border-[#1E3A8A]/70 rounded-2xl overflow-hidden shadow-lg">
+          <div className="bg-[#112240] border border-[#1E3A8A]/70 rounded-2xl shadow-lg">
             {isLoading ? (
               <div className="p-10 text-center text-xs font-bold text-slate-400">
                 جاري تحميل قائمة المستخدمين...
@@ -1457,8 +1457,8 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                 لا يوجد مستخدمون مطابقون للبحث أو الفلتر الحالي.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs border-collapse">
+              <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+                <table className="min-w-[900px] w-full text-right text-xs border-collapse">
                   <thead className="bg-[#0A192F] text-[#C9A227] border-b border-[#1E3A8A]">
                     <tr>
                       <th className="py-3 px-4 font-bold">الاسم</th>
@@ -1852,7 +1852,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           </div>
 
           {/* جدول ارتباطات الفروع */}
-          <div className="bg-[#112240] border border-[#1E3A8A]/70 rounded-2xl overflow-hidden shadow-lg">
+          <div className="bg-[#112240] border border-[#1E3A8A]/70 rounded-2xl shadow-lg">
             {isLoading ? (
               <div className="p-10 text-center text-xs font-bold text-slate-400">
                 جاري تحميل ارتباطات الفروع...
@@ -1862,8 +1862,8 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
                 لا توجد ارتباطات مسجلة بين المستخدمين والفروع.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs border-collapse">
+              <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2">
+                <table className="min-w-[900px] w-full text-right text-xs border-collapse">
                   <thead className="bg-[#0A192F] text-[#C9A227] border-b border-[#1E3A8A]">
                     <tr>
                       <th className="py-3 px-4 font-bold">البريد الإلكتروني</th>
