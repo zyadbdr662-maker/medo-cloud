@@ -164,3 +164,4 @@ export const supabase: SupabaseClient = isSupabaseConfigured
     })
   : createMissingSupabaseProxy(supabaseConfigError!);
 
+export const sharedSupabaseClient: SupabaseClient = supabase;

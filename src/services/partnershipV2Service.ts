@@ -1,0 +1,1679 @@
+import { sharedSupabaseClient } from "../lib/supabaseClient";
+import { TenantIsolationService } from "./tenantIsolationService";
+
+/**
+ * ============================================================
+ * 📁 الملف: src/services/partnershipV2Service.ts
+ * الوظيفة: طبقة البيانات والحسابات الموحدة لوحدة الشراكة والموقف المالي (2022–2026)
+ * المصدر: Supabase حصراً (بدون أي استخدام لـ localStorage)
+ * العزل: كل استعلام يحتوي على .eq("tenant_slug", activeSlug)
+ * ============================================================
+ */
+
+export const PARTNERSHIP_YEARS = [2022, 2023, 2024, 2025, 2026] as const;
+export type PartnershipFiscalYearNumber = (typeof PARTNERSHIP_YEARS)[number];
+
+export const DEFAULT_SHARE_VALUES: Record<number, number> = {
+  2022: 1_700_000,
+  2023: 4_000_000,
+  2024: 4_000_000,
+  2025: 5_000_000,
+  2026: 5_000_000,
+};
+
+export const DEFAULT_SALARY_EXPENSES: Record<number, number> = {
+  2022: 1_100_000,
+  2023: 1_800_000,
+  2024: 2_400_000,
+  2025: 3_000_000,
+  2026: 3_600_000,
+};
+
+export const DEFAULT_RENT_EXPENSE = 300_000;
+export const DEFAULT_MANAGEMENT_FEE_PERCENT = 10;
+export const BADR_PARTNERSHIP_DEBT = 650_000;
+export const SALIM_ADVANCE_RENT_CONTRIBUTION = 5_000_000;
+export const ASSEMBLY_2027_CAPITAL_INCREASE_PER_SHARE = 3_000_000;
+export const DEFAULT_TOTAL_SHARES = 7.5;
+
+export type StatementType =
+  | "trading"
+  | "income"
+  | "balance_sheet"
+  | "cash_flow"
+  | "financial_analysis";
+
+export interface PartnershipFiscalYear {
+  id?: string;
+  tenant_slug: string;
+  fiscal_year: number;
+  status: "open" | "closed";
+  share_value: number;
+  salary_expense: number;
+  rent_expense: number;
+  management_fee_percent: number;
+  management_fee_amount: number;
+  opening_retained_earnings: number;
+  net_profit: number;
+  closing_retained_earnings: number;
+  notes?: string | null;
+  closed_at?: string | null;
+  reopened_at?: string | null;
+  reopen_reason?: string | null;
+}
+
+export interface PartnershipPartner {
+  id?: string;
+  tenant_slug: string;
+  name: string;
+  shares: number;
+  join_year: number;
+  is_active: boolean;
+  phone?: string | null;
+  email?: string | null;
+  notes?: string | null;
+}
+
+export interface PartnershipCapitalEntry {
+  id?: string;
+  tenant_slug: string;
+  fiscal_year: number;
+  partner_name: string;
+  entry_type: string;
+  shares: number;
+  share_value: number;
+  amount: number;
+  entry_date?: string | null;
+  description?: string | null;
+  notes?: string | null;
+}
+
+export interface PartnershipWithdrawal {
+  id?: string;
+  tenant_slug: string;
+  fiscal_year: number;
+  partner_name: string;
+  withdrawal_type: "cash" | "goods";
+  amount: number;
+  item_name?: string | null;
+  qty?: number | null;
+  unit?: string | null;
+  unit_price?: number | null;
+  withdrawal_date: string;
+  payment_method?: string | null;
+  notes?: string | null;
+}
+
+export interface TradingStatementData {
+  opening_inventory: number;
+  purchases: number;
+  purchase_returns: number;
+  closing_inventory: number;
+  sales: number;
+  sales_returns: number;
+  // Computed fields stored in JSONB for reports
+  net_sales?: number;
+  net_purchases?: number;
+  cogs?: number;
+  gross_profit?: number;
+}
+
+export interface ExpenseLineItem {
+  id: string;
+  label: string;
+  amount: number;
+}
+
+export interface IncomeStatementData {
+  revenues: number;
+  other_revenues: number;
+  expenses: ExpenseLineItem[];
+  salary_expense: number;
+  rent_expense: number;
+  management_fee_percent: number;
+  // Computed fields
+  total_operating_expenses?: number;
+  profit_before_mgmt_fee?: number;
+  management_fee_amount?: number;
+  net_profit?: number;
+}
+
+export interface PartnerEquityLine {
+  partner_name: string;
+  amount: number;
+}
+
+export interface BalanceSheetData {
+  // Assets
+  cash: number;
+  bank: number;
+  inventory: number;
+  receivables: number;
+  fixed_assets: number;
+  other_assets: number;
+  // Liabilities
+  payables: number;
+  badr_debt: number;
+  other_liabilities: number;
+  // Equity
+  partner_capitals: PartnerEquityLine[];
+  opening_retained_earnings: number;
+  net_profit: number;
+  withdrawals_deduction: number;
+  other_equity: number;
+  // Totals
+  total_assets?: number;
+  total_liabilities?: number;
+  total_equity?: number;
+}
+
+export interface CashFlowData {
+  operating_inflows: number;
+  operating_outflows: number;
+  investing_inflows: number;
+  investing_outflows: number;
+  financing_inflows: number;
+  financing_outflows: number;
+  opening_cash: number;
+  // Computed
+  net_operating?: number;
+  net_investing?: number;
+  net_financing?: number;
+  net_change?: number;
+  closing_cash?: number;
+}
+
+export interface FinancialAnalysisData {
+  gross_margin_percent: number;
+  net_margin_percent: number;
+  current_ratio: number;
+  quick_ratio: number;
+  debt_ratio_percent: number;
+  debt_to_equity_percent: number;
+  roe_percent: number;
+  roa_percent: number;
+  partner_roi: Array<{
+    partner_name: string;
+    shares: number;
+    share_percent: number;
+    capital: number;
+    profit_share: number;
+    roi_percent: number;
+  }>;
+}
+
+export interface PartnershipFinancialStatement<T = Record<string, any>> {
+  id?: string;
+  tenant_slug: string;
+  fiscal_year: number;
+  statement_type: StatementType;
+  data: T;
+  total_debit: number;
+  total_credit: number;
+  is_balanced: boolean;
+  updated_at?: string;
+}
+
+export interface PartnershipProfitShare {
+  id?: string;
+  tenant_slug: string;
+  fiscal_year: number;
+  partner_name: string;
+  share_percent: number;
+  gross_share: number;
+  withdrawals_offset: number;
+  net_share: number;
+  paid: boolean;
+  paid_at?: string | null;
+}
+
+export interface PartnershipAuditLogEntry {
+  id?: string;
+  tenant_slug: string;
+  fiscal_year?: number | null;
+  action: string;
+  actor?: string | null;
+  details?: string | Record<string, any> | null;
+  created_at?: string | null;
+}
+
+export interface PartnerSummaryRow {
+  partner: PartnershipPartner;
+  shares: number;
+  sharePercent: number;
+  totalCapital: number;
+  capitalEntries: PartnershipCapitalEntry[];
+  cashWithdrawals: number;
+  goodsWithdrawals: number;
+  totalWithdrawals: number;
+  withdrawalsList: PartnershipWithdrawal[];
+  profitSharesByYear: Array<{
+    fiscal_year: number;
+    share_percent: number;
+    gross_share: number;
+    withdrawals_offset: number;
+    net_share: number;
+    paid: boolean;
+    paid_at?: string | null;
+    source: "stored" | "computed";
+  }>;
+  totalGrossProfit: number;
+  totalNetProfitShare: number;
+  debtOwedByPartnership: number;
+  netPosition: number;
+  roiPercent: number;
+}
+
+export function getActivePartnershipSlug(): string {
+  try {
+    return (TenantIsolationService.resolveActiveTenant() || "medo-tech")
+      .trim()
+      .toLowerCase();
+  } catch {
+    return "medo-tech";
+  }
+}
+
+export function formatPartnershipError(context: string, error: unknown): string {
+  if (!error) return `${context}: خطأ غير معروف.`;
+  const errObj = error as { message?: string; details?: string; hint?: string; code?: string };
+  const parts = [errObj.message || String(error)];
+  if (errObj.code) parts.push(`[${errObj.code}]`);
+  if (errObj.details) parts.push(`— ${errObj.details}`);
+  if (errObj.hint) parts.push(`(${errObj.hint})`);
+  return `${context}: ${parts.join(" ")}`;
+}
+
+export function formatYER(value: number | null | undefined, showDecimals = false): string {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return "0";
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: showDecimals ? 2 : 0,
+    maximumFractionDigits: showDecimals ? 2 : 0,
+  });
+}
+
+export function formatPercent(value: number | null | undefined): string {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return "0.00%";
+  return `${num.toFixed(2)}%`;
+}
+
+export function isBadrPartnerName(name: string): boolean {
+  const clean = String(name || "").trim();
+  return clean.includes("بدر");
+}
+
+export function isSalimPartnerName(name: string): boolean {
+  const clean = String(name || "").trim();
+  return clean.includes("سليم") && clean.includes("القلمي");
+}
+
+export function isOwnerRole(role?: string | null): boolean {
+  const upper = String(role || "").trim().toUpperCase();
+  return [
+    "OWNER",
+    "SUPER_ADMIN",
+    "SYSTEM_ADMIN",
+    "TENANT_ADMIN",
+    "ADMIN",
+    "MANAGER",
+  ].includes(upper);
+}
+
+// ============================================================================
+// CSV Export Helper (UTF-8 BOM + Formula Injection Safe)
+// ============================================================================
+export function downloadPartnershipCsv(
+  fileName: string,
+  headers: string[],
+  rows: Array<Array<string | number | boolean | null | undefined>>
+): void {
+  const escapeCell = (raw: unknown): string => {
+    if (raw === null || raw === undefined) return "";
+    let s = String(raw).replace(/\0/g, "");
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  const lines = [
+    headers.map(escapeCell).join(","),
+    ...rows.map((r) => r.map(escapeCell).join(",")),
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+    type: "text/csv;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName.endsWith(".csv") ? fileName : `${fileName}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+// ============================================================================
+// Default Statement Builders
+// ============================================================================
+export function createEmptyTradingData(): TradingStatementData {
+  return {
+    opening_inventory: 0,
+    purchases: 0,
+    purchase_returns: 0,
+    closing_inventory: 0,
+    sales: 0,
+    sales_returns: 0,
+  };
+}
+
+export function createEmptyIncomeData(
+  fy?: Partial<PartnershipFiscalYear>,
+  grossProfit = 0
+): IncomeStatementData {
+  const year = fy?.fiscal_year || 2022;
+  return {
+    revenues: grossProfit,
+    other_revenues: 0,
+    expenses: [
+      { id: "exp_ops", label: "مصروفات تشغيلية وإدارية", amount: 0 },
+      { id: "exp_utils", label: "كهرباء ومياه واتصالات", amount: 0 },
+      { id: "exp_misc", label: "مصروفات نثرية وأخرى", amount: 0 },
+    ],
+    salary_expense: Number(fy?.salary_expense ?? DEFAULT_SALARY_EXPENSES[year] ?? 0),
+    rent_expense: Number(fy?.rent_expense ?? DEFAULT_RENT_EXPENSE),
+    management_fee_percent: Number(
+      fy?.management_fee_percent ?? DEFAULT_MANAGEMENT_FEE_PERCENT
+    ),
+  };
+}
+
+export function createEmptyBalanceSheetData(
+  partners: PartnershipPartner[],
+  capitalEntries: PartnershipCapitalEntry[],
+  fiscalYear: number,
+  openingRetained = 0,
+  netProfit = 0,
+  withdrawalsSum = 0
+): BalanceSheetData {
+  const partnerCapitals: PartnerEquityLine[] = partners.map((p) => {
+    const capForPartner = capitalEntries
+      .filter((c) => c.partner_name === p.name && Number(c.fiscal_year) <= fiscalYear)
+      .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    return {
+      partner_name: p.name,
+      amount: capForPartner,
+    };
+  });
+
+  return {
+    cash: 0,
+    bank: 0,
+    inventory: 0,
+    receivables: 0,
+    fixed_assets: 0,
+    other_assets: 0,
+    payables: 0,
+    badr_debt: BADR_PARTNERSHIP_DEBT,
+    other_liabilities: 0,
+    partner_capitals: partnerCapitals,
+    opening_retained_earnings: openingRetained,
+    net_profit: netProfit,
+    withdrawals_deduction: withdrawalsSum,
+    other_equity: 0,
+  };
+}
+
+export function createEmptyCashFlowData(): CashFlowData {
+  return {
+    operating_inflows: 0,
+    operating_outflows: 0,
+    investing_inflows: 0,
+    investing_outflows: 0,
+    financing_inflows: 0,
+    financing_outflows: 0,
+    opening_cash: 0,
+  };
+}
+
+// ============================================================================
+// Pure Accounting Calculation Engines
+// ============================================================================
+export function computeTradingStatement(input: TradingStatementData) {
+  const openingInventory = Number(input.opening_inventory || 0);
+  const purchases = Number(input.purchases || 0);
+  const purchaseReturns = Number(input.purchase_returns || 0);
+  const closingInventory = Number(input.closing_inventory || 0);
+  const sales = Number(input.sales || 0);
+  const salesReturns = Number(input.sales_returns || 0);
+
+  const netSales = sales - salesReturns;
+  const netPurchases = purchases - purchaseReturns;
+  const costOfGoodsAvailable = openingInventory + netPurchases;
+  const cogs = costOfGoodsAvailable - closingInventory;
+  const grossProfit = netSales - cogs;
+
+  const totalDebit = openingInventory + netPurchases + Math.max(0, grossProfit);
+  const totalCredit = netSales + closingInventory + Math.max(0, -grossProfit);
+
+  return {
+    ...input,
+    net_sales: netSales,
+    net_purchases: netPurchases,
+    cost_of_goods_available: costOfGoodsAvailable,
+    cogs,
+    gross_profit: grossProfit,
+    total_debit: totalDebit,
+    total_credit: totalCredit,
+    is_balanced: Math.abs(totalDebit - totalCredit) < 0.01,
+  };
+}
+
+export function computeIncomeStatement(input: IncomeStatementData) {
+  const revenues = Number(input.revenues || 0);
+  const otherRevenues = Number(input.other_revenues || 0);
+  const expenseItems = Array.isArray(input.expenses) ? input.expenses : [];
+  const totalOperatingExpenses = expenseItems.reduce(
+    (sum, item) => sum + Number(item.amount || 0),
+    0
+  );
+  const salaryExpense = Number(input.salary_expense || 0);
+  const rentExpense = Number(input.rent_expense || 0);
+  const managementFeePercent = Number(
+    input.management_fee_percent ?? DEFAULT_MANAGEMENT_FEE_PERCENT
+  );
+
+  const totalRevenues = revenues + otherRevenues;
+  // الربح قبل مكافأة الإدارة (بعد المصروفات التشغيلية وراتب الشريك بدر والإيجار)
+  const profitBeforeMgmtFee =
+    totalRevenues - totalOperatingExpenses - salaryExpense - rentExpense;
+  // مكافأة الإدارة: 10% من صافي الربح بعد الراتب والمصروفات (تُحسب فقط عند تحقق ربح موجب)
+  const managementFeeAmount =
+    profitBeforeMgmtFee > 0
+      ? Math.round((profitBeforeMgmtFee * managementFeePercent) / 100)
+      : 0;
+  const netProfit = profitBeforeMgmtFee - managementFeeAmount;
+  const totalAllExpenses =
+    totalOperatingExpenses + salaryExpense + rentExpense + managementFeeAmount;
+
+  return {
+    ...input,
+    total_revenues: totalRevenues,
+    total_operating_expenses: totalOperatingExpenses,
+    profit_before_mgmt_fee: profitBeforeMgmtFee,
+    management_fee_amount: managementFeeAmount,
+    total_all_expenses: totalAllExpenses,
+    net_profit: netProfit,
+    total_debit: totalAllExpenses + Math.max(0, netProfit),
+    total_credit: totalRevenues + Math.max(0, -netProfit),
+    is_balanced: true,
+  };
+}
+
+export function computeBalanceSheet(input: BalanceSheetData) {
+  const cash = Number(input.cash || 0);
+  const bank = Number(input.bank || 0);
+  const inventory = Number(input.inventory || 0);
+  const receivables = Number(input.receivables || 0);
+  const fixedAssets = Number(input.fixed_assets || 0);
+  const otherAssets = Number(input.other_assets || 0);
+
+  const currentAssets = cash + bank + inventory + receivables;
+  const totalAssets = currentAssets + fixedAssets + otherAssets;
+
+  const payables = Number(input.payables || 0);
+  const badrDebt = Number(input.badr_debt || 0);
+  const otherLiabilities = Number(input.other_liabilities || 0);
+  const totalLiabilities = payables + badrDebt + otherLiabilities;
+
+  const partnerCapitals = Array.isArray(input.partner_capitals)
+    ? input.partner_capitals
+    : [];
+  const totalPartnersCapital = partnerCapitals.reduce(
+    (sum, line) => sum + Number(line.amount || 0),
+    0
+  );
+  const openingRetained = Number(input.opening_retained_earnings || 0);
+  const netProfit = Number(input.net_profit || 0);
+  const withdrawalsDeduction = Number(input.withdrawals_deduction || 0);
+  const otherEquity = Number(input.other_equity || 0);
+
+  const totalEquity =
+    totalPartnersCapital +
+    openingRetained +
+    netProfit -
+    withdrawalsDeduction +
+    otherEquity;
+
+  const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
+  const diff = totalAssets - totalLiabilitiesAndEquity;
+  const isBalanced = Math.abs(diff) < 1;
+
+  return {
+    ...input,
+    current_assets: currentAssets,
+    total_assets: totalAssets,
+    total_liabilities: totalLiabilities,
+    total_partners_capital: totalPartnersCapital,
+    total_equity: totalEquity,
+    total_liabilities_and_equity: totalLiabilitiesAndEquity,
+    balance_diff: diff,
+    total_debit: totalAssets,
+    total_credit: totalLiabilitiesAndEquity,
+    is_balanced: isBalanced,
+  };
+}
+
+export function computeCashFlow(input: CashFlowData) {
+  const netOperating =
+    Number(input.operating_inflows || 0) - Number(input.operating_outflows || 0);
+  const netInvesting =
+    Number(input.investing_inflows || 0) - Number(input.investing_outflows || 0);
+  const netFinancing =
+    Number(input.financing_inflows || 0) - Number(input.financing_outflows || 0);
+  const netChange = netOperating + netInvesting + netFinancing;
+  const closingCash = Number(input.opening_cash || 0) + netChange;
+  const totalInflows =
+    Number(input.operating_inflows || 0) +
+    Number(input.investing_inflows || 0) +
+    Number(input.financing_inflows || 0);
+  const totalOutflows =
+    Number(input.operating_outflows || 0) +
+    Number(input.investing_outflows || 0) +
+    Number(input.financing_outflows || 0);
+
+  return {
+    ...input,
+    net_operating: netOperating,
+    net_investing: netInvesting,
+    net_financing: netFinancing,
+    net_change: netChange,
+    closing_cash: closingCash,
+    total_debit: totalInflows,
+    total_credit: totalOutflows + Math.max(0, netChange),
+    is_balanced: true,
+  };
+}
+
+export function computeFinancialAnalysis(params: {
+  trading: ReturnType<typeof computeTradingStatement>;
+  income: ReturnType<typeof computeIncomeStatement>;
+  balance: ReturnType<typeof computeBalanceSheet>;
+  partners: PartnershipPartner[];
+  capitalEntries: PartnershipCapitalEntry[];
+  profitShares: PartnershipProfitShare[];
+  fiscalYear: number;
+}): FinancialAnalysisData {
+  const { trading, income, balance, partners, capitalEntries, profitShares, fiscalYear } =
+    params;
+
+  const netSales = trading.net_sales > 0 ? trading.net_sales : income.total_revenues;
+  const grossProfit = trading.gross_profit || 0;
+  const netProfit = income.net_profit || 0;
+
+  const grossMarginPercent = netSales > 0 ? (grossProfit / netSales) * 100 : 0;
+  const netMarginPercent = netSales > 0 ? (netProfit / netSales) * 100 : 0;
+
+  const currentAssets = balance.current_assets || 0;
+  const quickAssets = currentAssets - Number(balance.inventory || 0);
+  const currentLiabilities = balance.total_liabilities || 0;
+  const totalAssets = balance.total_assets || 0;
+  const totalEquity = balance.total_equity || 0;
+
+  const currentRatio = currentLiabilities > 0 ? currentAssets / currentLiabilities : 0;
+  const quickRatio = currentLiabilities > 0 ? quickAssets / currentLiabilities : 0;
+  const debtRatioPercent =
+    totalAssets > 0 ? (currentLiabilities / totalAssets) * 100 : 0;
+  const debtToEquityPercent =
+    totalEquity > 0 ? (currentLiabilities / totalEquity) * 100 : 0;
+  const roePercent = totalEquity > 0 ? (netProfit / totalEquity) * 100 : 0;
+  const roaPercent = totalAssets > 0 ? (netProfit / totalAssets) * 100 : 0;
+
+  // Shares effective in fiscalYear
+  const effectiveSharesMap = getEffectiveSharesMapForYear(
+    fiscalYear,
+    capitalEntries,
+    partners
+  );
+  const totalYearShares = Array.from(effectiveSharesMap.values()).reduce(
+    (s, v) => s + v,
+    0
+  );
+
+  const partnerRoi = partners.map((p) => {
+    const shares = effectiveSharesMap.get(p.name) ?? 0;
+    const sharePercent = totalYearShares > 0 ? (shares / totalYearShares) * 100 : 0;
+    const capital = capitalEntries
+      .filter((c) => c.partner_name === p.name && Number(c.fiscal_year) <= fiscalYear)
+      .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+
+    const storedShare = profitShares.find(
+      (ps) => ps.fiscal_year === fiscalYear && ps.partner_name === p.name
+    );
+    const profitShare = storedShare
+      ? Number(storedShare.gross_share || 0)
+      : totalYearShares > 0
+      ? Math.round((netProfit * shares) / totalYearShares)
+      : 0;
+    const roiPercent = capital > 0 ? (profitShare / capital) * 100 : 0;
+
+    return {
+      partner_name: p.name,
+      shares,
+      share_percent: sharePercent,
+      capital,
+      profit_share: profitShare,
+      roi_percent: roiPercent,
+    };
+  });
+
+  return {
+    gross_margin_percent: Number(grossMarginPercent.toFixed(2)),
+    net_margin_percent: Number(netMarginPercent.toFixed(2)),
+    current_ratio: Number(currentRatio.toFixed(2)),
+    quick_ratio: Number(quickRatio.toFixed(2)),
+    debt_ratio_percent: Number(debtRatioPercent.toFixed(2)),
+    debt_to_equity_percent: Number(debtToEquityPercent.toFixed(2)),
+    roe_percent: Number(roePercent.toFixed(2)),
+    roa_percent: Number(roaPercent.toFixed(2)),
+    partner_roi: partnerRoi,
+  };
+}
+
+/**
+ * حساب الأسهم الفعلية لكل شريك في سنة معينة:
+ * يعتمد أولاً على مجموع `shares > 0` في `partnership_capital_entries` حتى تلك السنة (تراكمي للسنوات <= fiscalYear)،
+ * وإذا لم تتوفر أي قيود رأس مال إطلاقاً حتى تلك السنة، يستخدم أسهم الشركاء الذين join_year <= fiscalYear.
+ */
+export function getEffectiveSharesMapForYear(
+  fiscalYear: number,
+  capitalEntries: PartnershipCapitalEntry[],
+  partners: PartnershipPartner[]
+): Map<string, number> {
+  const map = new Map<string, number>();
+
+  const positiveEntriesUpToYear = capitalEntries.filter(
+    (e) => Number(e.fiscal_year) <= fiscalYear && Number(e.shares || 0) > 0
+  );
+
+  if (positiveEntriesUpToYear.length > 0) {
+    for (const entry of positiveEntriesUpToYear) {
+      const name = String(entry.partner_name || "").trim();
+      if (!name) continue;
+      map.set(name, (map.get(name) || 0) + Number(entry.shares || 0));
+    }
+    return map;
+  }
+
+  for (const p of partners) {
+    if (p.is_active && Number(p.join_year || 2022) <= fiscalYear) {
+      map.set(p.name, Number(p.shares || 0));
+    }
+  }
+  return map;
+}
+
+// ============================================================================
+// Supabase Queries (Strictly filtered by .eq('tenant_slug', activeSlug))
+// ============================================================================
+export async function fetchPartnershipFiscalYears(
+  activeSlug: string
+): Promise<PartnershipFiscalYear[]> {
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_fiscal_years")
+    .select("*")
+    .eq("tenant_slug", activeSlug)
+    .order("fiscal_year", { ascending: true });
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر جلب السنوات المالية للشراكة", error)
+    );
+  }
+  return (data || []) as PartnershipFiscalYear[];
+}
+
+export async function upsertPartnershipFiscalYear(
+  activeSlug: string,
+  payload: Partial<PartnershipFiscalYear> & { fiscal_year: number }
+): Promise<PartnershipFiscalYear> {
+  const record = {
+    ...payload,
+    tenant_slug: activeSlug,
+  };
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_fiscal_years")
+    .upsert(record, { onConflict: "tenant_slug,fiscal_year" })
+    .select()
+    .single();
+
+  if (error) {
+    // Fallback if composite constraint differs
+    const { data: existing, error: selErr } = await sharedSupabaseClient
+      .from("partnership_fiscal_years")
+      .select("id")
+      .eq("tenant_slug", activeSlug)
+      .eq("fiscal_year", payload.fiscal_year)
+      .maybeSingle();
+
+    if (selErr) {
+      throw new Error(
+        formatPartnershipError("تعذر حفظ السنة المالية للشراكة", error)
+      );
+    }
+    if (existing?.id) {
+      const upd = await sharedSupabaseClient
+        .from("partnership_fiscal_years")
+        .update(record)
+        .eq("tenant_slug", activeSlug)
+        .eq("fiscal_year", payload.fiscal_year)
+        .select()
+        .single();
+      if (upd.error) {
+        throw new Error(
+          formatPartnershipError("تعذر تحديث السنة المالية للشراكة", upd.error)
+        );
+      }
+      return upd.data as PartnershipFiscalYear;
+    }
+    const ins = await sharedSupabaseClient
+      .from("partnership_fiscal_years")
+      .insert(record)
+      .select()
+      .single();
+    if (ins.error) {
+      throw new Error(
+        formatPartnershipError("تعذر إنشاء السنة المالية للشراكة", ins.error)
+      );
+    }
+    return ins.data as PartnershipFiscalYear;
+  }
+  return data as PartnershipFiscalYear;
+}
+
+export async function fetchPartnershipPartners(
+  activeSlug: string
+): Promise<PartnershipPartner[]> {
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_partners")
+    .select("*")
+    .eq("tenant_slug", activeSlug)
+    .order("shares", { ascending: false });
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر جلب قائمة الشركاء", error)
+    );
+  }
+  return (data || []) as PartnershipPartner[];
+}
+
+export async function fetchPartnershipCapitalEntries(
+  activeSlug: string
+): Promise<PartnershipCapitalEntry[]> {
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_capital_entries")
+    .select("*")
+    .eq("tenant_slug", activeSlug)
+    .order("fiscal_year", { ascending: true });
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر جلب حركات رأس المال", error)
+    );
+  }
+  return (data || []) as PartnershipCapitalEntry[];
+}
+
+export async function fetchPartnershipWithdrawals(
+  activeSlug: string,
+  fiscalYear?: number,
+  partnerName?: string
+): Promise<PartnershipWithdrawal[]> {
+  let query = sharedSupabaseClient
+    .from("partnership_withdrawals")
+    .select("*")
+    .eq("tenant_slug", activeSlug);
+
+  if (fiscalYear) {
+    query = query.eq("fiscal_year", fiscalYear);
+  }
+  if (partnerName && partnerName !== "ALL") {
+    query = query.eq("partner_name", partnerName);
+  }
+
+  const { data, error } = await query.order("withdrawal_date", {
+    ascending: false,
+  });
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر جلب سجل المسحوبات", error)
+    );
+  }
+  return (data || []) as PartnershipWithdrawal[];
+}
+
+export async function insertPartnershipWithdrawal(
+  activeSlug: string,
+  withdrawal: Omit<PartnershipWithdrawal, "id" | "tenant_slug">,
+  actorName: string
+): Promise<PartnershipWithdrawal> {
+  const payload = {
+    ...withdrawal,
+    tenant_slug: activeSlug,
+  };
+
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_withdrawals")
+    .insert(payload)
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("فشل إضافة حركة المسحوبات", error)
+    );
+  }
+
+  await logPartnershipAudit(activeSlug, {
+    fiscal_year: withdrawal.fiscal_year,
+    action: "ADD_WITHDRAWAL",
+    actor: actorName,
+    details: {
+      partner_name: withdrawal.partner_name,
+      withdrawal_type: withdrawal.withdrawal_type,
+      amount: withdrawal.amount,
+      item_name: withdrawal.item_name || null,
+    },
+  });
+
+  return data as PartnershipWithdrawal;
+}
+
+export async function deletePartnershipWithdrawal(
+  activeSlug: string,
+  withdrawalId: string,
+  meta: { fiscal_year: number; partner_name: string; amount: number },
+  actorName: string
+): Promise<void> {
+  const { error } = await sharedSupabaseClient
+    .from("partnership_withdrawals")
+    .delete()
+    .eq("tenant_slug", activeSlug)
+    .eq("id", withdrawalId);
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("فشل حذف حركة المسحوبات", error)
+    );
+  }
+
+  await logPartnershipAudit(activeSlug, {
+    fiscal_year: meta.fiscal_year,
+    action: "DELETE_WITHDRAWAL",
+    actor: actorName,
+    details: {
+      id: withdrawalId,
+      partner_name: meta.partner_name,
+      amount: meta.amount,
+    },
+  });
+}
+
+export async function fetchPartnershipFinancialStatements(
+  activeSlug: string,
+  fiscalYear?: number
+): Promise<PartnershipFinancialStatement[]> {
+  let query = sharedSupabaseClient
+    .from("partnership_financial_statements")
+    .select("*")
+    .eq("tenant_slug", activeSlug);
+
+  if (fiscalYear) {
+    query = query.eq("fiscal_year", fiscalYear);
+  }
+
+  const { data, error } = await query.order("fiscal_year", { ascending: true });
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر جلب القوائم المالية للشراكة", error)
+    );
+  }
+  return (data || []) as PartnershipFinancialStatement[];
+}
+
+export async function upsertPartnershipFinancialStatement<T extends Record<string, any>>(
+  activeSlug: string,
+  payload: {
+    fiscal_year: number;
+    statement_type: StatementType;
+    data: T;
+    total_debit: number;
+    total_credit: number;
+    is_balanced: boolean;
+  },
+  actorName: string
+): Promise<PartnershipFinancialStatement<T>> {
+  const record = {
+    tenant_slug: activeSlug,
+    fiscal_year: payload.fiscal_year,
+    statement_type: payload.statement_type,
+    data: payload.data,
+    total_debit: Number(payload.total_debit || 0),
+    total_credit: Number(payload.total_credit || 0),
+    is_balanced: Boolean(payload.is_balanced),
+  };
+
+  let saved: PartnershipFinancialStatement<T> | null = null;
+
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_financial_statements")
+    .upsert(record, { onConflict: "tenant_slug,fiscal_year,statement_type" })
+    .select()
+    .single();
+
+  if (!error && data) {
+    saved = data as PartnershipFinancialStatement<T>;
+  } else {
+    // Fallback if composite unique key has different naming/absence
+    const { data: existing, error: selErr } = await sharedSupabaseClient
+      .from("partnership_financial_statements")
+      .select("id")
+      .eq("tenant_slug", activeSlug)
+      .eq("fiscal_year", payload.fiscal_year)
+      .eq("statement_type", payload.statement_type)
+      .maybeSingle();
+
+    if (selErr) {
+      throw new Error(
+        formatPartnershipError(
+          `تعذر حفظ قائمة (${payload.statement_type}) للسنة ${payload.fiscal_year}`,
+          error
+        )
+      );
+    }
+
+    if (existing?.id) {
+      const upd = await sharedSupabaseClient
+        .from("partnership_financial_statements")
+        .update(record)
+        .eq("tenant_slug", activeSlug)
+        .eq("id", existing.id)
+        .select()
+        .single();
+      if (upd.error) {
+        throw new Error(
+          formatPartnershipError(
+            `تعذر تحديث قائمة (${payload.statement_type}) للسنة ${payload.fiscal_year}`,
+            upd.error
+          )
+        );
+      }
+      saved = upd.data as PartnershipFinancialStatement<T>;
+    } else {
+      const ins = await sharedSupabaseClient
+        .from("partnership_financial_statements")
+        .insert(record)
+        .select()
+        .single();
+      if (ins.error) {
+        throw new Error(
+          formatPartnershipError(
+            `تعذر إدراج قائمة (${payload.statement_type}) للسنة ${payload.fiscal_year}`,
+            ins.error
+          )
+        );
+      }
+      saved = ins.data as PartnershipFinancialStatement<T>;
+    }
+  }
+
+  await logPartnershipAudit(activeSlug, {
+    fiscal_year: payload.fiscal_year,
+    action: "SAVE_STATEMENT",
+    actor: actorName,
+    details: {
+      statement_type: payload.statement_type,
+      total_debit: record.total_debit,
+      total_credit: record.total_credit,
+      is_balanced: record.is_balanced,
+    },
+  });
+
+  return saved!;
+}
+
+export async function fetchPartnershipProfitShares(
+  activeSlug: string,
+  fiscalYear?: number
+): Promise<PartnershipProfitShare[]> {
+  let query = sharedSupabaseClient
+    .from("partnership_profit_shares")
+    .select("*")
+    .eq("tenant_slug", activeSlug);
+
+  if (fiscalYear) {
+    query = query.eq("fiscal_year", fiscalYear);
+  }
+
+  const { data, error } = await query.order("fiscal_year", { ascending: true });
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر جلب توزيعات أرباح الشركاء", error)
+    );
+  }
+  return (data || []) as PartnershipProfitShare[];
+}
+
+export async function fetchPartnershipAuditLog(
+  activeSlug: string,
+  fiscalYear?: number
+): Promise<PartnershipAuditLogEntry[]> {
+  let query = sharedSupabaseClient
+    .from("partnership_audit_log")
+    .select("*")
+    .eq("tenant_slug", activeSlug);
+
+  if (fiscalYear) {
+    query = query.eq("fiscal_year", fiscalYear);
+  }
+
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر جلب سجل تدقيق الشراكة", error)
+    );
+  }
+  return (data || []) as PartnershipAuditLogEntry[];
+}
+
+export async function logPartnershipAudit(
+  activeSlug: string,
+  entry: {
+    fiscal_year?: number | null;
+    action: string;
+    actor?: string | null;
+    details?: Record<string, any> | string | null;
+  }
+): Promise<void> {
+  const { error } = await sharedSupabaseClient
+    .from("partnership_audit_log")
+    .insert({
+      tenant_slug: activeSlug,
+      fiscal_year: entry.fiscal_year ?? null,
+      action: entry.action,
+      actor: entry.actor || "النظام",
+      details: entry.details ?? null,
+    });
+
+  if (error) {
+    console.error(formatPartnershipError("فشل تسجيل سجل التدقيق", error));
+  }
+}
+
+/**
+ * إقفال السنة المالية:
+ * 1. يحدّث status='closed', closed_at=NOW(), net_profit, closing_retained_earnings
+ * 2. يرحّل closing_retained_earnings → opening_retained_earnings للسنة التالية (إن وجدت في PARTNERSHIP_YEARS أو تُنشأ)
+ * 3. يسجّل في partnership_audit_log
+ */
+export async function closePartnershipFiscalYear(params: {
+  activeSlug: string;
+  fiscalYear: number;
+  netProfit: number;
+  openingRetainedEarnings: number;
+  managementFeeAmount: number;
+  salaryExpense: number;
+  rentExpense: number;
+  managementFeePercent: number;
+  shareValue: number;
+  actorName: string;
+  notes?: string;
+}): Promise<{ closedYear: PartnershipFiscalYear; nextYearUpdated: number | null }> {
+  const {
+    activeSlug,
+    fiscalYear,
+    netProfit,
+    openingRetainedEarnings,
+    managementFeeAmount,
+    salaryExpense,
+    rentExpense,
+    managementFeePercent,
+    shareValue,
+    actorName,
+    notes,
+  } = params;
+
+  const closingRetainedEarnings = openingRetainedEarnings + netProfit;
+  const closedAt = new Date().toISOString();
+
+  const closedYear = await upsertPartnershipFiscalYear(activeSlug, {
+    fiscal_year: fiscalYear,
+    status: "closed",
+    closed_at: closedAt,
+    share_value: shareValue,
+    salary_expense: salaryExpense,
+    rent_expense: rentExpense,
+    management_fee_percent: managementFeePercent,
+    management_fee_amount: managementFeeAmount,
+    opening_retained_earnings: openingRetainedEarnings,
+    net_profit: netProfit,
+    closing_retained_earnings: closingRetainedEarnings,
+    notes: notes ?? null,
+  });
+
+  // ترحيل الأرباح المدورة إلى السنة التالية
+  let nextYearUpdated: number | null = null;
+  const nextYear = fiscalYear + 1;
+  if (nextYear <= 2027) {
+    const { data: existingNext, error: nextErr } = await sharedSupabaseClient
+      .from("partnership_fiscal_years")
+      .select("*")
+      .eq("tenant_slug", activeSlug)
+      .eq("fiscal_year", nextYear)
+      .maybeSingle();
+
+    if (nextErr) {
+      throw new Error(
+        formatPartnershipError(`تعذر التحقق من السنة التالية (${nextYear})`, nextErr)
+      );
+    }
+
+    if (existingNext) {
+      const updNext = await sharedSupabaseClient
+        .from("partnership_fiscal_years")
+        .update({ opening_retained_earnings: closingRetainedEarnings })
+        .eq("tenant_slug", activeSlug)
+        .eq("fiscal_year", nextYear);
+
+      if (updNext.error) {
+        throw new Error(
+          formatPartnershipError(
+            `تعذر ترحيل الأرباح المدوّرة للسنة ${nextYear}`,
+            updNext.error
+          )
+        );
+      }
+      nextYearUpdated = nextYear;
+    } else if (PARTNERSHIP_YEARS.includes(nextYear as PartnershipFiscalYearNumber)) {
+      await upsertPartnershipFiscalYear(activeSlug, {
+        fiscal_year: nextYear,
+        status: "open",
+        share_value: DEFAULT_SHARE_VALUES[nextYear] ?? shareValue,
+        salary_expense: DEFAULT_SALARY_EXPENSES[nextYear] ?? salaryExpense,
+        rent_expense: DEFAULT_RENT_EXPENSE,
+        management_fee_percent: DEFAULT_MANAGEMENT_FEE_PERCENT,
+        management_fee_amount: 0,
+        opening_retained_earnings: closingRetainedEarnings,
+        net_profit: 0,
+        closing_retained_earnings: closingRetainedEarnings,
+      });
+      nextYearUpdated = nextYear;
+    }
+  }
+
+  await logPartnershipAudit(activeSlug, {
+    fiscal_year: fiscalYear,
+    action: "CLOSE_FISCAL_YEAR",
+    actor: actorName,
+    details: {
+      net_profit: netProfit,
+      opening_retained_earnings: openingRetainedEarnings,
+      closing_retained_earnings: closingRetainedEarnings,
+      management_fee_amount: managementFeeAmount,
+      carried_forward_to: nextYearUpdated,
+      closed_at: closedAt,
+    },
+  });
+
+  return { closedYear, nextYearUpdated };
+}
+
+/**
+ * إعادة فتح السنة المالية (للمالك فقط) مع تسجيل السبب في audit_log
+ */
+export async function reopenPartnershipFiscalYear(params: {
+  activeSlug: string;
+  fiscalYear: number;
+  reason: string;
+  actorName: string;
+}): Promise<PartnershipFiscalYear> {
+  const { activeSlug, fiscalYear, reason, actorName } = params;
+  const cleanReason = reason.trim();
+  if (!cleanReason) {
+    throw new Error("يرجى إدخال سبب واضح لإعادة فتح السنة المالية.");
+  }
+
+  const reopenedAt = new Date().toISOString();
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_fiscal_years")
+    .update({
+      status: "open",
+      notes: `أُعيد فتح السنة في ${reopenedAt.slice(0, 10)} — السبب: ${cleanReason}`,
+    })
+    .eq("tenant_slug", activeSlug)
+    .eq("fiscal_year", fiscalYear)
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر إعادة فتح السنة المالية", error)
+    );
+  }
+
+  await logPartnershipAudit(activeSlug, {
+    fiscal_year: fiscalYear,
+    action: "REOPEN_FISCAL_YEAR",
+    actor: actorName,
+    details: {
+      reason: cleanReason,
+      reopened_at: reopenedAt,
+    },
+  });
+
+  return data as PartnershipFiscalYear;
+}
+
+/**
+ * التوزيع التلقائي للأرباح:
+ * - يقرأ صافي الربح لكل سنة + الأسهم الفعلية في تلك السنة (من partnership_capital_entries)
+ * - يحسب gross_share لكل شريك = (net_profit * share / sum_shares)
+ * - يخصم withdrawals السنة (من partnership_withdrawals) → net_share = gross_share - withdrawals_offset (بدون خصم مزدوج)
+ * - يكتب في partnership_profit_shares (upsert)
+ */
+export async function recalculateProfitDistributions(
+  activeSlug: string,
+  actorName: string,
+  targetYear?: number
+): Promise<{ updatedCount: number; yearsProcessed: number[]; rows: PartnershipProfitShare[] }> {
+  const [fiscalYears, partners, capitalEntries, withdrawals, existingShares] =
+    await Promise.all([
+      fetchPartnershipFiscalYears(activeSlug),
+      fetchPartnershipPartners(activeSlug),
+      fetchPartnershipCapitalEntries(activeSlug),
+      fetchPartnershipWithdrawals(activeSlug),
+      fetchPartnershipProfitShares(activeSlug),
+    ]);
+
+  const yearsToProcess = fiscalYears.filter((fy) =>
+    targetYear ? fy.fiscal_year === targetYear : true
+  );
+
+  if (yearsToProcess.length === 0) {
+    throw new Error("لا توجد سنوات مالية مسجّلة في قاعدة البيانات لإعادة حساب التوزيعات.");
+  }
+
+  const paidMap = new Map<string, { paid: boolean; paid_at?: string | null }>();
+  for (const s of existingShares) {
+    paidMap.set(`${s.fiscal_year}__${s.partner_name}`, {
+      paid: Boolean(s.paid),
+      paid_at: s.paid_at ?? null,
+    });
+  }
+
+  const upsertRows: PartnershipProfitShare[] = [];
+  const yearsProcessed: number[] = [];
+
+  for (const fy of yearsToProcess) {
+    const year = fy.fiscal_year;
+    const netProfit = Number(fy.net_profit || 0);
+    const sharesMap = getEffectiveSharesMapForYear(year, capitalEntries, partners);
+    const totalYearShares = Array.from(sharesMap.values()).reduce(
+      (sum, v) => sum + v,
+      0
+    );
+
+    if (totalYearShares <= 0) continue;
+    yearsProcessed.push(year);
+
+    for (const [partnerName, partnerShares] of sharesMap.entries()) {
+      if (partnerShares <= 0) continue;
+      const sharePercent = Number(((partnerShares / totalYearShares) * 100).toFixed(4));
+      const grossShare = Math.round((netProfit * partnerShares) / totalYearShares);
+      const withdrawalsOffset = withdrawals
+        .filter((w) => w.fiscal_year === year && w.partner_name === partnerName)
+        .reduce((sum, w) => sum + Number(w.amount || 0), 0);
+      const netShare = grossShare - withdrawalsOffset;
+      const prevPaid = paidMap.get(`${year}__${partnerName}`);
+
+      upsertRows.push({
+        tenant_slug: activeSlug,
+        fiscal_year: year,
+        partner_name: partnerName,
+        share_percent: sharePercent,
+        gross_share: grossShare,
+        withdrawals_offset: withdrawalsOffset,
+        net_share: netShare,
+        paid: prevPaid?.paid ?? false,
+        paid_at: prevPaid?.paid_at ?? null,
+      });
+    }
+  }
+
+  if (upsertRows.length === 0) {
+    throw new Error("لا توجد أسهم فعالة لحساب توزيع الأرباح.");
+  }
+
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_profit_shares")
+    .upsert(upsertRows, {
+      onConflict: "tenant_slug,fiscal_year,partner_name",
+    })
+    .select();
+
+  if (error) {
+    // Fallback row-by-row if unique constraint name differs
+    const savedRows: PartnershipProfitShare[] = [];
+    for (const row of upsertRows) {
+      const { data: existing, error: selErr } = await sharedSupabaseClient
+        .from("partnership_profit_shares")
+        .select("id")
+        .eq("tenant_slug", activeSlug)
+        .eq("fiscal_year", row.fiscal_year)
+        .eq("partner_name", row.partner_name)
+        .maybeSingle();
+
+      if (selErr) {
+        throw new Error(
+          formatPartnershipError("تعذر إعادة حساب توزيعات الأرباح", error)
+        );
+      }
+
+      if (existing?.id) {
+        const upd = await sharedSupabaseClient
+          .from("partnership_profit_shares")
+          .update(row)
+          .eq("tenant_slug", activeSlug)
+          .eq("id", existing.id)
+          .select()
+          .single();
+        if (upd.error) {
+          throw new Error(
+            formatPartnershipError("تعذر تحديث حصة ربح شريك", upd.error)
+          );
+        }
+        savedRows.push(upd.data as PartnershipProfitShare);
+      } else {
+        const ins = await sharedSupabaseClient
+          .from("partnership_profit_shares")
+          .insert(row)
+          .select()
+          .single();
+        if (ins.error) {
+          throw new Error(
+            formatPartnershipError("تعذر إدراج حصة ربح شريك", ins.error)
+          );
+        }
+        savedRows.push(ins.data as PartnershipProfitShare);
+      }
+    }
+
+    await logPartnershipAudit(activeSlug, {
+      fiscal_year: targetYear ?? null,
+      action: "RECALCULATE_PROFIT_SHARES",
+      actor: actorName,
+      details: { years: yearsProcessed, rows_count: savedRows.length },
+    });
+
+    return { updatedCount: savedRows.length, yearsProcessed, rows: savedRows };
+  }
+
+  await logPartnershipAudit(activeSlug, {
+    fiscal_year: targetYear ?? null,
+    action: "RECALCULATE_PROFIT_SHARES",
+    actor: actorName,
+    details: { years: yearsProcessed, rows_count: upsertRows.length },
+  });
+
+  return {
+    updatedCount: (data || upsertRows).length,
+    yearsProcessed,
+    rows: (data || upsertRows) as PartnershipProfitShare[],
+  };
+}
+
+export async function markProfitSharePaid(
+  activeSlug: string,
+  share: PartnershipProfitShare,
+  paid: boolean,
+  actorName: string
+): Promise<PartnershipProfitShare> {
+  const paidAt = paid ? new Date().toISOString() : null;
+  let query = sharedSupabaseClient
+    .from("partnership_profit_shares")
+    .update({ paid, paid_at: paidAt })
+    .eq("tenant_slug", activeSlug)
+    .eq("fiscal_year", share.fiscal_year)
+    .eq("partner_name", share.partner_name);
+
+  if (share.id) {
+    query = query.eq("id", share.id);
+  }
+
+  const { data, error } = await query.select().single();
+  if (error) {
+    throw new Error(
+      formatPartnershipError("تعذر تحديث حالة صرف حصة الأرباح", error)
+    );
+  }
+
+  await logPartnershipAudit(activeSlug, {
+    fiscal_year: share.fiscal_year,
+    action: paid ? "MARK_PROFIT_PAID" : "MARK_PROFIT_UNPAID",
+    actor: actorName,
+    details: {
+      partner_name: share.partner_name,
+      net_share: share.net_share,
+    },
+  });
+
+  return data as PartnershipProfitShare;
+}
+
+/**
+ * بناء ملخص شامل لكل شريك (2022–2026) مع عدم الخصم المزدوج:
+ * صافي المركز = إجمالي المساهمات + إجمالي حصص الأرباح الإجمالية (gross_share) - إجمالي المسحوبات + الدين على الشراكة (650K لبدر)
+ * وبما أن net_share = gross_share - withdrawals لنفس السنة، فالمعادلة متطابقة محاسبياً تماماً!
+ */
+export function buildPartnersSummaryRows(params: {
+  partners: PartnershipPartner[];
+  fiscalYears: PartnershipFiscalYear[];
+  capitalEntries: PartnershipCapitalEntry[];
+  withdrawals: PartnershipWithdrawal[];
+  profitShares: PartnershipProfitShare[];
+}): { rows: PartnerSummaryRow[]; totalShares: number } {
+  const { partners, fiscalYears, capitalEntries, withdrawals, profitShares } = params;
+  const activePartners = partners.filter((p) => p.is_active !== false);
+  const totalShares = activePartners.reduce((sum, p) => sum + Number(p.shares || 0), 0);
+
+  const sortedYears = [...fiscalYears].sort((a, b) => a.fiscal_year - b.fiscal_year);
+
+  const rows: PartnerSummaryRow[] = partners.map((partner) => {
+    const shares = Number(partner.shares || 0);
+    const sharePercent = totalShares > 0 ? (shares / totalShares) * 100 : 0;
+
+    const pCapitalEntries = capitalEntries.filter(
+      (c) => c.partner_name === partner.name
+    );
+    const totalCapital = pCapitalEntries.reduce(
+      (sum, c) => sum + Number(c.amount || 0),
+      0
+    );
+
+    const pWithdrawals = withdrawals.filter(
+      (w) => w.partner_name === partner.name
+    );
+    const cashWithdrawals = pWithdrawals
+      .filter((w) => w.withdrawal_type === "cash")
+      .reduce((sum, w) => sum + Number(w.amount || 0), 0);
+    const goodsWithdrawals = pWithdrawals
+      .filter((w) => w.withdrawal_type === "goods")
+      .reduce((sum, w) => sum + Number(w.amount || 0), 0);
+    const totalWithdrawals = cashWithdrawals + goodsWithdrawals;
+
+    // حصة الأرباح لكل سنة (من partnership_profit_shares إن وجدت، أو تلقائياً من السنوات)
+    const profitSharesByYear: PartnerSummaryRow["profitSharesByYear"] = [];
+
+    for (const fy of sortedYears) {
+      const stored = profitShares.find(
+        (ps) => ps.fiscal_year === fy.fiscal_year && ps.partner_name === partner.name
+      );
+      if (stored) {
+        profitSharesByYear.push({
+          fiscal_year: fy.fiscal_year,
+          share_percent: Number(stored.share_percent || 0),
+          gross_share: Number(stored.gross_share || 0),
+          withdrawals_offset: Number(stored.withdrawals_offset || 0),
+          net_share: Number(stored.net_share || 0),
+          paid: Boolean(stored.paid),
+          paid_at: stored.paid_at ?? null,
+          source: "stored",
+        });
+      } else {
+        const yearSharesMap = getEffectiveSharesMapForYear(
+          fy.fiscal_year,
+          capitalEntries,
+          partners
+        );
+        const yearSum = Array.from(yearSharesMap.values()).reduce(
+          (s, v) => s + v,
+          0
+        );
+        const partnerYearShares = yearSharesMap.get(partner.name) || 0;
+        if (partnerYearShares > 0 && yearSum > 0) {
+          const pct = (partnerYearShares / yearSum) * 100;
+          const gross = Math.round(
+            (Number(fy.net_profit || 0) * partnerYearShares) / yearSum
+          );
+          const yrWithdrawals = pWithdrawals
+            .filter((w) => w.fiscal_year === fy.fiscal_year)
+            .reduce((s, w) => s + Number(w.amount || 0), 0);
+          profitSharesByYear.push({
+            fiscal_year: fy.fiscal_year,
+            share_percent: Number(pct.toFixed(2)),
+            gross_share: gross,
+            withdrawals_offset: yrWithdrawals,
+            net_share: gross - yrWithdrawals,
+            paid: false,
+            paid_at: null,
+            source: "computed",
+          });
+        }
+      }
+    }
+
+    const totalGrossProfit = profitSharesByYear.reduce(
+      (sum, y) => sum + Number(y.gross_share || 0),
+      0
+    );
+    // صافي الأرباح المتبقية بعد خصم المسحوبات (بدون خصم مزدوج)
+    const totalNetProfitShare = totalGrossProfit - totalWithdrawals;
+    const debtOwedByPartnership = isBadrPartnerName(partner.name)
+      ? BADR_PARTNERSHIP_DEBT
+      : 0;
+    const netPosition = totalCapital + totalGrossProfit - totalWithdrawals + debtOwedByPartnership;
+    const roiPercent =
+      totalCapital > 0 ? Number(((totalGrossProfit / totalCapital) * 100).toFixed(2)) : 0;
+
+    return {
+      partner,
+      shares,
+      sharePercent: Number(sharePercent.toFixed(2)),
+      totalCapital,
+      capitalEntries: pCapitalEntries,
+      cashWithdrawals,
+      goodsWithdrawals,
+      totalWithdrawals,
+      withdrawalsList: pWithdrawals,
+      profitSharesByYear,
+      totalGrossProfit,
+      totalNetProfitShare,
+      debtOwedByPartnership,
+      netPosition,
+      roiPercent,
+    };
+  });
+
+  return { rows, totalShares };
+}
+
+/**
+ * بناء نص الرسالة الرسمي الكامل للشريك (للنسخ / واتساب / تيليجرام / SMS / طباعة)
+ */
+export function buildPartnerMessageText(
+  row: PartnerSummaryRow,
+  companyName: string,
+  totalShares = DEFAULT_TOTAL_SHARES
+): string {
+  const lines: string[] = [];
+  lines.push(`السلام عليكم ورحمة الله وبركاته،`);
+  lines.push(`الأستاذ الشريك المحترم / ${row.partner.name}`);
+  lines.push(`تحية طيبة من إدارة ${companyName}`);
+  lines.push(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
+  lines.push(`📌 ملخص مركزكم المالي في الشراكة (2022–2026)`);
+  lines.push(
+    `• عدد الأسهم: ${row.shares} سهم من إجمالي ${totalShares} سهم`
+  );
+  lines.push(`• نسبة الملكية: ${formatPercent(row.sharePercent)}`);
+  if (isSalimPartnerName(row.partner.name)) {
+    lines.push(
+      `• ملاحظة: تشمل مساهمة تقديرية (${formatYER(SALIM_ADVANCE_RENT_CONTRIBUTION)} ر.ي) مقابل إيجارات مقدمة = 1 سهم.`
+    );
+  }
+  lines.push(``);
+  lines.push(`💰 أولاً: رأس المال والمساهمات`);
+  if (row.capitalEntries.length === 0) {
+    lines.push(`• لا توجد قيود مساهمة مسجلة بعد.`);
+  } else {
+    row.capitalEntries.forEach((c) => {
+      lines.push(
+        `• سنة ${c.fiscal_year}: ${formatYER(c.amount)} ر.ي (${c.shares} سهم × ${formatYER(c.share_value)} ر.ي)${c.description ? ` — ${c.description}` : ""}`
+      );
+    });
+  }
+  lines.push(`إجمالي رأس المال المساهم: ${formatYER(row.totalCapital)} ر.ي`);
+  lines.push(``);
+  lines.push(`📈 ثانياً: حصة الأرباح السنوية`);
+  if (row.profitSharesByYear.length === 0) {
+    lines.push(`• لا توجد أرباح موزعة بعد.`);
+  } else {
+    row.profitSharesByYear.forEach((y) => {
+      lines.push(
+        `• سنة ${y.fiscal_year}: ${formatYER(y.gross_share)} ر.ي (${formatPercent(y.share_percent)})${y.withdrawals_offset > 0 ? ` — خصم مسحوبات: ${formatYER(y.withdrawals_offset)} ر.ي — الصافي: ${formatYER(y.net_share)} ر.ي` : ""}`
+      );
+    });
+  }
+  lines.push(`إجمالي حصص الأرباح: ${formatYER(row.totalGrossProfit)} ر.ي`);
+  lines.push(``);
+  lines.push(`💸 ثالثاً: المسحوبات`);
+  lines.push(`• مسحوبات نقدية: ${formatYER(row.cashWithdrawals)} ر.ي`);
+  lines.push(`• مسحوبات عينية (بضاعة): ${formatYER(row.goodsWithdrawals)} ر.ي`);
+  lines.push(`إجمالي المسحوبات: ${formatYER(row.totalWithdrawals)} ر.ي`);
+  if (row.debtOwedByPartnership > 0) {
+    lines.push(``);
+    lines.push(`🏦 رابعاً: دين مستحق على الشراكة`);
+    lines.push(
+      `• مبلغ ${formatYER(row.debtOwedByPartnership)} ر.ي (دين على الشراكة لا يمنح أسهماً)`
+    );
+  }
+  lines.push(``);
+  lines.push(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
+  lines.push(`⚖️ صافي المركز المالي: ${formatYER(row.netPosition)} ر.ي`);
+  lines.push(`📊 العائد التراكمي على رأس المال (ROI): ${formatPercent(row.roiPercent)}`);
+  lines.push(``);
+  lines.push(`📣 توصية الجمعية العمومية لعام 2027:`);
+  lines.push(
+    `الموافقة على زيادة رأس المال بمبلغ ${formatYER(ASSEMBLY_2027_CAPITAL_INCREASE_PER_SHARE)} ر.ي لكل سهم، وبذلك تكون الزيادة المقترحة لحصتكم (${row.shares} سهم): ${formatYER(row.shares * ASSEMBLY_2027_CAPITAL_INCREASE_PER_SHARE)} ر.ي.`
+  );
+  lines.push(``);
+  lines.push(`مع خالص التقدير والاحترام،`);
+  lines.push(`إدارة ${companyName}`);
+  return lines.join("\n");
+}

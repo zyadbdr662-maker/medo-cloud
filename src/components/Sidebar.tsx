@@ -114,6 +114,7 @@ interface SidebarItemConfig {
   label: string;
   labelEn: string;
   icon: React.ElementType;
+  subTab?: "V2_FINANCIAL" | "V2_WITHDRAWALS" | "V2_PARTNERS" | "V2_ASSEMBLY";
 }
 
 interface SidebarGroupConfig {
@@ -203,6 +204,18 @@ const SIDEBAR_GROUPS: SidebarGroupConfig[] = [
     ],
   },
   {
+    id: "partnership_v2",
+    title: "الشراكة والموقف المالي",
+    titleEn: "Partnership Financial Suite",
+    icon: Scale,
+    items: [
+      { id: "PARTNERS", subTab: "V2_FINANCIAL", label: "الموقف المالي", labelEn: "Financial Position", icon: Scale },
+      { id: "PARTNERS", subTab: "V2_WITHDRAWALS", label: "المسحوبات", labelEn: "Withdrawals", icon: Coins },
+      { id: "PARTNERS", subTab: "V2_PARTNERS", label: "أرصدة الشركاء", labelEn: "Partners Balances", icon: Users },
+      { id: "PARTNERS", subTab: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", labelEn: "Assembly Report", icon: FileSpreadsheet },
+    ],
+  },
+  {
     id: "system",
     title: "النظام والإدارة والذكاء",
     titleEn: "System & Admin",
@@ -275,6 +288,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navigate = useNavigate();
   const location = useLocation();
   const [internalCollapsed, setInternalCollapsed] = React.useState(false);
+  const [selectedPartnersV2Tab, setSelectedPartnersV2Tab] = React.useState<string>(() => {
+    if (typeof window === "undefined") return "V2_FINANCIAL";
+    try {
+      return new URLSearchParams(window.location.search).get("v2tab") || "V2_FINANCIAL";
+    } catch {
+      return "V2_FINANCIAL";
+    }
+  });
+
+  React.useEffect(() => {
+    const syncV2Tab = (ev: Event) => {
+      const next = (ev as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (next) setSelectedPartnersV2Tab(next);
+    };
+    window.addEventListener("medo:partners_v2_tab", syncV2Tab);
+    return () => window.removeEventListener("medo:partners_v2_tab", syncV2Tab);
+  }, []);
   const isCollapsed =
     externalSetCollapsed !== undefined ? Boolean(externalCollapsed) : internalCollapsed;
   const [isFloatingDrawerOpen, setIsFloatingDrawerOpen] = React.useState(false);
@@ -359,6 +389,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     "overview",
     "financial",
     "sales",
+    "partnership_v2",
   ]);
 
   const toggleGroup = (groupId: string) => {
@@ -684,7 +715,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }),
   })).filter((group) => group.items.length > 0);
 
-  const handleTabChange = (id: NavTab, label: string) => {
+  const handleTabChange = (
+    id: NavTab,
+    label: string,
+    subTab?: SidebarItemConfig["subTab"]
+  ) => {
     if (
       normalizedEffectiveRole !== "admin" &&
       (Boolean(normalizedEffectiveRole) || isAuthenticated) &&
@@ -723,6 +758,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
       openUpgradeModal(minPlan, label || id);
       handleCloseDrawer();
       return;
+    }
+
+    if (subTab) {
+      setSelectedPartnersV2Tab(subTab);
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("v2tab", subTab);
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+        window.dispatchEvent(
+          new CustomEvent("medo:partners_v2_tab", { detail: { tab: subTab } })
+        );
+      } catch {
+        // ignore URL/event sync errors
+      }
     }
 
     if (id === "AI_ASSISTANT" && onOpenAi) {
@@ -946,6 +995,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ? location.pathname === "/branches"
                           : item.id === "BRANCH_REPORTS"
                           ? location.pathname === "/branch-reports"
+                          : item.subTab
+                          ? activeTab === item.id && selectedPartnersV2Tab === item.subTab
                           : activeTab === item.id;
                       const isUnlocked =
                         item.id === "DASHBOARD" ||
@@ -961,9 +1012,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                       return (
                         <button
-                          key={item.id}
+                          key={item.subTab ? `${item.id}_${item.subTab}` : item.id}
                           type="button"
-                          onClick={() => handleTabChange(item.id, item.label)}
+                          onClick={() => handleTabChange(item.id, item.label, item.subTab)}
                           title={
                             !isUnlocked
                               ? `${item.label} (يتطلب ترقية الباقة)`

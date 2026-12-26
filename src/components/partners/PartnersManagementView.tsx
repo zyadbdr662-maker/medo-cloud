@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Users, Coins, Percent, FileText, PieChart, 
   Building, Printer, FileSpreadsheet, CheckCircle2, TrendingUp,
-  ShieldCheck, Briefcase, Scale, History, DollarSign
+  ShieldCheck, Briefcase, Scale, History, DollarSign,
+  Archive, FileBarChart2, Wallet
 } from "lucide-react";
 import {
   Partner, PartnerContribution, ProfitDistribution, PartnerWithdrawal,
@@ -11,6 +12,7 @@ import {
 import { formatMoney } from "../../services/erpStorage";
 import { soundService } from "../../services/notificationSoundService";
 import { TenantIsolationService } from "../../services/tenantIsolationService";
+import { getActivePartnershipSlug } from "../../services/partnershipV2Service";
 import { PartnersDirectoryTab } from "./PartnersDirectoryTab";
 import { ProfitDistributionTab } from "./ProfitDistributionTab";
 import { PartnerStatementTab } from "./PartnerStatementTab";
@@ -21,6 +23,11 @@ import { PartnerWithdrawalModal } from "./PartnerWithdrawalModal";
 import { PartnershipDocuments } from "./PartnershipDocuments";
 import { PartnershipHistoryTab } from "./PartnershipHistoryTab";
 import { FinancialPositionTab } from "./FinancialPositionTab";
+import { PartnershipFinancialPositionView } from "./v2/PartnershipFinancialPositionView";
+import { PartnershipWithdrawalsView } from "./v2/PartnershipWithdrawalsView";
+import { PartnershipPartnersSummaryView } from "./v2/PartnershipPartnersSummaryView";
+import { PartnershipAssemblyReportView } from "./v2/PartnershipAssemblyReportView";
+import { ModuleErrorBoundary } from "../common/ModuleErrorBoundary";
 import { BackButton } from "../common/BackButton";
 
 interface PartnersManagementViewProps {
@@ -35,11 +42,61 @@ interface PartnersManagementViewProps {
   onUpdatePartnersState: (data: any) => void;
 }
 
+type PartnersViewTab =
+  | "V2_FINANCIAL"
+  | "V2_WITHDRAWALS"
+  | "V2_PARTNERS"
+  | "V2_ASSEMBLY"
+  | "DIRECTORY"
+  | "PROFITS"
+  | "STATEMENTS"
+  | "ANALYTICS"
+  | "HISTORY"
+  | "FINANCIALS";
+
+const V2_TAB_IDS: PartnersViewTab[] = [
+  "V2_FINANCIAL",
+  "V2_WITHDRAWALS",
+  "V2_PARTNERS",
+  "V2_ASSEMBLY",
+];
+
+function readInitialPartnersV2Tab(): PartnersViewTab {
+  if (typeof window === "undefined") return "V2_FINANCIAL";
+  try {
+    const param = new URLSearchParams(window.location.search).get("v2tab");
+    if (param && V2_TAB_IDS.includes(param as PartnersViewTab)) {
+      return param as PartnersViewTab;
+    }
+  } catch {
+    // ignore URL read errors
+  }
+  return "V2_FINANCIAL";
+}
+
 export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
   partners, partnerContributions, profitDistributions, partnerWithdrawals,
   accounts, journalEntries, displayCurrency, currentUser, onUpdatePartnersState,
 }) => {
-  const [activeTab, setActiveTab] = useState<"DIRECTORY" | "PROFITS" | "STATEMENTS" | "ANALYTICS" | "HISTORY" | "FINANCIALS">("DIRECTORY");
+  const [activeTab, setActiveTab] = useState<PartnersViewTab>(readInitialPartnersV2Tab);
+  const [showLegacyTabs, setShowLegacyTabs] = useState<boolean>(false);
+
+  const activeSlug = getActivePartnershipSlug();
+  const activeCompanyName =
+    TenantIsolationService.getActiveTenantDetails()?.nameAr || "مجموعة بن زياد";
+
+  // Sync tab selection from Sidebar custom event (no localStorage/sessionStorage)
+  useEffect(() => {
+    const handleSidebarV2Tab = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+      const requested = detail?.tab;
+      if (requested && V2_TAB_IDS.includes(requested as PartnersViewTab)) {
+        setActiveTab(requested as PartnersViewTab);
+      }
+    };
+    window.addEventListener("medo:partners_v2_tab", handleSidebarV2Tab);
+    return () => window.removeEventListener("medo:partners_v2_tab", handleSidebarV2Tab);
+  }, []);
 
   // Modals state
   const [isAddPartnerOpen, setIsAddPartnerOpen] = useState(false);
@@ -242,35 +299,127 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           </div>
         </div>
 
-        {/* Navigation Sub-Tabs */}
-        <div className="bg-[#112240] border border-[#1E3A8A]/50 p-1.5 rounded-xl flex flex-wrap gap-2 w-full lg:w-fit">
-          {[
-            { id: "DIRECTORY", label: `دليل الشركاء (${partners.length})`, icon: Users },
-            { id: "PROFITS", label: `توزيع الأرباح (${profitDistributions.length})`, icon: Coins },
-            { id: "STATEMENTS", label: "كشوفات الحساب", icon: FileText },
-            { id: "ANALYTICS", label: "التقارير و ROI", icon: TrendingUp },
-            { id: "HISTORY", label: "السجل التاريخي", icon: History },
-            { id: "FINANCIALS", label: "الموقف المالي", icon: DollarSign },
-          ].map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`min-h-[40px] flex items-center justify-center gap-2 px-3 rounded-lg text-xs transition-colors border whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227] font-black"
-                    : "text-slate-200 border-transparent font-bold hover:bg-[#0A192F] hover:text-white"
-                }`}
-              >
-                <tab.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#0A192F]" : "text-[#C9A227]"}`} />
-                <span className="whitespace-nowrap">{tab.label}</span>
-              </button>
-            );
-          })}
+        {/* Navigation Sub-Tabs (v2 Primary + Collapsible Legacy Archive) */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="bg-[#112240] border border-[#1E3A8A]/50 p-1.5 rounded-xl flex flex-wrap gap-2 w-full lg:w-fit">
+              {[
+                { id: "V2_FINANCIAL", label: "الموقف المالي (2022–2026)", icon: Scale },
+                { id: "V2_WITHDRAWALS", label: "المسحوبات", icon: Wallet },
+                { id: "V2_PARTNERS", label: "أرصدة الشركاء", icon: Users },
+                { id: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", icon: FileBarChart2 },
+              ].map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      const nextTab = tab.id as PartnersViewTab;
+                      setActiveTab(nextTab);
+                      try {
+                        const url = new URL(window.location.href);
+                        url.searchParams.set("v2tab", nextTab);
+                        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+                        window.dispatchEvent(
+                          new CustomEvent("medo:partners_v2_tab", { detail: { tab: nextTab } })
+                        );
+                      } catch {
+                        // ignore URL update errors
+                      }
+                    }}
+                    className={`min-h-[40px] flex items-center justify-center gap-2 px-3 rounded-lg text-xs transition-colors border whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227] font-black"
+                        : "text-slate-200 border-transparent font-bold hover:bg-[#0A192F] hover:text-white"
+                    }`}
+                  >
+                    <tab.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#0A192F]" : "text-[#C9A227]"}`} />
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowLegacyTabs((prev) => !prev)}
+              className="min-h-[40px] px-3 rounded-xl text-xs font-bold text-slate-300 hover:text-white bg-[#112240] border border-[#1E3A8A]/60 hover:border-[#C9A227]/50 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Archive className="w-3.5 h-3.5 text-[#C9A227]" />
+              <span>{showLegacyTabs ? "إخفاء الأرشيف المحلي (Legacy)" : "عرض الأرشيف المحلي (Legacy)"}</span>
+            </button>
+          </div>
+
+          {showLegacyTabs && (
+            <div className="bg-[#112240] border border-[#1E3A8A]/50 p-1.5 rounded-xl flex flex-wrap gap-2 w-full lg:w-fit">
+              {[
+                { id: "DIRECTORY", label: `دليل الشركاء (${partners.length})`, icon: Users },
+                { id: "PROFITS", label: `توزيع الأرباح (${profitDistributions.length})`, icon: Coins },
+                { id: "STATEMENTS", label: "كشوفات الحساب", icon: FileText },
+                { id: "ANALYTICS", label: "التقارير و ROI", icon: TrendingUp },
+                { id: "HISTORY", label: "السجل التاريخي", icon: History },
+                { id: "FINANCIALS", label: "الموقف المالي", icon: DollarSign },
+              ].map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id as PartnersViewTab)}
+                    className={`min-h-[40px] flex items-center justify-center gap-2 px-3 rounded-lg text-xs transition-colors border whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227] font-black"
+                        : "text-slate-200 border-transparent font-bold hover:bg-[#0A192F] hover:text-white"
+                    }`}
+                  >
+                    <tab.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#0A192F]" : "text-[#C9A227]"}`} />
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Tab Body */}
+        {/* v2 Supabase-backed Tabs */}
+        {activeTab === "V2_FINANCIAL" && (
+          <ModuleErrorBoundary moduleName="الموقف المالي للشراكة (2022–2026)">
+            <PartnershipFinancialPositionView
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "V2_WITHDRAWALS" && (
+          <ModuleErrorBoundary moduleName="مسحوبات الشركاء">
+            <PartnershipWithdrawalsView
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "V2_PARTNERS" && (
+          <ModuleErrorBoundary moduleName="أرصدة الشركاء">
+            <PartnershipPartnersSummaryView
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "V2_ASSEMBLY" && (
+          <ModuleErrorBoundary moduleName="تقرير الجمعية العمومية">
+            <PartnershipAssemblyReportView
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+            />
+          </ModuleErrorBoundary>
+        )}
+
+        {/* Legacy Tab Body (Preserved intact without deletion) */}
         {activeTab === "DIRECTORY" && (
           <PartnersDirectoryTab partners={partners} contributions={partnerContributions} profitDistributions={profitDistributions} withdrawals={partnerWithdrawals} displayCurrency={displayCurrency} onOpenAddPartner={() => { setPartnerToEdit(null); setIsAddPartnerOpen(true); }} onSelectPartner={(p) => setSelectedPartnerDetails(p)} onOpenStatement={(id) => { setStatementPartnerId(id); setActiveTab("STATEMENTS"); }} onOpenAddContribution={(id) => { setContributionPartnerId(id); setIsContributionOpen(true); }} onOpenAddWithdrawal={(id) => { setWithdrawalPartnerId(id); setIsWithdrawalOpen(true); }} onEditPartner={(p) => { setPartnerToEdit(p); setIsAddPartnerOpen(true); }} onDeletePartner={handleDeletePartner} onGoToProfits={() => setActiveTab("PROFITS")} />
         )}
