@@ -114,7 +114,7 @@ interface SidebarItemConfig {
   label: string;
   labelEn: string;
   icon: React.ElementType;
-  subTab?: "V2_FINANCIAL" | "V2_WITHDRAWALS" | "V2_PARTNERS" | "V2_ASSEMBLY";
+  subTab?: "V2_FINANCIAL" | "V2_WITHDRAWALS" | "V2_PARTNERS" | "V2_ASSEMBLY" | "DOCUMENTS";
 }
 
 interface SidebarGroupConfig {
@@ -213,6 +213,7 @@ const SIDEBAR_GROUPS: SidebarGroupConfig[] = [
       { id: "PARTNERS", subTab: "V2_WITHDRAWALS", label: "المسحوبات", labelEn: "Withdrawals", icon: Coins },
       { id: "PARTNERS", subTab: "V2_PARTNERS", label: "أرصدة الشركاء", labelEn: "Partners Balances", icon: Users },
       { id: "PARTNERS", subTab: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", labelEn: "Assembly Report", icon: FileSpreadsheet },
+      { id: "PARTNERS", subTab: "DOCUMENTS", label: "📚 وثائق الشراكة", labelEn: "Legal Documents Library", icon: BookOpen },
     ],
   },
   {

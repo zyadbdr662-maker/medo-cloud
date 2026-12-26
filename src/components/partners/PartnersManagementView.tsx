@@ -3,7 +3,7 @@ import {
   Users, Coins, Percent, FileText, PieChart, 
   Building, Printer, FileSpreadsheet, CheckCircle2, TrendingUp,
   ShieldCheck, Briefcase, Scale, History, DollarSign,
-  Archive, FileBarChart2, Wallet
+  Archive, FileBarChart2, Wallet, BookOpen
 } from "lucide-react";
 import {
   Partner, PartnerContribution, ProfitDistribution, PartnerWithdrawal,
@@ -27,6 +27,7 @@ import { PartnershipFinancialPositionView } from "./v2/PartnershipFinancialPosit
 import { PartnershipWithdrawalsView } from "./v2/PartnershipWithdrawalsView";
 import { PartnershipPartnersSummaryView } from "./v2/PartnershipPartnersSummaryView";
 import { PartnershipAssemblyReportView } from "./v2/PartnershipAssemblyReportView";
+import { PartnershipLegalDocumentsView } from "./v2/PartnershipLegalDocumentsView";
 import { ModuleErrorBoundary } from "../common/ModuleErrorBoundary";
 import { BackButton } from "../common/BackButton";
 
@@ -47,6 +48,7 @@ type PartnersViewTab =
   | "V2_WITHDRAWALS"
   | "V2_PARTNERS"
   | "V2_ASSEMBLY"
+  | "DOCUMENTS"
   | "DIRECTORY"
   | "PROFITS"
   | "STATEMENTS"
@@ -59,6 +61,7 @@ const V2_TAB_IDS: PartnersViewTab[] = [
   "V2_WITHDRAWALS",
   "V2_PARTNERS",
   "V2_ASSEMBLY",
+  "DOCUMENTS",
 ];
 
 function readInitialPartnersV2Tab(): PartnersViewTab {
@@ -308,6 +311,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
                 { id: "V2_WITHDRAWALS", label: "المسحوبات", icon: Wallet },
                 { id: "V2_PARTNERS", label: "أرصدة الشركاء", icon: Users },
                 { id: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", icon: FileBarChart2 },
+                { id: "DOCUMENTS", label: "📚 وثائق الشراكة", icon: BookOpen },
               ].map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
@@ -413,6 +417,14 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
         {activeTab === "V2_ASSEMBLY" && (
           <ModuleErrorBoundary moduleName="تقرير الجمعية العمومية">
             <PartnershipAssemblyReportView
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "DOCUMENTS" && (
+          <ModuleErrorBoundary moduleName="مكتبة وثائق الشراكة القانونية">
+            <PartnershipLegalDocumentsView
               activeSlug={activeSlug}
               companyName={activeCompanyName}
             />
