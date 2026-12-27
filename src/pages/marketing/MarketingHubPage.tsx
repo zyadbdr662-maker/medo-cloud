@@ -72,7 +72,7 @@ export const MarketingHubPage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
     >
       <MarketingHeader />

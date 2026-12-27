@@ -80,7 +80,7 @@ export const BlogPostDetail = () => {
 
   if (!article) {
     return (
-      <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full overflow-x-hidden py-16 px-4 flex flex-col items-center justify-center font-sans" dir="rtl">
+      <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full relative py-16 px-4 flex flex-col items-center justify-center font-sans" dir="rtl">
         <div className="w-16 h-16 bg-red-500/10 text-red-400 rounded-2xl flex items-center justify-center mb-4 border border-red-500/20">
           <BookOpen className="w-8 h-8" />
         </div>
@@ -104,7 +104,7 @@ export const BlogPostDetail = () => {
   const articleImage = article.imageUrl || DEFAULT_FALLBACK_IMAGE;
 
   return (
-    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full overflow-x-hidden py-10 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
+    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full relative py-10 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
       {/* Toast notification for restore */}
       {restoredNotification && (
         <div className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-[#112240] text-white px-6 py-3 rounded-xl shadow-2xl flex items-center gap-3 border border-amber-500/50 text-sm animate-bounce">

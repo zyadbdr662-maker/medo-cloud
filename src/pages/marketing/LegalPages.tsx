@@ -4,7 +4,7 @@ import { TermsOfServiceDocument } from '../../components/TermsOfServiceDocument'
 import { DisclaimerDocument } from '../../components/DisclaimerDocument';
 
 export const PrivacyPage = () => (
-  <div className="min-h-screen w-full overflow-x-hidden bg-slate-950 py-12 px-4 sm:px-6 lg:px-8">
+  <div className="min-h-screen w-full relative bg-slate-950 py-12 px-4 sm:px-6 lg:px-8">
     <div className="max-w-5xl mx-auto">
       <PrivacyPolicyDocument />
     </div>
@@ -12,7 +12,7 @@ export const PrivacyPage = () => (
 );
 
 export const TermsPage = () => (
-  <div className="min-h-screen w-full overflow-x-hidden bg-slate-950 py-12 px-4 sm:px-6 lg:px-8">
+  <div className="min-h-screen w-full relative bg-slate-950 py-12 px-4 sm:px-6 lg:px-8">
     <div className="max-w-5xl mx-auto">
       <TermsOfServiceDocument />
     </div>
@@ -20,7 +20,7 @@ export const TermsPage = () => (
 );
 
 export const DisclaimerPage = () => (
-  <div className="min-h-screen w-full overflow-x-hidden bg-slate-950 py-12 px-4 sm:px-6 lg:px-8">
+  <div className="min-h-screen w-full relative bg-slate-950 py-12 px-4 sm:px-6 lg:px-8">
     <div className="max-w-5xl mx-auto">
       <DisclaimerDocument />
     </div>

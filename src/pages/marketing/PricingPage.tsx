@@ -288,7 +288,7 @@ export const PricingPage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -621,7 +621,7 @@ export const PricingPage: React.FC = () => {
             </h2>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x">
             <table className="w-full text-right text-xs sm:text-sm border-collapse min-w-[760px]">
               <thead>
                 <tr className="border-b border-[#C9A227]/40 bg-[#C9A227]/15 text-[#C9A227]">

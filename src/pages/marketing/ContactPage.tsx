@@ -62,7 +62,7 @@ export const ContactPage = () => {
   const WHATSAPP_CONTACT_URL = "https://wa.me/967773586047?text=مرحباً،%20أرغب%20في%20الاستفسار%20عن%20منظومة%20MeDo%20ERP%20السحابية";
 
   return (
-    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full overflow-x-hidden py-10 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
+    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full relative py-10 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
       
       {/* Top Breadcrumb & Return to Home */}
       <div className="max-w-7xl mx-auto mb-8">

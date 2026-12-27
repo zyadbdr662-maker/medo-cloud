@@ -88,7 +88,7 @@ export const BlogPage = () => {
   };
 
   return (
-    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full overflow-x-hidden py-12 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
+    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full relative py-12 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
       
       {/* Top Breadcrumb & Return to Home */}
       <div className="max-w-7xl mx-auto mb-8">

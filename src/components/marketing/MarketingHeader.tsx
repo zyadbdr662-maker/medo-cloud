@@ -145,6 +145,72 @@ export const MarketingHeader: React.FC = () => {
   const headerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    if (typeof document === "undefined") return;
+    const html = document.documentElement;
+    const body = document.body;
+
+    try {
+      const issues: string[] = [];
+      if (getComputedStyle(html).overflowY === "hidden") issues.push("html overflowY:hidden");
+      if (getComputedStyle(body).overflowY === "hidden") issues.push("body overflowY:hidden");
+      if (getComputedStyle(body).touchAction.includes("none")) issues.push("body touchAction:none");
+      document.querySelectorAll("*").forEach((el) => {
+        const s = getComputedStyle(el);
+        if (s.position === "fixed" && s.inset === "0px" && s.pointerEvents !== "none") {
+          const cls = typeof el.className === "string" ? el.className : "";
+          issues.push("FIXED_OVERLAY:" + el.tagName + "." + cls.slice(0, 80));
+        }
+      });
+      if (issues.length) console.warn("[MARKETING-SCROLL-ISSUES]", issues);
+    } catch {
+      // ignore diagnostic errors
+    }
+
+    const styleId = "medo-marketing-scroll-override";
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = styleId;
+      styleEl.textContent = `
+        html:not(:has([aria-modal="true"])),
+        body:not(:has([aria-modal="true"])) {
+          overflow: auto !important;
+          overflow-x: auto !important;
+          overflow-y: auto !important;
+          height: auto !important;
+          touch-action: pan-x pan-y !important;
+          overscroll-behavior-y: auto !important;
+          position: static !important;
+        }
+        #root {
+          overflow: visible !important;
+          height: auto !important;
+          min-height: 100vh !important;
+          overscroll-behavior-y: auto !important;
+        }
+      `;
+      document.head.appendChild(styleEl);
+    }
+
+    html.style.overflow = "auto";
+    html.style.overflowX = "auto";
+    html.style.overflowY = "auto";
+    html.style.height = "auto";
+    html.style.touchAction = "pan-x pan-y";
+    body.style.overflow = "auto";
+    body.style.overflowX = "auto";
+    body.style.overflowY = "auto";
+    body.style.height = "auto";
+    body.style.touchAction = "pan-x pan-y";
+    body.style.position = "static";
+
+    return () => {
+      const existing = document.getElementById(styleId);
+      if (existing) existing.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     setActiveMegaMenu(null);
     setMobileMenuOpen(false);
     unlockPageScroll();
