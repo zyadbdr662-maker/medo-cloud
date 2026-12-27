@@ -48,11 +48,9 @@ export const WindowModal: React.FC<WindowModalProps> = ({
     if (!isOpen || isMinimized || typeof document === "undefined") return;
     document.body.style.overflow = "hidden";
     return () => {
-      if (!document.querySelector('[aria-modal="true"]')) {
-        document.body.style.overflow = "";
-        document.body.style.touchAction = "";
-        document.documentElement.style.overflow = "";
-      }
+      document.body.style.overflow = "";
+      document.body.style.touchAction = "";
+      document.documentElement.style.overflow = "";
     };
   }, [isOpen, isMinimized]);
 

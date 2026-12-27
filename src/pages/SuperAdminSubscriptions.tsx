@@ -2431,11 +2431,9 @@ export const PlatformFinanceTab: React.FC<{
     document.body.style.overflow = "hidden";
     document.documentElement.style.overflow = "hidden";
     return () => {
-      if (!document.querySelector('[aria-modal="true"]')) {
-        document.body.style.overflow = "";
-        document.body.style.touchAction = "";
-        document.documentElement.style.overflow = "";
-      }
+      document.body.style.overflow = "";
+      document.body.style.touchAction = "";
+      document.documentElement.style.overflow = "";
     };
   }, [isExpenseModalOpen]);
 
@@ -3685,6 +3683,70 @@ export const SuperAdminSubscriptions: React.FC = () => {
       setActiveMainTab("session_summary");
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const html = document.documentElement;
+    const body = document.body;
+
+    // تشخيص مشاكل التمرير في بوابة المالك
+    try {
+      const issues: string[] = [];
+      if (getComputedStyle(html).overflowY === "hidden") issues.push("html overflowY:hidden");
+      if (getComputedStyle(body).overflowY === "hidden") issues.push("body overflowY:hidden");
+      if (getComputedStyle(body).touchAction.includes("none")) issues.push("body touchAction:none");
+      const rootEl = document.getElementById("root");
+      if (rootEl) {
+        const rs = getComputedStyle(rootEl);
+        if (rs.overflowY === "hidden" || rs.overflow === "hidden") issues.push("#root overflow:hidden");
+      }
+      document.querySelectorAll("*").forEach((el) => {
+        const s = getComputedStyle(el);
+        if (s.position === "fixed" && s.inset === "0px" && s.pointerEvents !== "none") {
+          const cls = typeof el.className === "string" ? el.className : "";
+          issues.push("FIXED_OVERLAY:" + el.tagName + "." + cls.slice(0, 80));
+        }
+      });
+      if (issues.length) console.warn("[OWNER-SCROLL-ISSUES]", issues);
+    } catch {
+      // ignore diagnostic errors
+    }
+
+    // حقن تجاوز CSS لبوابة المالك (يُزال عند المغادرة)
+    const styleId = "medo-owner-scroll-override";
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = styleId;
+      styleEl.textContent = `
+        html, body {
+          overflow: auto !important;
+          height: auto !important;
+          touch-action: pan-x pan-y !important;
+          position: static !important;
+        }
+        body:not(:has([aria-modal="true"])) #root {
+          overflow: visible !important;
+          height: auto !important;
+          min-height: 100vh !important;
+        }
+      `;
+      document.head.appendChild(styleEl);
+    }
+
+    html.style.overflow = "auto";
+    html.style.height = "auto";
+    html.style.touchAction = "pan-x pan-y";
+    body.style.overflow = "auto";
+    body.style.height = "auto";
+    body.style.touchAction = "pan-x pan-y";
+    body.style.position = "static";
+
+    return () => {
+      const existing = document.getElementById(styleId);
+      if (existing) existing.remove();
+    };
+  }, []);
 
   useEffect(() => {
     unlockPageScroll();
@@ -6379,7 +6441,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
   }, [activeTenant, tenantUsers]);
 
   return (
-    <div className="min-h-screen w-full pb-24 bg-[#071322] text-slate-100 p-4 sm:p-6 lg:p-8 font-sans relative" dir="rtl">
+    <div className="min-h-screen w-full relative pb-24 bg-[#0A192F] text-slate-100 p-4 sm:p-6 lg:p-8 font-sans" dir="rtl">
       {/* 🔔 Toast Notification الصارم */}
       {toast && (
         <div
@@ -9466,7 +9528,8 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                 </div>
               </div>
 
-              <table className="w-full text-right text-xs mb-6 border border-slate-200">
+              <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x pb-2 mb-6">
+              <table className="min-w-[480px] w-full text-right text-xs border border-slate-200">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-200 text-slate-700">
                     <th className="py-2.5 px-4 font-bold">الوصف</th>
@@ -9494,6 +9557,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                   </tr>
                 </tfoot>
               </table>
+              </div>
 
               <div className="flex items-center justify-between pt-4 border-t border-slate-200 text-[11px] text-slate-500">
                 <div>
