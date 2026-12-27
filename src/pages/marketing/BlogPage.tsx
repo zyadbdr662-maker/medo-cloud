@@ -292,12 +292,12 @@ export const BlogPage = () => {
                     />
                     
                     {/* Top Category Badge */}
-                    <div className="absolute top-3 right-3 bg-slate-950/85 backdrop-blur-md text-amber-400 text-[11px] font-bold px-3 py-1 rounded-xl uppercase border border-amber-500/30 shadow-md">
+                    <div className="absolute top-3 right-3 bg-slate-950/90 text-amber-400 text-[11px] font-bold px-3 py-1 rounded-xl uppercase border border-amber-500/30 shadow-md">
                       {post.category}
                     </div>
 
                     {/* Reading Time Badge */}
-                    <div className="absolute bottom-3 left-3 bg-slate-950/85 backdrop-blur-md text-slate-200 text-[11px] font-bold px-3 py-1 rounded-xl flex items-center gap-1.5 border border-white/10 shadow-md">
+                    <div className="absolute bottom-3 left-3 bg-slate-950/90 text-slate-200 text-[11px] font-bold px-3 py-1 rounded-xl flex items-center gap-1.5 border border-white/10 shadow-md">
                       <Clock className="w-3.5 h-3.5 text-amber-400" />
                       <span>{readTimeLabel}</span>
                     </div>

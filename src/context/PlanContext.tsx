@@ -17,6 +17,7 @@ import {
   getMinimumPlanRequiredForTab,
 } from "../config/plans";
 import { fetchTenantPointsBalance, PLAN_FUE_QUOTA } from "../services/fuePointsService";
+import { unlockPageScroll } from "../utils/scrollUnlock";
 
 export type { PlanType };
 
@@ -509,19 +510,6 @@ export const PlanProvider: React.FC<{
     let timerId: ReturnType<typeof setTimeout> | null = null;
     let rafId: number | null = null;
 
-    const ensureBodyScrollUnlocked = () => {
-      if (document.querySelector('[aria-modal="true"]')) return;
-      if (document.body.style.overflow === "hidden") {
-        document.body.style.overflow = "";
-      }
-      if (document.body.style.touchAction !== "") {
-        document.body.style.touchAction = "";
-      }
-      if (document.documentElement.style.overflow === "hidden") {
-        document.documentElement.style.overflow = "";
-      }
-    };
-
     const scheduleCheck = () => {
       if (timerId !== null) return;
       timerId = setTimeout(() => {
@@ -529,14 +517,32 @@ export const PlanProvider: React.FC<{
         if (rafId !== null) window.cancelAnimationFrame(rafId);
         rafId = window.requestAnimationFrame(() => {
           rafId = null;
-          ensureBodyScrollUnlocked();
+          unlockPageScroll();
         });
       }, 150);
     };
 
-    ensureBodyScrollUnlocked();
-    const observer = new MutationObserver(() => {
-      scheduleCheck();
+    const isRelevantMutation = (mutations: MutationRecord[]): boolean => {
+      for (const m of mutations) {
+        if (m.type === "attributes") {
+          if (m.attributeName === "aria-modal") return true;
+          if (m.attributeName === "style" && (m.target === document.body || m.target === document.documentElement)) {
+            return true;
+          }
+        } else if (m.type === "childList") {
+          if (document.body.style.overflow === "hidden" || document.documentElement.style.overflow === "hidden") {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    unlockPageScroll();
+    const observer = new MutationObserver((mutations) => {
+      if (isRelevantMutation(mutations)) {
+        scheduleCheck();
+      }
     });
     observer.observe(document.body, {
       childList: true,
@@ -556,17 +562,7 @@ export const PlanProvider: React.FC<{
         window.cancelAnimationFrame(rafId);
         rafId = null;
       }
-      if (!document.querySelector('[aria-modal="true"]')) {
-        if (document.body.style.overflow === "hidden") {
-          document.body.style.overflow = "";
-        }
-        if (document.body.style.touchAction !== "") {
-          document.body.style.touchAction = "";
-        }
-        if (document.documentElement.style.overflow === "hidden") {
-          document.documentElement.style.overflow = "";
-        }
-      }
+      unlockPageScroll();
     };
   }, []);
 

@@ -483,15 +483,18 @@ export const ResourcesPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [failedImageSlugs, setFailedImageSlugs] = useState<Record<string, boolean>>({});
   const articlesGridRef = useRef<HTMLElement | null>(null);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
     const fetchArticles = async () => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
       setLoading(true);
       try {
         const { data, error } = await supabase
           .from("marketing_pages")
-          .select("*")
+          .select("id, slug, title_ar, title, category, category_label_ar, summary_ar, meta_desc_ar, content_ar, content, og_image, image_url, author, published_date, read_time, created_at")
           .eq("is_published", true)
           .order("created_at", { ascending: false })
           .limit(200);
@@ -537,6 +540,7 @@ export const ResourcesPage: React.FC = () => {
       } catch {
         // Fallback silently to FALLBACK_ARTICLES
       } finally {
+        inFlightRef.current = false;
         if (mounted) setLoading(false);
       }
     };
@@ -636,7 +640,7 @@ export const ResourcesPage: React.FC = () => {
       </section>
 
       {/* Filter Tabs */}
-      <section className="py-5 bg-[#071322] border-b border-[#1E3A8A]/50 sticky top-16 md:top-18 z-30 backdrop-blur-md bg-opacity-95">
+      <section className="py-5 bg-[#071322] border-b border-[#1E3A8A]/50 sticky top-16 md:top-18 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar">
             {CATEGORIES.map((cat) => {
@@ -736,10 +740,10 @@ export const ResourcesPage: React.FC = () => {
 
                           {/* Category + Read Time over Cover */}
                           <div className="absolute bottom-3 inset-x-4 flex items-center justify-between gap-2 z-10">
-                            <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#C9A227]/15 text-[#C9A227] border border-[#C9A227]/40 backdrop-blur-sm whitespace-nowrap shrink-0">
+                            <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#0A192F]/90 text-[#C9A227] border border-[#C9A227]/40 whitespace-nowrap shrink-0">
                               {art.category_label_ar}
                             </span>
-                            <span className="text-[11px] font-medium text-slate-200 bg-[#0A192F]/75 px-2.5 py-1 rounded-md border border-[#1E3A8A]/50 backdrop-blur-sm inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                            <span className="text-[11px] font-medium text-slate-200 bg-[#0A192F]/90 px-2.5 py-1 rounded-md border border-[#1E3A8A]/50 inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
                               <Clock className="w-3 h-3 text-[#C9A227]" />
                               <span>{art.read_time || "8 دقائق قراءة"}</span>
                             </span>

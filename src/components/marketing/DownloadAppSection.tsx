@@ -60,11 +60,11 @@ export const DownloadAppSection: React.FC = () => {
       {/* Subtle Amber/Gold Ambient Glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 right-1/4 h-80 w-80 rounded-full bg-[#F59E0B]/10 blur-3xl"
+        className="pointer-events-none absolute -top-24 right-1/4 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.14)_0%,transparent_70%)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 left-1/4 h-80 w-80 rounded-full bg-[#F59E0B]/10 blur-3xl"
+        className="pointer-events-none absolute -bottom-24 left-1/4 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.14)_0%,transparent_70%)]"
       />
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

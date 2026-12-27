@@ -72,7 +72,7 @@ export const AboutPage = () => {
 
         {/* Header Hero Banner */}
         <div className="bg-gradient-to-br from-[#112240] via-[#0D1C34] to-[#1E3A5F] rounded-3xl p-8 sm:p-14 text-white relative overflow-hidden border border-amber-500/30 shadow-2xl">
-          <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute top-0 right-0 w-80 h-80 rounded-full pointer-events-none bg-[radial-gradient(circle,rgba(245,158,11,0.14)_0%,transparent_70%)]" />
           
           <div className="relative z-10 max-w-4xl">
             <div className="inline-flex items-center gap-2 bg-amber-500/15 border border-amber-500/30 text-amber-400 px-4 py-1.5 rounded-full text-xs font-black tracking-wide mb-6">

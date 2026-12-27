@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
+import { unlockPageScroll } from '../../utils/scrollUnlock';
 import { AnalyticsTracker } from './AnalyticsTracker';
 import { 
   Building2, 
@@ -29,6 +30,11 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
   const { lang, toggleLang } = useLanguage();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    unlockPageScroll();
+  }, [location.pathname, location.search]);
 
   const navLinks = [
     { to: '/', labelAr: 'الرئيسية', labelEn: 'Home' },
@@ -60,7 +66,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ children }) =>
       <AnalyticsTracker />
 
       {/* Header Navigation */}
-      <header className="bg-[#0B192C] md:bg-[#0B192C]/95 text-white relative md:sticky md:top-0 z-30 md:backdrop-blur-xl border-b border-[#1E3A8A]/50 shadow-lg">
+      <header className="bg-[#0B192C] text-white relative md:sticky md:top-0 z-30 border-b border-[#1E3A8A]/50 shadow-lg">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-3 group">
             <MeDoLogo variant="tech" className="h-11 w-auto rounded-xl bg-[#0A192F] p-0.5 border border-[#C9A227]/40 shrink-0 group-hover:scale-105 transition-transform" />

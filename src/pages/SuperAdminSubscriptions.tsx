@@ -2607,7 +2607,7 @@ export const PlatformFinanceTab: React.FC<{
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
@@ -6381,7 +6381,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       {/* 🔔 Toast Notification الصارم */}
       {toast && (
         <div
-          className={`fixed top-5 left-1/2 -translate-x-1/2 z-[100] px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 border animate-fadeIn backdrop-blur-md ${
+          className={`fixed top-5 left-1/2 -translate-x-1/2 z-[100] px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 border animate-fadeIn ${
             toast.type === "success"
               ? "bg-emerald-950/95 border-emerald-500 text-emerald-200"
               : "bg-red-950/95 border-red-500 text-red-200"
@@ -6633,7 +6633,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       </div>
 
       {/* 🏷️ شريط التبويبات (يظهر على الشاشات المتوسطة والكبيرة فقط) */}
-      <div className="hidden md:flex overflow-x-auto gap-2 mb-6 bg-[#0A192F]/90 backdrop-blur-sm p-1.5 rounded-2xl border border-[#1E3A5F]/60 w-fit shadow-md shadow-slate-950/40">
+      <div className="hidden md:flex overflow-x-auto gap-2 mb-6 bg-[#0A192F] p-1.5 rounded-2xl border border-[#1E3A5F]/60 w-fit shadow-md shadow-slate-950/40">
         <button
           onClick={() => setActiveMainTab("overview")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
@@ -8658,7 +8658,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
@@ -8711,7 +8711,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
@@ -8832,7 +8832,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3">
@@ -8889,7 +8889,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
@@ -9055,7 +9055,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-3xl p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-4 mb-4">
@@ -9225,7 +9225,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
@@ -9406,7 +9406,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain"
         >
           <div className="bg-[#071324] border border-amber-500/40 rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain p-6 sm:p-8 shadow-2xl text-right relative">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-4 mb-6 print:hidden">
@@ -9593,7 +9593,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
@@ -9660,7 +9660,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl">
@@ -9736,7 +9736,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
           <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-3xl max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl my-6">
@@ -9973,7 +9973,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 bg-slate-950/90 flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
           dir="rtl"
         >
           <div className="bg-[#112240] border border-indigo-500/40 rounded-3xl w-full max-w-4xl max-h-[90vh] overflow-y-auto overscroll-contain p-5 sm:p-6 shadow-2xl my-auto">

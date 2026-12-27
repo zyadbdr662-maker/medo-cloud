@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import { useLanguage } from '../../context/LanguageContext';
@@ -29,6 +29,22 @@ export const BlogPostDetail = () => {
   const [copied, setCopied] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [restoredNotification, setRestoredNotification] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showHistoryModal || typeof document === 'undefined') return;
+    document.body.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowHistoryModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+      document.documentElement.style.overflow = '';
+    };
+  }, [showHistoryModal]);
 
   const article = blogData.articles.find((a: BlogArticle) => a.id === Number(id));
 
@@ -159,7 +175,7 @@ export const BlogPostDetail = () => {
                 {article.category}
               </span>
               {article.readTime && (
-                <span className="flex items-center gap-1 text-xs bg-slate-950/80 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-white/10 font-bold text-slate-200">
+                <span className="flex items-center gap-1 text-xs bg-slate-950/90 px-3.5 py-1.5 rounded-xl border border-white/10 font-bold text-slate-200">
                   <Clock className="w-3.5 h-3.5 text-amber-400" />
                   <span>{article.readTime.includes("قراءة") ? article.readTime : `قراءة في ${article.readTime}`}</span>
                 </span>
@@ -303,7 +319,7 @@ export const BlogPostDetail = () => {
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-500" 
                     />
-                    <div className="absolute top-2 right-2 bg-slate-950/80 backdrop-blur-md text-amber-400 text-[10px] font-bold px-2.5 py-0.5 rounded-lg border border-amber-500/30">
+                    <div className="absolute top-2 right-2 bg-slate-950/90 text-amber-400 text-[10px] font-bold px-2.5 py-0.5 rounded-lg border border-amber-500/30">
                       {rel.category}
                     </div>
                   </div>
@@ -338,7 +354,14 @@ export const BlogPostDetail = () => {
 
       {/* Revision History & Restore Modal */}
       {showHistoryModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowHistoryModal(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+        >
           <div className="bg-[#112240] rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto overscroll-contain p-6 shadow-2xl border border-[#1E3A5F] animate-in fade-in zoom-in duration-200">
             <div className="flex items-center justify-between pb-4 border-b border-[#1E3A5F] mb-4">
               <div className="flex items-center gap-2">

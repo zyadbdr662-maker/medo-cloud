@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { unlockPageScroll } from "../../utils/scrollUnlock";
 import { Link, useLocation } from "react-router-dom";
 import {
   ChevronDown,
@@ -146,7 +147,21 @@ export const MarketingHeader: React.FC = () => {
   useEffect(() => {
     setActiveMegaMenu(null);
     setMobileMenuOpen(false);
+    unlockPageScroll();
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      unlockPageScroll();
+      return;
+    }
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = "";
+      document.body.style.touchAction = "";
+      document.documentElement.style.overflow = "";
+    };
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -184,7 +199,7 @@ export const MarketingHeader: React.FC = () => {
 
       <header
         ref={headerRef}
-        className="relative bg-[#0A192F]/95 backdrop-blur-md border-b border-[#1E3A8A]/50 text-slate-100"
+        className="relative bg-[#0A192F] border-b border-[#1E3A8A]/50 text-slate-100"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4">
           {/* Right Zone (Brand) */}
@@ -496,9 +511,15 @@ export const MarketingHeader: React.FC = () => {
 
       {/* Mobile Drawer Sliding from the Right (RTL) */}
       {mobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex justify-start" dir="rtl">
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex justify-start"
+          dir="rtl"
+          role="dialog"
+          aria-modal="true"
+          aria-label="قائمة الهاتف"
+        >
           <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/75"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
@@ -525,7 +546,7 @@ export const MarketingHeader: React.FC = () => {
               </button>
             </div>
 
-            <nav className="flex-1 overflow-y-auto p-3 space-y-2">
+            <nav className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2">
               {/* Product Collapsible */}
               <div className="rounded-xl bg-[#112240] border border-[#1E3A8A]/50 overflow-hidden">
                 <button
