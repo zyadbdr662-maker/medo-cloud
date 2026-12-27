@@ -61,9 +61,11 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
     window.addEventListener("keydown", handleEsc);
     return () => {
       window.removeEventListener("keydown", handleEsc);
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-      document.documentElement.style.overflow = "";
+      if (!document.querySelector('[aria-modal="true"]')) {
+        document.body.style.overflow = "";
+        document.body.style.touchAction = "";
+        document.documentElement.style.overflow = "";
+      }
     };
   }, [isModalOpen]);
 
@@ -83,11 +85,6 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
   const closeModal = () => {
     setIsFullModalOpen(false);
     setSelectedSection(null);
-    if (typeof document !== "undefined") {
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-      document.documentElement.style.overflow = "";
-    }
   };
 
   const handleOpenFullModal = () => {
@@ -395,7 +392,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
       {/* Full / Section View Modal */}
       {isModalOpen && (
         <div
-          className="fixed inset-0 z-[100] bg-black/85 flex items-center justify-center p-3 md:p-6 font-['Cairo','Tajawal',sans-serif] print:hidden overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 font-['Cairo','Tajawal',sans-serif] print:hidden"
           dir="rtl"
           role="dialog"
           aria-modal="true"

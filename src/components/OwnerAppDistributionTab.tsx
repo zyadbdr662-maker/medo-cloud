@@ -318,9 +318,11 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
     document.documentElement.style.overflow = "hidden";
 
     return () => {
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-      document.documentElement.style.overflow = "";
+      if (!document.querySelector('[aria-modal="true"]')) {
+        document.body.style.overflow = "";
+        document.body.style.touchAction = "";
+        document.documentElement.style.overflow = "";
+      }
     };
   }, [rejectTarget, distModalReq]);
 

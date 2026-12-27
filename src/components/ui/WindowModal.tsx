@@ -48,9 +48,11 @@ export const WindowModal: React.FC<WindowModalProps> = ({
     if (!isOpen || isMinimized || typeof document === "undefined") return;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-      document.documentElement.style.overflow = "";
+      if (!document.querySelector('[aria-modal="true"]')) {
+        document.body.style.overflow = "";
+        document.body.style.touchAction = "";
+        document.documentElement.style.overflow = "";
+      }
     };
   }, [isOpen, isMinimized]);
 
@@ -151,8 +153,8 @@ export const WindowModal: React.FC<WindowModalProps> = ({
       }}
       className={
         isMaximized
-          ? `w-full h-full fixed inset-0 ${zIndexClass} bg-[#0A192F] overflow-y-auto overscroll-contain`
-          : `fixed inset-0 ${zIndexClass} bg-black/80 flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain`
+          ? `w-full h-full fixed inset-0 ${zIndexClass} bg-[#0A192F]`
+          : `fixed inset-0 ${zIndexClass} bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain`
       }
     >
       <div

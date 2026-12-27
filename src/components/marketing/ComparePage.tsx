@@ -113,7 +113,7 @@ const renderStatusIcon = (status: CellStatus) => {
 export const ComparePage: React.FC = () => {
   return (
     <div
-      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -183,7 +183,7 @@ export const ComparePage: React.FC = () => {
               </div>
             </div>
 
-            <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x">
+            <div className="overflow-x-auto">
               <table className="w-full text-right text-xs sm:text-sm border-collapse min-w-[760px]">
                 <thead>
                   <tr className="bg-[#C9A227]/15 border-b border-[#C9A227]/40 text-[#C9A227]">

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, ArrowLeft, ShieldCheck } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
@@ -59,18 +59,13 @@ export const MarketingPharmacyPage: React.FC = () => {
     Record<string, { name?: string; price?: number; pointsCost?: number; modulesCount?: number }>
   >({});
 
-  const inFlightRef = useRef(false);
-
   useEffect(() => {
     let mounted = true;
     const loadPharmacyPlans = async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
       try {
         const { data, error } = await supabase
           .from("plan_configurations")
-          .select("plan_type, name_ar, price_usd, price, points_cost, points_price, allowed_modules")
-          .limit(50);
+          .select("plan_type, name_ar, price_usd, price, points_cost, points_price, allowed_modules");
         if (!mounted || error || !Array.isArray(data)) return;
 
         const next: Record<string, { name?: string; price?: number; pointsCost?: number; modulesCount?: number }> = {};
@@ -91,8 +86,6 @@ export const MarketingPharmacyPage: React.FC = () => {
         setLiveOverrides(next);
       } catch {
         // retain defaults
-      } finally {
-        inFlightRef.current = false;
       }
     };
     void loadPharmacyPlans();
@@ -119,7 +112,7 @@ export const MarketingPharmacyPage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
     >
       <MarketingHeader />

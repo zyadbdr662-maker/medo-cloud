@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { useParams, useLocation, Link } from "react-router-dom";
 import {
   ArrowLeft,
@@ -37,15 +37,12 @@ export const ArticleDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const inFlightRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
     setImageError(false);
 
     const fetchArticle = async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
       setLoading(true);
       try {
         const slugCandidates = Array.from(
@@ -54,7 +51,7 @@ export const ArticleDetailPage: React.FC = () => {
 
         const { data, error } = await supabase
           .from("marketing_pages")
-          .select("id, slug, title_ar, title, category, category_label_ar, summary_ar, meta_desc_ar, content_ar, content, og_image, image_url, author, published_date, read_time")
+          .select("*")
           .in("slug", slugCandidates)
           .limit(1)
           .maybeSingle();
@@ -91,7 +88,6 @@ export const ArticleDetailPage: React.FC = () => {
         const fallbackMatch = findFallbackArticle(slug);
         setArticle(fallbackMatch || FALLBACK_ARTICLES[0]);
       } finally {
-        inFlightRef.current = false;
         if (mounted) setLoading(false);
       }
     };
@@ -167,7 +163,7 @@ export const ArticleDetailPage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -219,11 +215,11 @@ export const ArticleDetailPage: React.FC = () => {
 
             {/* Floating Category Badge over Cover */}
             <div className="absolute bottom-4 right-6 left-6 flex flex-wrap items-center justify-between gap-3 z-10">
-              <span className="text-xs font-bold px-3 py-1 rounded-md bg-[#0A192F]/90 text-[#C9A227] border border-[#C9A227]/40">
+              <span className="text-xs font-bold px-3 py-1 rounded-md bg-[#C9A227]/15 text-[#C9A227] border border-[#C9A227]/40 backdrop-blur-sm">
                 {article.category_label_ar}
               </span>
 
-              <div className="flex items-center gap-3 text-xs text-slate-200 bg-[#0A192F]/90 px-3 py-1.5 rounded-md border border-[#1E3A8A]/50">
+              <div className="flex items-center gap-3 text-xs text-slate-200 bg-[#0A192F]/75 px-3 py-1.5 rounded-md border border-[#1E3A8A]/50 backdrop-blur-sm">
                 <span className="flex items-center gap-1 tabular-nums">
                   <Clock className="w-3.5 h-3.5 text-[#C9A227]" />
                   <span>{article.read_time || "8 دقائق قراءة"}</span>

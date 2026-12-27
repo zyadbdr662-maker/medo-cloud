@@ -57,7 +57,7 @@ const SubpageShell: React.FC<{
   children?: React.ReactNode;
 }> = ({ kicker, title, description, children }) => (
   <div
-    className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+    className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
     dir="rtl"
   >
     <MarketingHeader />
@@ -140,7 +140,7 @@ export const SaaSMarketingPortal: React.FC = () => {
     return (
       <div
         dir="rtl"
-        className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans"
+        className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans"
       >
         <MarketingHeader />
         <DownloadAppSection />
@@ -416,7 +416,7 @@ const HomePage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       {/* Section 1: Announcement Bar + Sticky Header */}

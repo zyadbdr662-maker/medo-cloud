@@ -88,7 +88,7 @@ export const BlogPage = () => {
   };
 
   return (
-    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full relative py-12 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
+    <div className="bg-[#0A192F] text-slate-100 min-h-screen w-full overflow-x-hidden py-12 px-4 sm:px-6 lg:px-8 font-sans selection:bg-amber-500 selection:text-slate-900" dir="rtl">
       
       {/* Top Breadcrumb & Return to Home */}
       <div className="max-w-7xl mx-auto mb-8">
@@ -292,12 +292,12 @@ export const BlogPage = () => {
                     />
                     
                     {/* Top Category Badge */}
-                    <div className="absolute top-3 right-3 bg-slate-950/90 text-amber-400 text-[11px] font-bold px-3 py-1 rounded-xl uppercase border border-amber-500/30 shadow-md">
+                    <div className="absolute top-3 right-3 bg-slate-950/85 backdrop-blur-md text-amber-400 text-[11px] font-bold px-3 py-1 rounded-xl uppercase border border-amber-500/30 shadow-md">
                       {post.category}
                     </div>
 
                     {/* Reading Time Badge */}
-                    <div className="absolute bottom-3 left-3 bg-slate-950/90 text-slate-200 text-[11px] font-bold px-3 py-1 rounded-xl flex items-center gap-1.5 border border-white/10 shadow-md">
+                    <div className="absolute bottom-3 left-3 bg-slate-950/85 backdrop-blur-md text-slate-200 text-[11px] font-bold px-3 py-1 rounded-xl flex items-center gap-1.5 border border-white/10 shadow-md">
                       <Clock className="w-3.5 h-3.5 text-amber-400" />
                       <span>{readTimeLabel}</span>
                     </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Lock,
   LogOut,
@@ -68,71 +68,6 @@ export const SaaSAdminPortal: React.FC = () => {
   const [newDays, setNewDays] = useState(14);
   const [isCreating, setIsCreating] = useState(false);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const html = document.documentElement;
-    const body = document.body;
-    const rootEl = document.getElementById("root");
-
-    const prevBodyOverflow = body.style.overflow;
-    const prevBodyOverflowY = body.style.overflowY;
-    const prevBodyHeight = body.style.height;
-    const prevBodyPosition = body.style.position;
-    const prevTouch = body.style.touchAction;
-    const prevBodyWebkit = (body.style as any).webkitOverflowScrolling || "";
-    const prevHtmlOverflow = html.style.overflow;
-    const prevHtmlOverflowY = html.style.overflowY;
-    const prevHtmlHeight = html.style.height;
-    const prevHtmlTouch = html.style.touchAction;
-    const prevRootOverflow = rootEl ? rootEl.style.overflow : "";
-    const prevRootHeight = rootEl ? rootEl.style.height : "";
-
-    html.style.overflow = "auto";
-    html.style.overflowY = "auto";
-    html.style.height = "auto";
-    html.style.touchAction = "pan-y";
-
-    body.style.overflow = "auto";
-    body.style.overflowY = "auto";
-    body.style.height = "auto";
-    body.style.position = "static";
-    body.style.touchAction = "pan-y";
-    (body.style as any).webkitOverflowScrolling = "touch";
-
-    if (rootEl) {
-      rootEl.style.overflow = "visible";
-      rootEl.style.height = "auto";
-    }
-
-    return () => {
-      html.style.overflow = prevHtmlOverflow;
-      html.style.overflowY = prevHtmlOverflowY;
-      html.style.height = prevHtmlHeight;
-      html.style.touchAction = prevHtmlTouch;
-      body.style.overflow = prevBodyOverflow;
-      body.style.overflowY = prevBodyOverflowY;
-      body.style.height = prevBodyHeight;
-      body.style.position = prevBodyPosition;
-      body.style.touchAction = prevTouch;
-      (body.style as any).webkitOverflowScrolling = prevBodyWebkit;
-      if (rootEl) {
-        rootEl.style.overflow = prevRootOverflow;
-        rootEl.style.height = prevRootHeight;
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isAddModalOpen || typeof document === "undefined") return;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = "auto";
-      document.body.style.overflowY = "auto";
-      document.body.style.touchAction = "pan-y";
-      document.documentElement.style.overflow = "auto";
-    };
-  }, [isAddModalOpen]);
 
   const showToast = (type: "success" | "error", message: string) => {
     setToast({ type, message });
@@ -206,10 +141,10 @@ if (data?.error) throw new Error(data.error);
       setNewDays(14);
       setNewPlan("TRIAL");
 
-      // تحديث جداول المنشآت مباشرة دون إعادة تحميل الصفحة
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("medo:refresh-tenants"));
-      }
+      // إعادة تحميل الصفحة بعد ثانيتين لتحديث جداول المنشآت
+      setTimeout(() => {
+        window.location.reload();
+      }, 2000);
 
     } catch (err: any) {
       showToast("error", err.message || "حدث خطأ أثناء تسجيل المنشأة");
@@ -221,7 +156,7 @@ if (data?.error) throw new Error(data.error);
   // ================== شاشة تسجيل الدخول ==================
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen w-full relative bg-gradient-to-br from-[#0A192F] via-[#0F2038] to-[#0A192F] flex flex-col p-4 font-sans" dir="rtl">
+      <div className="min-h-screen w-full overflow-x-hidden bg-gradient-to-br from-[#0A192F] via-[#0F2038] to-[#0A192F] flex flex-col p-4 font-sans" dir="rtl">
         <div className="w-full max-w-md my-auto mx-auto">
           <div className="text-center mb-8">
             <div className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center shadow-2xl shadow-amber-500/30 border border-amber-400/40">
@@ -278,9 +213,9 @@ if (data?.error) throw new Error(data.error);
 
   // ================== لوحة التحكم ==================
   return (
-    <div className="min-h-screen w-full relative pb-24 bg-[#0A192F] text-slate-100 font-sans touch-pan-y" dir="rtl">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#071322] text-slate-100 font-sans relative" dir="rtl">
       {toast && (
-        <div className={`fixed top-5 left-1/2 -translate-x-1/2 z-[100] px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 border animate-fadeIn ${
+        <div className={`fixed top-5 left-1/2 -translate-x-1/2 z-[100] px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 border animate-fadeIn backdrop-blur-md ${
           toast.type === "success" ? "bg-emerald-950/95 border-emerald-500 text-emerald-200" : "bg-red-950/95 border-red-500 text-red-200"
         }`}>
           {toast.type === "success" ? <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" /> : <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />}
@@ -301,7 +236,7 @@ if (data?.error) throw new Error(data.error);
           </div>
 
           <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setIsAddModalOpen(true)} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white font-bold rounded-xl shadow-lg transition cursor-pointer text-xs">
+            <button onClick={() => setIsAddModalOpen(true)} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white font-bold rounded-xl shadow-lg transition cursor-pointer text-xs">
               <PlusCircle className="w-4 h-4" />
               <span>تسجيل منشأة جديدة</span>
             </button>
@@ -311,7 +246,7 @@ if (data?.error) throw new Error(data.error);
               <span className="text-[11px] font-bold text-emerald-300">Supabase Connected</span>
             </div>
 
-            <button type="button" onClick={handleLogout} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-800/40 text-red-300 hover:text-white transition text-xs font-bold cursor-pointer">
+            <button onClick={handleLogout} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-950/40 hover:bg-red-900/60 border border-red-800/40 text-red-300 hover:text-white transition text-xs font-bold cursor-pointer">
               <LogOut className="w-4 h-4" />
               <span className="hidden sm:inline">تسجيل الخروج</span>
             </button>
@@ -321,18 +256,14 @@ if (data?.error) throw new Error(data.error);
 
       {/* Modal Form */}
       {isAddModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
-        >
-          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md p-6 shadow-2xl overflow-y-auto overscroll-contain max-h-[90vh]">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#112240] border border-[#1E3A5F] rounded-3xl w-full max-w-md p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
             <div className="flex items-center justify-between border-b border-[#1E3A5F] pb-3 mb-4">
               <h3 className="text-lg font-black text-white flex items-center gap-2">
                 <PlusCircle className="w-5 h-5 text-emerald-400" />
                 تسجيل منشأة جديدة
               </h3>
-              <button type="button" onClick={() => setIsAddModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button onClick={() => setIsAddModalOpen(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>

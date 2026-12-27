@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Pill,
@@ -137,13 +137,9 @@ export const CustomersPage: React.FC = () => {
     uptime: "99.9%",
   });
 
-  const inFlightRef = useRef(false);
-
   useEffect(() => {
     let mounted = true;
     const loadStats = async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
       try {
         const [tenantsRes, subsRes, salesRes] = await Promise.all([
           supabase.from("tenants").select("tenant_slug", { count: "exact", head: true }),
@@ -161,8 +157,6 @@ export const CustomersPage: React.FC = () => {
         });
       } catch {
         // fallback cleanly to baseline metrics
-      } finally {
-        inFlightRef.current = false;
       }
     };
     loadStats();
@@ -173,7 +167,7 @@ export const CustomersPage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />

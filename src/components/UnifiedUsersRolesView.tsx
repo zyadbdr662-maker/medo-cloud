@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Users,
   ShieldCheck,
@@ -25,7 +25,6 @@ import { TenantIsolationService } from "../services/tenantIsolationService";
 import { WindowModal } from "./ui/WindowModal";
 import { BackButton } from "./common/BackButton";
 import { ERP_MODULES_CATALOG, PLANS_CONFIG, normalizePlanKey } from "../config/plans";
-import { unlockPageScroll } from "../utils/scrollUnlock";
 
 export const ALL_TENANTS_KEY = "__ALL__";
 
@@ -334,7 +333,6 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
   // تبويب 1: المستخدمون
   const [userSearch, setUserSearch] = useState<string>("");
-  const [debouncedUserSearch, setDebouncedUserSearch] = useState<string>("");
   const [roleFilter, setRoleFilter] = useState<"ALL" | UnifiedRoleCode>("ALL");
   const [isUserModalOpen, setIsUserModalOpen] = useState<boolean>(false);
   const [editingUser, setEditingUser] = useState<TenantUserRow | null>(null);
@@ -366,45 +364,17 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
 
   const isAllTenantsView = isOwnerMode && activeSlug === ALL_TENANTS_KEY;
 
-  const tenantOptionsRef = useRef<TenantPickerOption[]>(tenantOptions);
-  tenantOptionsRef.current = tenantOptions;
-  const availableTenantsRef = useRef<TenantPickerOption[]>(availableTenants);
-  availableTenantsRef.current = availableTenants;
-  const tenantsInFlightRef = useRef<boolean>(false);
-  const accessInFlightRef = useRef<boolean>(false);
-
-  const tenantOptionsKey = useMemo(
-    () => (tenantOptions || []).map((t) => `${t?.slug || ""}:${t?.name || ""}`).join("|"),
-    [tenantOptions]
-  );
-
-  // تحرير التمرير عند تغيير التبويب
-  useEffect(() => {
-    unlockPageScroll();
-  }, [activeTab]);
-
-  // تأخير بحث المستخدمين 250ms لمنع التجمّد أثناء الكتابة
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedUserSearch(userSearch);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [userSearch]);
-
   // تحديث قائمة المنشآت في وضع المالك من الجدول الصحيح (tenant_slug, name_ar)
   useEffect(() => {
     if (!isOwnerMode) return;
-    if (tenantsInFlightRef.current) return;
 
     let mounted = true;
     const loadTenantsForOwner = async () => {
-      tenantsInFlightRef.current = true;
       try {
         const { data, error } = await supabase
           .from("tenants")
           .select("tenant_slug, name_ar, name_en")
-          .order("name_ar", { ascending: true })
-          .limit(300);
+          .order("name_ar", { ascending: true });
 
         if (!mounted) return;
         const dbTenants: TenantPickerOption[] =
@@ -421,7 +391,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         dbTenants.forEach((item) => {
           if (!mergedMap.has(item.slug)) mergedMap.set(item.slug, item);
         });
-        (tenantOptionsRef.current || []).forEach((item) => {
+        (tenantOptions || []).forEach((item) => {
           const cleanSlug = String(item?.slug || "").trim().toLowerCase();
           if (cleanSlug && !mergedMap.has(cleanSlug)) {
             mergedMap.set(cleanSlug, { slug: cleanSlug, name: item.name || cleanSlug });
@@ -433,15 +403,13 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
           setAvailableTenants(mergedList);
           setRoleTargetTenantSlug((prev) => prev || mergedList[0].slug);
           setNewLinkTenantSlug((prev) => prev || mergedList[0].slug);
-        } else if (Array.isArray(tenantOptionsRef.current) && tenantOptionsRef.current.length > 0) {
-          setAvailableTenants(tenantOptionsRef.current);
+        } else if (Array.isArray(tenantOptions) && tenantOptions.length > 0) {
+          setAvailableTenants(tenantOptions);
         }
       } catch {
-        if (mounted && Array.isArray(tenantOptionsRef.current) && tenantOptionsRef.current.length > 0) {
-          setAvailableTenants(tenantOptionsRef.current);
+        if (Array.isArray(tenantOptions) && tenantOptions.length > 0) {
+          setAvailableTenants(tenantOptions);
         }
-      } finally {
-        tenantsInFlightRef.current = false;
       }
     };
 
@@ -449,17 +417,15 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, [isOwnerMode, tenantOptionsKey]);
+  }, [isOwnerMode, tenantOptions]);
 
   // جلب بيانات المنشأة المحددة أو جميع المنشآت (مستخدمون + أدوار + فروع + branch_users)
   const fetchAllTenantAccessData = useCallback(async () => {
     const slug = activeSlug.trim().toLowerCase();
     if (!slug) return;
-    if (accessInFlightRef.current) return;
-    accessInFlightRef.current = true;
     const fetchAll = isOwnerMode && slug === ALL_TENANTS_KEY;
     const roleSlug = fetchAll
-      ? (roleTargetTenantSlug || availableTenantsRef.current[0]?.slug || "").trim().toLowerCase()
+      ? (roleTargetTenantSlug || availableTenants[0]?.slug || "").trim().toLowerCase()
       : slug;
 
     setIsLoading(true);
@@ -597,10 +563,9 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         message: `تعذر جلب بيانات المستخدمين والأدوار: ${err?.message || "خطأ غير متوقع"}`,
       });
     } finally {
-      accessInFlightRef.current = false;
       setIsLoading(false);
     }
-  }, [activeSlug, isOwnerMode, roleTargetTenantSlug]);
+  }, [activeSlug, isOwnerMode, roleTargetTenantSlug, availableTenants]);
 
   useEffect(() => {
     void fetchAllTenantAccessData();
@@ -623,7 +588,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
   }, [branches]);
 
   const filteredUsers = useMemo(() => {
-    const q = debouncedUserSearch.trim().toLowerCase();
+    const q = userSearch.trim().toLowerCase();
     return users.filter((u) => {
       if (roleFilter !== "ALL" && normalizeDisplayRole(u.role) !== roleFilter) {
         return false;
@@ -638,7 +603,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
         getRoleArabicLabel(u.role).toLowerCase().includes(q)
       );
     });
-  }, [users, debouncedUserSearch, roleFilter, tenantNameBySlug]);
+  }, [users, userSearch, roleFilter, tenantNameBySlug]);
 
   const filteredBranchLinks = useMemo(() => {
     const q = linkEmailSearch.trim().toLowerCase();
@@ -1297,7 +1262,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
   const inactiveUsersCount = users.length - activeUsersCount;
 
   return (
-    <div className="w-full min-h-[70vh] pb-24 bg-[#0A192F] text-slate-100 p-4 md:p-6 rounded-2xl space-y-5" dir="rtl">
+    <div className="w-full min-h-[70vh] bg-[#0A192F] text-slate-100 p-4 md:p-6 rounded-2xl space-y-5" dir="rtl">
       {/* الترويسة الموحدة SAP Fiori */}
       <div className="bg-[#112240] border border-[#C9A227]/35 rounded-2xl p-5 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

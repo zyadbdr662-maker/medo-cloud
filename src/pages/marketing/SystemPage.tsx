@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
   BarChart3, 
@@ -30,22 +30,6 @@ interface SystemUnit {
 export const SystemPage: React.FC = () => {
   const { lang } = useLanguage();
   const [selectedUnit, setSelectedUnit] = useState<SystemUnit | null>(null);
-
-  useEffect(() => {
-    if (!selectedUnit || typeof document === 'undefined') return;
-    document.body.style.overflow = 'hidden';
-    document.body.style.touchAction = 'none';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedUnit(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = '';
-      document.body.style.touchAction = '';
-      document.documentElement.style.overflow = '';
-    };
-  }, [selectedUnit]);
 
   const units: SystemUnit[] = [
     {
@@ -192,19 +176,11 @@ export const SystemPage: React.FC = () => {
       </div>
 
       {selectedUnit && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSelectedUnit(null);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 animate-fadeIn overflow-y-auto overscroll-contain"
-        >
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto overscroll-contain bg-[#112240] border border-[#0A6ED1] rounded-2xl p-6 text-right shadow-2xl relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-fadeIn">
+          <div className="w-full max-w-xl bg-[#112240] border border-[#0A6ED1] rounded-2xl p-6 text-right shadow-2xl relative">
             <button
-              type="button"
               onClick={() => setSelectedUnit(null)}
-              className="absolute top-4 left-4 p-2 rounded-xl bg-[#0A192F] text-slate-400 hover:text-white border border-[#1E3A5F] transition-colors cursor-pointer"
+              className="absolute top-4 left-4 p-2 rounded-xl bg-[#0A192F] text-slate-400 hover:text-white border border-[#1E3A5F] transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -242,9 +218,8 @@ export const SystemPage: React.FC = () => {
 
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#1E3A5F]">
               <button
-                type="button"
                 onClick={() => setSelectedUnit(null)}
-                className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition-colors"
               >
                 إغلاق
               </button>

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, ShieldAlert } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
@@ -21,13 +21,9 @@ export const MarketingCivilDefensePage: React.FC = () => {
   const [pointsCost, setPointsCost] = useState<number>(10000);
   const [modulesCount, setModulesCount] = useState<number | null>(null);
 
-  const inFlightRef = useRef(false);
-
   useEffect(() => {
     let mounted = true;
     const loadCivilPlan = async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
       try {
         const { data, error } = await supabase
           .from("plan_configurations")
@@ -49,8 +45,6 @@ export const MarketingCivilDefensePage: React.FC = () => {
         }
       } catch {
         // retain defaults
-      } finally {
-        inFlightRef.current = false;
       }
     };
     void loadCivilPlan();
@@ -61,7 +55,7 @@ export const MarketingCivilDefensePage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-['Cairo','Tajawal',sans-serif]"
       dir="rtl"
     >
       <MarketingHeader />

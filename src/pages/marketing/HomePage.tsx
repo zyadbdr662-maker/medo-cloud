@@ -82,10 +82,10 @@ export const HomePage = () => {
     <div className="bg-[#f4f7fc] font-['Cairo',sans-serif] selection:bg-[#0066CC] selection:text-white">
       {/* Institutional Corporate Hero Section */}
       <section className="relative bg-gradient-to-br from-[#0a2540] via-[#0066CC] to-[#04101d] text-white pt-28 pb-36 px-4 sm:px-6 lg:px-8 overflow-hidden border border-white/20 rounded-3xl shadow-2xl mx-4 sm:mx-6 lg:mx-8 my-8">
-        {/* Subtle Radial Gradient Glow Background */}
-        <div className="absolute top-0 left-1/4 w-[500px] h-[500px] rounded-full pointer-events-none bg-[radial-gradient(circle,rgba(0,212,255,0.22)_0%,transparent_70%)]" />
-        <div className="absolute bottom-0 right-1/4 w-[600px] h-[600px] rounded-full pointer-events-none bg-[radial-gradient(circle,rgba(212,175,55,0.16)_0%,transparent_70%)]" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[900px] h-[400px] rounded-full pointer-events-none bg-[radial-gradient(ellipse,rgba(0,212,255,0.10)_0%,transparent_70%)]" />
+        {/* Dynamic Glowing Orbs Background & Tech Grid */}
+        <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-gradient-to-tr from-[#00D4FF]/30 to-[#0066CC]/20 blur-[140px] rounded-full pointer-events-none mix-blend-screen animate-pulse" />
+        <div className="absolute bottom-0 right-1/4 w-[600px] h-[600px] bg-gradient-to-bl from-[#d4af37]/20 to-[#0a2540]/50 blur-[160px] rounded-full pointer-events-none mix-blend-screen" />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[900px] h-[400px] bg-[#00D4FF]/10 blur-[150px] rounded-full pointer-events-none mix-blend-screen" />
         
         {/* Modern Tech Circuit Grid pattern overlay */}
         <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.05] pointer-events-none" />
@@ -93,7 +93,7 @@ export const HomePage = () => {
         <div className="max-w-6xl mx-auto text-center relative z-10 flex flex-col items-center">
           
           {/* Top Badge */}
-          <div className="inline-flex items-center gap-3 bg-[#0a2540] border border-[#00D4FF]/50 text-white px-6 py-2.5 rounded-full text-sm font-bold tracking-wider mb-8 shadow-[0_0_24px_rgba(0,212,255,0.22)] hover:bg-[#0d3054] transition-all cursor-default">
+          <div className="inline-flex items-center gap-3 bg-[#0a2540]/90 border border-[#00D4FF]/50 backdrop-blur-2xl text-white px-6 py-2.5 rounded-full text-sm font-bold tracking-wider mb-8 shadow-[0_0_30px_rgba(0,212,255,0.3)] hover:bg-[#0a2540] transition-all cursor-default">
             <span className="flex h-2.5 w-2.5 relative">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00D4FF] opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#00D4FF]"></span>
@@ -142,7 +142,7 @@ export const HomePage = () => {
             
             <Link 
               to="/erp" 
-              className="group relative w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-[#0a2540] hover:bg-[#0d3054] border-2 border-[#00D4FF] hover:border-white text-white px-9 py-4 rounded-2xl text-base sm:text-lg font-bold transition-all duration-300 transform hover:-translate-y-1 shadow-lg hover:shadow-[0_10px_30px_rgba(0,102,204,0.5)]"
+              className="group relative w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-[#0a2540]/70 hover:bg-[#0a2540] border-2 border-[#00D4FF] hover:border-white text-white px-9 py-4 rounded-2xl text-base sm:text-lg font-bold transition-all duration-300 transform hover:-translate-y-1 backdrop-blur-xl shadow-lg hover:shadow-[0_10px_30px_rgba(0,102,204,0.5)]"
             >
               <Building2 className="w-5 h-5 text-[#00D4FF]" />
               <span>{lang === 'ar' ? 'تسجيل الدخول للنظام' : 'Login to System'}</span>
@@ -150,7 +150,7 @@ export const HomePage = () => {
           </div>
 
           {/* Features Strip (Trust Badges) */}
-          <div className="mt-16 flex items-center justify-center gap-4 sm:gap-10 text-xs sm:text-sm text-slate-200 flex-wrap font-bold bg-[#0a2540] border border-[#00D4FF]/40 px-6 sm:px-10 py-4 rounded-2xl shadow-2xl">
+          <div className="mt-16 flex items-center justify-center gap-4 sm:gap-10 text-xs sm:text-sm text-slate-200 flex-wrap font-bold bg-[#0a2540]/85 border border-[#00D4FF]/40 px-6 sm:px-10 py-4 rounded-2xl backdrop-blur-xl shadow-2xl">
             <span className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#00D4FF]" />
               {lang === 'ar' ? 'حماية بنكية متقدمة (256-bit)' : 'Bank-grade Security (256-bit)'}
@@ -238,7 +238,7 @@ export const HomePage = () => {
       {/* Call to Action Box */}
       <section className="max-w-6xl mx-auto py-16 px-4">
         <div className="bg-gradient-to-br from-[#0a2540] via-[#0066CC] to-[#04101d] rounded-3xl p-8 sm:p-14 text-white text-center relative overflow-hidden border-2 border-white/40 shadow-[0_0_30px_rgba(255,255,255,0.1)]">
-          <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full pointer-events-none bg-[radial-gradient(circle,rgba(0,212,255,0.22)_0%,transparent_70%)]" />
+          <div className="absolute -top-24 -left-24 w-72 h-72 bg-[#00D4FF]/20 blur-[100px] rounded-full pointer-events-none" />
           <h2 className="text-3xl sm:text-4xl font-black mb-4 relative z-10">
             {lang === 'ar' ? '🚀 ابدأ الآن وحوّل إدارة أعمالك برؤية 2050' : '🚀 Start Now & Transform Your Business'}
           </h2>
@@ -257,7 +257,7 @@ export const HomePage = () => {
             </Link>
             <Link
               to="/contact"
-              className="w-full sm:w-auto bg-white/15 hover:bg-white/25 border border-white/30 text-white px-9 py-4 rounded-2xl font-bold text-base transition"
+              className="w-full sm:w-auto bg-white/10 hover:bg-white/20 border border-white/30 text-white px-9 py-4 rounded-2xl font-bold text-base backdrop-blur-md transition"
             >
               {lang === 'ar' ? 'اطلب عرضاً توضيحياً لفريقك' : 'Request a Team Demo'}
             </Link>

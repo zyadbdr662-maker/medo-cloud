@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from "react";
-import { unlockPageScroll } from "../../utils/scrollUnlock";
 import { Link, useLocation } from "react-router-dom";
 import {
   ChevronDown,
@@ -145,89 +144,9 @@ export const MarketingHeader: React.FC = () => {
   const headerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const html = document.documentElement;
-    const body = document.body;
-
-    try {
-      const issues: string[] = [];
-      if (getComputedStyle(html).overflowY === "hidden") issues.push("html overflowY:hidden");
-      if (getComputedStyle(body).overflowY === "hidden") issues.push("body overflowY:hidden");
-      if (getComputedStyle(body).touchAction.includes("none")) issues.push("body touchAction:none");
-      document.querySelectorAll("*").forEach((el) => {
-        const s = getComputedStyle(el);
-        if (s.position === "fixed" && s.inset === "0px" && s.pointerEvents !== "none") {
-          const cls = typeof el.className === "string" ? el.className : "";
-          issues.push("FIXED_OVERLAY:" + el.tagName + "." + cls.slice(0, 80));
-        }
-      });
-      if (issues.length) console.warn("[MARKETING-SCROLL-ISSUES]", issues);
-    } catch {
-      // ignore diagnostic errors
-    }
-
-    const styleId = "medo-marketing-scroll-override";
-    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
-    if (!styleEl) {
-      styleEl = document.createElement("style");
-      styleEl.id = styleId;
-      styleEl.textContent = `
-        html:not(:has([aria-modal="true"])),
-        body:not(:has([aria-modal="true"])) {
-          overflow: auto !important;
-          overflow-x: auto !important;
-          overflow-y: auto !important;
-          height: auto !important;
-          touch-action: pan-x pan-y !important;
-          overscroll-behavior-y: auto !important;
-          position: static !important;
-        }
-        #root {
-          overflow: visible !important;
-          height: auto !important;
-          min-height: 100vh !important;
-          overscroll-behavior-y: auto !important;
-        }
-      `;
-      document.head.appendChild(styleEl);
-    }
-
-    html.style.overflow = "auto";
-    html.style.overflowX = "auto";
-    html.style.overflowY = "auto";
-    html.style.height = "auto";
-    html.style.touchAction = "pan-x pan-y";
-    body.style.overflow = "auto";
-    body.style.overflowX = "auto";
-    body.style.overflowY = "auto";
-    body.style.height = "auto";
-    body.style.touchAction = "pan-x pan-y";
-    body.style.position = "static";
-
-    return () => {
-      const existing = document.getElementById(styleId);
-      if (existing) existing.remove();
-    };
-  }, []);
-
-  useEffect(() => {
     setActiveMegaMenu(null);
     setMobileMenuOpen(false);
-    unlockPageScroll();
   }, [location.pathname, location.search]);
-
-  useEffect(() => {
-    if (!mobileMenuOpen) {
-      unlockPageScroll();
-      return;
-    }
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-      document.documentElement.style.overflow = "";
-    };
-  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -265,7 +184,7 @@ export const MarketingHeader: React.FC = () => {
 
       <header
         ref={headerRef}
-        className="relative bg-[#0A192F] border-b border-[#1E3A8A]/50 text-slate-100"
+        className="relative bg-[#0A192F]/95 backdrop-blur-md border-b border-[#1E3A8A]/50 text-slate-100"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4">
           {/* Right Zone (Brand) */}
@@ -577,15 +496,9 @@ export const MarketingHeader: React.FC = () => {
 
       {/* Mobile Drawer Sliding from the Right (RTL) */}
       {mobileMenuOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-50 flex justify-start"
-          dir="rtl"
-          role="dialog"
-          aria-modal="true"
-          aria-label="قائمة الهاتف"
-        >
+        <div className="lg:hidden fixed inset-0 z-50 flex justify-start" dir="rtl">
           <div
-            className="fixed inset-0 bg-black/75"
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
@@ -612,7 +525,7 @@ export const MarketingHeader: React.FC = () => {
               </button>
             </div>
 
-            <nav className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2">
+            <nav className="flex-1 overflow-y-auto p-3 space-y-2">
               {/* Product Collapsible */}
               <div className="rounded-xl bg-[#112240] border border-[#1E3A8A]/50 overflow-hidden">
                 <button

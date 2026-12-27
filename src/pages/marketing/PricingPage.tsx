@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Check,
@@ -120,18 +120,13 @@ export const PricingPage: React.FC = () => {
   const [generalLive, setGeneralLive] = useState<Partial<Record<PlanType, GeneralLiveMeta>>>({});
   const [planLoadError, setPlanLoadError] = useState<string | null>(null);
 
-  const inFlightRef = useRef(false);
-
   useEffect(() => {
     let mounted = true;
     const loadPlanConfigurations = async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
       try {
         const { data, error } = await supabase
           .from("plan_configurations")
-          .select("plan_type, name_ar, price_usd, price, points_cost, points_price, billing_cycle, allowed_modules, terms, updated_at")
-          .limit(100);
+          .select("*");
         if (!mounted) return;
         if (error) {
           setPlanLoadError(`تعذر تحديث الأسعار المباشرة من الخادم: ${error.message}`);
@@ -215,8 +210,6 @@ export const PricingPage: React.FC = () => {
       } catch (err: any) {
         if (!mounted) return;
         setPlanLoadError(`تعذر تحديث الأسعار المباشرة: ${err?.message || "خطأ غير متوقع"}`);
-      } finally {
-        inFlightRef.current = false;
       }
     };
     loadPlanConfigurations();
@@ -288,7 +281,7 @@ export const PricingPage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
+      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 font-sans selection:bg-[#C9A227] selection:text-[#0A192F]"
       dir="rtl"
     >
       <MarketingHeader />
@@ -621,7 +614,7 @@ export const PricingPage: React.FC = () => {
             </h2>
           </div>
 
-          <div className="w-full overflow-x-auto overscroll-x-contain touch-pan-x">
+          <div className="overflow-x-auto">
             <table className="w-full text-right text-xs sm:text-sm border-collapse min-w-[760px]">
               <thead>
                 <tr className="border-b border-[#C9A227]/40 bg-[#C9A227]/15 text-[#C9A227]">

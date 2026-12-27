@@ -1008,7 +1008,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
   }, [selectedBranchForDetails, invoices]);
 
   return (
-    <div className="min-h-screen w-full relative pb-24 bg-[#0A192F] text-slate-100 p-4 md:p-6 space-y-6 animate-in fade-in" dir="rtl">
+    <div className="min-h-screen w-full overflow-x-hidden pb-24 bg-[#0A192F] text-slate-100 p-4 md:p-6 space-y-6 animate-in fade-in" dir="rtl">
       {/* Top Header */}
       <div className="bg-[#112240] border border-[#1E3A8A]/60 p-6 rounded-2xl shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
