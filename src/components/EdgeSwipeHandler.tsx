@@ -65,9 +65,7 @@ export const EdgeSwipeHandler: React.FC = () => {
         const deltaY = lastY - startY;
 
         if (Math.abs(deltaY) < 80 && deltaX > 15 && Math.abs(deltaX) > Math.abs(deltaY)) {
-          if (e.cancelable) {
-            e.preventDefault();
-          }
+          // عدم استدعاء preventDefault لتفادي تعطيل التمرير الأصلي للمتصفح
         }
       } catch {
         // تجاهل أي خطأ في مستمع اللمس
@@ -93,7 +91,7 @@ export const EdgeSwipeHandler: React.FC = () => {
 
     try {
       document.addEventListener("touchstart", handleTouchStart, { passive: true });
-      document.addEventListener("touchmove", handleTouchMove, { passive: false });
+      document.addEventListener("touchmove", handleTouchMove, { passive: true });
       document.addEventListener("touchend", handleTouchEnd, { passive: true });
       document.addEventListener("touchcancel", handleTouchEnd, { passive: true });
     } catch {

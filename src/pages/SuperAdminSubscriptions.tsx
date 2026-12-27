@@ -5533,9 +5533,11 @@ export const SuperAdminSubscriptions: React.FC = () => {
     document.documentElement.style.overflow = "hidden";
 
     return () => {
-      unlockPageScroll();
+      document.body.style.overflow = "";
+      document.body.style.touchAction = "";
+      document.documentElement.style.overflow = "";
     };
-  }, [isAnyOwnerCustomModalOpen, unlockPageScroll]);
+  }, [isAnyOwnerCustomModalOpen]);
 
   const handleApprovePayment = async (paymentId: string | number, tenantSlug: string, planType: string, billingCycle: string) => {
     if (!window.confirm(`هل أنت متأكد من اعتماد الدفعة وتمديد اشتراك (${tenantSlug})؟`)) return;
@@ -6377,7 +6379,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
   }, [activeTenant, tenantUsers]);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden pb-24 bg-[#071322] text-slate-100 p-4 sm:p-6 lg:p-8 font-sans relative" dir="rtl">
+    <div className="min-h-screen w-full pb-24 bg-[#071322] text-slate-100 p-4 sm:p-6 lg:p-8 font-sans relative" dir="rtl">
       {/* 🔔 Toast Notification الصارم */}
       {toast && (
         <div
