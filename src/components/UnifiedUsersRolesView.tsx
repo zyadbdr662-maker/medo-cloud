@@ -1297,7 +1297,7 @@ export const UnifiedUsersRolesView: React.FC<UnifiedUsersRolesViewProps> = ({
   const inactiveUsersCount = users.length - activeUsersCount;
 
   return (
-    <div className="w-full min-h-[70vh] bg-[#0A192F] text-slate-100 p-4 md:p-6 rounded-2xl space-y-5" dir="rtl">
+    <div className="w-full min-h-[70vh] pb-24 bg-[#0A192F] text-slate-100 p-4 md:p-6 rounded-2xl space-y-5" dir="rtl">
       {/* الترويسة الموحدة SAP Fiori */}
       <div className="bg-[#112240] border border-[#C9A227]/35 rounded-2xl p-5 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

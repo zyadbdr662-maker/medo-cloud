@@ -70,12 +70,67 @@ export const SaaSAdminPortal: React.FC = () => {
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   useEffect(() => {
+    if (typeof document === "undefined") return;
+    const html = document.documentElement;
+    const body = document.body;
+    const rootEl = document.getElementById("root");
+
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverflowY = body.style.overflowY;
+    const prevBodyHeight = body.style.height;
+    const prevBodyPosition = body.style.position;
+    const prevTouch = body.style.touchAction;
+    const prevBodyWebkit = (body.style as any).webkitOverflowScrolling || "";
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverflowY = html.style.overflowY;
+    const prevHtmlHeight = html.style.height;
+    const prevHtmlTouch = html.style.touchAction;
+    const prevRootOverflow = rootEl ? rootEl.style.overflow : "";
+    const prevRootHeight = rootEl ? rootEl.style.height : "";
+
+    html.style.overflow = "auto";
+    html.style.overflowY = "auto";
+    html.style.height = "auto";
+    html.style.touchAction = "pan-y";
+
+    body.style.overflow = "auto";
+    body.style.overflowY = "auto";
+    body.style.height = "auto";
+    body.style.position = "static";
+    body.style.touchAction = "pan-y";
+    (body.style as any).webkitOverflowScrolling = "touch";
+
+    if (rootEl) {
+      rootEl.style.overflow = "visible";
+      rootEl.style.height = "auto";
+    }
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overflowY = prevHtmlOverflowY;
+      html.style.height = prevHtmlHeight;
+      html.style.touchAction = prevHtmlTouch;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overflowY = prevBodyOverflowY;
+      body.style.height = prevBodyHeight;
+      body.style.position = prevBodyPosition;
+      body.style.touchAction = prevTouch;
+      (body.style as any).webkitOverflowScrolling = prevBodyWebkit;
+      if (rootEl) {
+        rootEl.style.overflow = prevRootOverflow;
+        rootEl.style.height = prevRootHeight;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!isAddModalOpen || typeof document === "undefined") return;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-      document.documentElement.style.overflow = "";
+      document.body.style.overflow = "auto";
+      document.body.style.overflowY = "auto";
+      document.body.style.touchAction = "pan-y";
+      document.documentElement.style.overflow = "auto";
     };
   }, [isAddModalOpen]);
 
@@ -151,10 +206,10 @@ if (data?.error) throw new Error(data.error);
       setNewDays(14);
       setNewPlan("TRIAL");
 
-      // إعادة تحميل الصفحة بعد ثانيتين لتحديث جداول المنشآت
-      setTimeout(() => {
-        window.location.reload();
-      }, 2000);
+      // تحديث جداول المنشآت مباشرة دون إعادة تحميل الصفحة
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("medo:refresh-tenants"));
+      }
 
     } catch (err: any) {
       showToast("error", err.message || "حدث خطأ أثناء تسجيل المنشأة");
@@ -223,7 +278,7 @@ if (data?.error) throw new Error(data.error);
 
   // ================== لوحة التحكم ==================
   return (
-    <div className="min-h-screen w-full relative bg-[#0A192F] text-slate-100 font-sans" dir="rtl">
+    <div className="min-h-screen w-full relative pb-24 bg-[#0A192F] text-slate-100 font-sans touch-pan-y" dir="rtl">
       {toast && (
         <div className={`fixed top-5 left-1/2 -translate-x-1/2 z-[100] px-6 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 border animate-fadeIn ${
           toast.type === "success" ? "bg-emerald-950/95 border-emerald-500 text-emerald-200" : "bg-red-950/95 border-red-500 text-red-200"

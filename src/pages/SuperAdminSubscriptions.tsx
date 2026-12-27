@@ -3650,9 +3650,20 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const unlockPageScroll = useCallback(() => {
     if (typeof document === "undefined") return;
     if (!document.querySelector('[aria-modal="true"]')) {
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-      document.documentElement.style.overflow = "";
+      document.documentElement.style.overflow = "auto";
+      document.documentElement.style.overflowY = "auto";
+      document.documentElement.style.height = "auto";
+      document.documentElement.style.touchAction = "pan-x pan-y";
+      document.body.style.overflow = "auto";
+      document.body.style.overflowY = "auto";
+      document.body.style.height = "auto";
+      document.body.style.touchAction = "pan-x pan-y";
+      document.body.style.position = "static";
+      const rootEl = document.getElementById("root");
+      if (rootEl) {
+        rootEl.style.overflow = "visible";
+        rootEl.style.height = "auto";
+      }
     }
   }, []);
   // التبويبات المعتمدة (مع إضافة المنشآت الخاصة وطلبات التسجيل وإدارة المتاجر ودليل الروابط وخريطة النظام وتطبيقات الوحدات)
@@ -3719,27 +3730,35 @@ export const SuperAdminSubscriptions: React.FC = () => {
       styleEl = document.createElement("style");
       styleEl.id = styleId;
       styleEl.textContent = `
-        html, body {
+        html:not(:has([aria-modal="true"])),
+        body:not(:has([aria-modal="true"])) {
           overflow: auto !important;
+          overflow-y: auto !important;
           height: auto !important;
           touch-action: pan-x pan-y !important;
+          -webkit-overflow-scrolling: touch !important;
+          overscroll-behavior-y: auto !important;
           position: static !important;
         }
-        body:not(:has([aria-modal="true"])) #root {
+        #root {
           overflow: visible !important;
           height: auto !important;
           min-height: 100vh !important;
+          overscroll-behavior-y: auto !important;
         }
       `;
       document.head.appendChild(styleEl);
     }
 
     html.style.overflow = "auto";
+    html.style.overflowY = "auto";
     html.style.height = "auto";
     html.style.touchAction = "pan-x pan-y";
     body.style.overflow = "auto";
+    body.style.overflowY = "auto";
     body.style.height = "auto";
     body.style.touchAction = "pan-x pan-y";
+    (body.style as any).webkitOverflowScrolling = "touch";
     body.style.position = "static";
 
     return () => {
@@ -5560,6 +5579,17 @@ export const SuperAdminSubscriptions: React.FC = () => {
   }, [fetchData, fetchRegistrationRequests, fetchStoreSignupRequests, fetchPublishRequests]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleRefreshTenants = () => {
+      void fetchData();
+    };
+    window.addEventListener("medo:refresh-tenants", handleRefreshTenants);
+    return () => {
+      window.removeEventListener("medo:refresh-tenants", handleRefreshTenants);
+    };
+  }, [fetchData]);
+
+  useEffect(() => {
     if (activeMainTab === "private_tenants") {
       fetchPrivatePharmacies();
     } else if (activeMainTab === "registrations") {
@@ -6479,6 +6509,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         <div className="flex items-center gap-3">
           {activeMainTab === "overview" && (
             <button
+              type="button"
               onClick={() => setIsAddModalOpen(true)}
               className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white font-bold rounded-xl shadow-lg shadow-emerald-950/40 hover:shadow-[0_0_20px_rgba(16,185,129,0.5)] transition-all duration-200 cursor-pointer text-xs sm:text-sm group active:scale-95"
             >
@@ -6489,6 +6520,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
 
           {activeMainTab === "billing" && (
             <button
+              type="button"
               onClick={() => setIsPaymentModalOpen(true)}
               className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl shadow-lg shadow-emerald-950/40 hover:shadow-[0_0_20px_rgba(20,184,166,0.5)] transition-all duration-200 cursor-pointer text-xs sm:text-sm group active:scale-95"
             >
@@ -6498,6 +6530,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
           )}
 
           <button
+            type="button"
             onClick={fetchData}
             disabled={loading}
             className="p-2.5 bg-[#112240] hover:bg-[#1A365D] border border-[#1E3A5F]/60 hover:border-amber-500/50 hover:shadow-[0_0_15px_rgba(201,162,39,0.35)] rounded-xl text-slate-300 transition-all duration-200 cursor-pointer group"
@@ -6697,8 +6730,9 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
       </div>
 
       {/* 🏷️ شريط التبويبات (يظهر على الشاشات المتوسطة والكبيرة فقط) */}
-      <div className="hidden md:flex overflow-x-auto gap-2 mb-6 bg-[#0A192F] p-1.5 rounded-2xl border border-[#1E3A5F]/60 w-fit shadow-md shadow-slate-950/40">
+      <div className="hidden md:flex overflow-x-auto overscroll-x-contain touch-pan-x max-w-full gap-2 mb-6 bg-[#0A192F] p-1.5 rounded-2xl border border-[#1E3A5F]/60 w-fit shadow-md shadow-slate-950/40">
         <button
+          type="button"
           onClick={() => setActiveMainTab("overview")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
             activeMainTab === "overview"
@@ -6711,6 +6745,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("registrations")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "registrations"
@@ -6728,6 +6763,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("private_tenants")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
             activeMainTab === "private_tenants"
@@ -6740,6 +6776,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("stores")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "stores"
@@ -6757,6 +6794,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("store_publish_requests")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "store_publish_requests"
@@ -6818,6 +6856,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("users_roles")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "users_roles"
@@ -6830,6 +6869,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("billing")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
             activeMainTab === "billing"
@@ -6842,6 +6882,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("finance")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
             activeMainTab === "finance"
@@ -6854,6 +6895,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("modules")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
             activeMainTab === "modules"
@@ -6866,6 +6908,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("module-apps")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "module-apps"
@@ -6878,6 +6921,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("modules_points")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "modules_points"
@@ -6890,6 +6934,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("points_balance")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "points_balance"
@@ -6902,6 +6947,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("passwords")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "passwords"
@@ -6914,6 +6960,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("plan_policies")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
             activeMainTab === "plan_policies"
@@ -6926,6 +6973,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("quick_links")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group whitespace-nowrap ${
             activeMainTab === "quick_links"
@@ -6938,6 +6986,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("audit")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer group ${
             activeMainTab === "audit"
@@ -6950,6 +6999,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("security")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
             activeMainTab === "security"
@@ -6962,6 +7012,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("storage")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
             activeMainTab === "storage"
@@ -6974,6 +7025,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("cloud_sync")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
             activeMainTab === "cloud_sync"
@@ -6986,6 +7038,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("project_map")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
             activeMainTab === "project_map"
@@ -6998,6 +7051,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveMainTab("marketing")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
             activeMainTab === "marketing"
