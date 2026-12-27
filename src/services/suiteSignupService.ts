@@ -96,6 +96,7 @@ const QAT_FARMER_MODULE_KEYS = [
   'farm_sales',
   'farm_community',
   'farm_reports',
+  'qat_companion',
 ];
 
 const PRO_TRADER_MODULE_KEYS = [

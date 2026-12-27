@@ -16,6 +16,7 @@ import { FarmWorkersView } from './FarmWorkersView';
 import { FarmSalesView } from './FarmSalesView';
 import { FarmerCommunityView } from './FarmerCommunityView';
 import { QatReportsView } from './QatReportsView';
+import { QatCompanionView } from './QatCompanionView';
 import { SuiteSettingsView } from '../SuiteSettingsView';
 import { PWAInstallButton } from '../PWAInstallButton';
 
@@ -35,6 +36,7 @@ type QatFarmView =
   | 'workers'
   | 'sales'
   | 'community'
+  | 'companion'
   | 'reports'
   | 'settings';
 
@@ -47,6 +49,7 @@ const VIEW_LABELS: Record<QatFarmView, string> = {
   workers: '👷 العمال والأجور',
   sales: '💵 المبيعات',
   community: '💬 مجتمع المزارعين',
+  companion: '⏰ المنبّه والتقويم',
   reports: '📊 التقارير',
   settings: '⚙️ الإعدادات',
 };
@@ -62,6 +65,7 @@ const DRAWER_ITEM_TO_VIEW: Record<string, QatFarmView> = {
   المسلسلات: 'community',
   الأخبار: 'community',
   'تواصل المزارعين': 'community',
+  'المنبّه والتقويم': 'companion',
   'النسخ الاحتياطي': 'reports',
   التقارير: 'reports',
   الإعدادات: 'settings',
@@ -77,6 +81,7 @@ const resolveView = (raw?: string | null): QatFarmView => {
     clean === 'workers' ||
     clean === 'sales' ||
     clean === 'community' ||
+    clean === 'companion' ||
     clean === 'reports' ||
     clean === 'settings'
   ) {
@@ -371,6 +376,8 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
     </div>
   );
 
+  const hasCompanionAccess = Boolean(entitlement?.hasCompanionAccess);
+
   const renderContent = () => {
     switch (activeView) {
       case 'cycles':
@@ -428,6 +435,31 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
             onBack={() => handleNavigateView('dashboard')}
           />
         );
+      case 'companion':
+        return hasCompanionAccess ? (
+          <QatCompanionView
+            activeSlug={tenantSlug}
+            branchId={branchId}
+            onBack={() => handleNavigateView('dashboard')}
+          />
+        ) : (
+          <div className="p-6 max-w-2xl mx-auto">
+            <div className="bg-[#112240] border border-amber-500/40 rounded-2xl p-6 text-center space-y-3">
+              <h2 className="text-lg font-black text-[#C9A227]">وحدة المنبّه والتقويم غير مفعّلة</h2>
+              <p className="text-xs text-slate-300">
+                {entitlement?.modulesError ||
+                  'تتطلب هذه الوحدة تفعيل qat_companion في tenant_modules لهذه المنشأة.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => handleNavigateView('dashboard')}
+                className="px-5 py-2 rounded-xl bg-[#C9A227] text-[#0A192F] font-black text-xs cursor-pointer"
+              >
+                العودة للوحة المزرعة
+              </button>
+            </div>
+          </div>
+        );
       case 'reports':
         return (
           <QatReportsView
@@ -465,10 +497,23 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
     }
   };
 
+  const internalNavTabs: Array<{ id: QatFarmView; label: string }> = [
+    { id: 'dashboard', label: '🌿 المزرعة' },
+    { id: 'cycles', label: '🌱 الدورات' },
+    { id: 'water', label: '💧 المياه' },
+    { id: 'inputs', label: '🧪 المدخلات' },
+    { id: 'debts', label: '💰 الديون' },
+    { id: 'workers', label: '👷 العمال' },
+    { id: 'sales', label: '💵 المبيعات' },
+    { id: 'community', label: '💬 المجتمع' },
+    ...(hasCompanionAccess ? [{ id: 'companion' as const, label: '⏰ المنبّه والتقويم' }] : []),
+    { id: 'reports', label: '📊 التقارير' },
+  ];
+
   return (
     <div
-      className="min-h-screen w-full bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
-      style={{ overflow: 'visible', touchAction: 'auto' }}
+      className="min-h-screen w-full pb-24 touch-pan-y bg-[#0A192F] text-white font-['Cairo','Tajawal',sans-serif]"
+      style={{ overflow: 'visible' }}
       dir="rtl"
       data-package={packageSlug}
       data-app-mode={appMode ? '1' : '0'}
@@ -572,6 +617,32 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
             </div>
           </header>
 
+          {/* Internal Horizontal Navigation Bar */}
+          <nav
+            aria-label="أقسام نظام مزارع القات"
+            className="bg-[#0A192F] border-b border-[#1E3A5F] px-3 sm:px-4 py-2 overflow-x-auto overscroll-x-contain touch-pan-x"
+          >
+            <div className="flex items-center gap-2 max-w-7xl mx-auto">
+              {internalNavTabs.map((tab) => {
+                const isActive = activeView === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleNavigateView(tab.id)}
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 border ${
+                      isActive
+                        ? 'bg-[#C9A227] text-[#0A192F] border-[#C9A227]'
+                        : 'bg-[#112240] text-slate-200 border-[#1E3A5F] hover:border-[#C9A227]/50'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
           {/* Main View Content */}
           <main>{renderContent()}</main>
 
@@ -626,6 +697,24 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
                         })}
                       </div>
                     ))}
+                  {hasCompanionAccess && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-400 px-2">
+                        التقويم والمنبّه
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleNavigateView('companion')}
+                        className={`w-full text-right px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          activeView === 'companion'
+                            ? 'bg-[#C9A227] text-[#0A192F]'
+                            : 'bg-[#0A192F]/60 text-slate-100 hover:bg-[#C9A227]/15'
+                        }`}
+                      >
+                        ⏰ المنبّه والتقويم
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="p-3 border-t border-[#1E3A5F]">
                   <button
