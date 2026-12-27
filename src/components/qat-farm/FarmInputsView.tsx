@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { QAT_FARMING_CONFIG } from '../../config/qatFarmingConfig';
 import { WindowModal } from '../ui/WindowModal';
+import { validateQatNumericFields } from '../../utils/qatNumericGuard';
 
 export interface FarmInputsViewProps {
   activeSlug: string;
@@ -143,6 +144,20 @@ export const FarmInputsView: React.FC<FarmInputsViewProps> = ({
       setMessage({ type: 'error', text: 'يرجى إدخال اسم المنتج' });
       return;
     }
+    const qtyNum = Number(quantity) || 0;
+    const unitPriceNum = Number(unitPrice) || 0;
+    const rateNum = Number(exchangeRate) || 1;
+    const guard = validateQatNumericFields([
+      { label: 'الكمية', value: qtyNum },
+      { label: 'سعر الوحدة', value: unitPriceNum },
+      { label: 'الإجمالي', value: totalAmount },
+      { label: 'سعر الصرف', value: rateNum },
+      { label: 'الإجمالي بالريال اليمني', value: totalYer },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -154,12 +169,12 @@ export const FarmInputsView: React.FC<FarmInputsViewProps> = ({
         product_name: productName.trim(),
         supplier_name: supplierName.trim() || null,
         supplier_type: supplierType,
-        quantity: Number(quantity) || 0,
+        quantity: qtyNum,
         unit: unit.trim() || null,
-        unit_price: Number(unitPrice) || 0,
+        unit_price: unitPriceNum,
         total_amount: totalAmount,
         currency,
-        exchange_rate: Number(exchangeRate) || 1,
+        exchange_rate: rateNum,
         total_yer: totalYer,
         payment_type: paymentType,
         cycle_id: cycleId || null,
@@ -243,13 +258,20 @@ export const FarmInputsView: React.FC<FarmInputsViewProps> = ({
 
       {message && (
         <div
-          className={`px-4 py-3 rounded-xl text-xs font-bold border ${
+          className={`fixed bottom-5 left-5 z-[9999] max-w-md shadow-2xl px-4 py-3 rounded-xl text-xs font-bold border flex items-center gap-2 ${
             message.type === 'success'
-              ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
-              : 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+              ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
+              : 'bg-rose-950/95 border-rose-500/60 text-rose-200'
           }`}
         >
-          {message.text}
+          <span>{message.text}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="text-slate-300 hover:text-white mr-2 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
       )}
 

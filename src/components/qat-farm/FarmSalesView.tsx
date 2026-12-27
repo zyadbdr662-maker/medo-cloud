@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { QAT_FARMING_CONFIG } from '../../config/qatFarmingConfig';
 import { WindowModal } from '../ui/WindowModal';
+import { validateQatNumericFields } from '../../utils/qatNumericGuard';
 
 export interface FarmSalesViewProps {
   activeSlug: string;
@@ -128,6 +129,23 @@ export const FarmSalesView: React.FC<FarmSalesViewProps> = ({
 
   const handleAddSale = async (e: React.FormEvent) => {
     e.preventDefault();
+    const priceNum = Number(pricePerUnit) || 0;
+    const rateNum = Number(exchangeRate) || 1;
+    const costNum = Number(costBasis) || 0;
+    const guard = validateQatNumericFields([
+      { label: 'الكمية', value: qtyNum },
+      { label: 'الكمية بالقرف', value: quantityQarf },
+      { label: 'سعر الوحدة', value: priceNum },
+      { label: 'سعر الصرف', value: rateNum },
+      { label: 'الإجمالي', value: totalAmount },
+      { label: 'الإجمالي بالريال اليمني', value: totalYer },
+      { label: 'التكلفة', value: costNum },
+      { label: 'صافي الربح', value: profit, allowNegative: true },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -142,14 +160,14 @@ export const FarmSalesView: React.FC<FarmSalesViewProps> = ({
         quantity: qtyNum,
         unit_type: unitType,
         quantity_qarf: quantityQarf,
-        price_per_unit: Number(pricePerUnit) || 0,
+        price_per_unit: priceNum,
         currency,
-        exchange_rate: Number(exchangeRate) || 1,
+        exchange_rate: rateNum,
         total_amount: totalAmount,
         total_yer: totalYer,
         customer_name: customerName.trim() || null,
         payment_type: paymentType,
-        cost_basis: Number(costBasis) || 0,
+        cost_basis: costNum,
         profit,
         notes: notes.trim() || null,
       };
@@ -243,13 +261,20 @@ export const FarmSalesView: React.FC<FarmSalesViewProps> = ({
 
       {message && (
         <div
-          className={`px-4 py-3 rounded-xl text-xs font-bold border ${
+          className={`fixed bottom-5 left-5 z-[9999] max-w-md shadow-2xl px-4 py-3 rounded-xl text-xs font-bold border flex items-center gap-2 ${
             message.type === 'success'
-              ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
-              : 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+              ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
+              : 'bg-rose-950/95 border-rose-500/60 text-rose-200'
           }`}
         >
-          {message.text}
+          <span>{message.text}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="text-slate-300 hover:text-white mr-2 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
       )}
 

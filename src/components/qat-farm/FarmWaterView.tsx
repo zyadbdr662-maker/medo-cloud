@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { QAT_FARMING_CONFIG } from '../../config/qatFarmingConfig';
 import { WindowModal } from '../ui/WindowModal';
+import { validateQatNumericFields } from '../../utils/qatNumericGuard';
 
 export interface FarmWaterViewProps {
   activeSlug: string;
@@ -132,6 +133,22 @@ export const FarmWaterView: React.FC<FarmWaterViewProps> = ({
 
   const handleAddWater = async (e: React.FormEvent) => {
     e.preventDefault();
+    const qtyTankNum = Number(quantityTank) || 0;
+    const unitPriceNum = Number(unitPrice) || 0;
+    const rateNum = Number(exchangeRate) || 1;
+    const dieselNum = Number(dieselCost) || 0;
+    const guard = validateQatNumericFields([
+      { label: 'عدد الوايتات / الكمية', value: qtyTankNum },
+      { label: 'سعر الوحدة', value: unitPriceNum },
+      { label: 'الإجمالي', value: computedTotalAmount },
+      { label: 'سعر الصرف', value: rateNum },
+      { label: 'الإجمالي بالريال اليمني', value: computedTotalYer },
+      { label: 'تكلفة الديزل', value: dieselNum },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -141,13 +158,13 @@ export const FarmWaterView: React.FC<FarmWaterViewProps> = ({
         purchase_date: purchaseDate || todayIso(),
         source_type: sourceType,
         supplier_name: supplierName.trim() || null,
-        quantity_tank: Number(quantityTank) || 0,
-        unit_price: Number(unitPrice) || 0,
+        quantity_tank: qtyTankNum,
+        unit_price: unitPriceNum,
         total_amount: computedTotalAmount,
         currency,
-        exchange_rate: Number(exchangeRate) || 1,
+        exchange_rate: rateNum,
         total_yer: computedTotalYer,
-        diesel_cost: Number(dieselCost) || 0,
+        diesel_cost: dieselNum,
         irrigation_method: irrigationMethod,
         payment_type: paymentType,
         cycle_id: cycleId || null,
@@ -237,13 +254,20 @@ export const FarmWaterView: React.FC<FarmWaterViewProps> = ({
 
       {message && (
         <div
-          className={`px-4 py-3 rounded-xl text-xs font-bold border ${
+          className={`fixed bottom-5 left-5 z-[9999] max-w-md shadow-2xl px-4 py-3 rounded-xl text-xs font-bold border flex items-center gap-2 ${
             message.type === 'success'
-              ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
-              : 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+              ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
+              : 'bg-rose-950/95 border-rose-500/60 text-rose-200'
           }`}
         >
-          {message.text}
+          <span>{message.text}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="text-slate-300 hover:text-white mr-2 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { WindowModal } from '../ui/WindowModal';
+import { validateQatNumericFields } from '../../utils/qatNumericGuard';
 
 export interface FarmWorkersViewProps {
   activeSlug: string;
@@ -174,6 +175,16 @@ export const FarmWorkersView: React.FC<FarmWorkersViewProps> = ({
       setMessage({ type: 'error', text: 'يرجى إدخال اسم العامل' });
       return;
     }
+    const dailyWageNum = Number(wDailyWage) || 1000;
+    const wagePerUnitNum = Number(wWagePerUnit) || 20;
+    const guard = validateQatNumericFields([
+      { label: 'الأجر اليومي', value: dailyWageNum },
+      { label: 'الأجر بالوحدة', value: wagePerUnitNum },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     const cleanSlug = activeSlug.trim().toLowerCase();
@@ -184,8 +195,8 @@ export const FarmWorkersView: React.FC<FarmWorkersViewProps> = ({
         name: wName.trim(),
         phone: wPhone.trim() || null,
         worker_type: wType,
-        daily_wage: Number(wDailyWage) || 1000,
-        wage_per_unit: Number(wWagePerUnit) || 20,
+        daily_wage: dailyWageNum,
+        wage_per_unit: wagePerUnitNum,
         unit_type: wUnitType,
         is_active: true,
       };
@@ -259,17 +270,31 @@ export const FarmWorkersView: React.FC<FarmWorkersViewProps> = ({
       setMessage({ type: 'error', text: 'يرجى اختيار عامل نشط' });
       return;
     }
+    const qtyNum = wageMode === 'unit' ? Number(quantity) || 0 : 0;
+    const wagePerUnitNum = Number(wagePerUnit) || 20;
+    const dailyWageNum = Number(dailyWage) || 1000;
+    const finalPaid =
+      paymentStatus === 'مدفوع'
+        ? computedTotalWage
+        : paymentStatus === 'آجل'
+        ? 0
+        : Math.min(computedTotalWage, Math.max(0, Number(paidAmount) || 0));
+    const finalRemaining = Math.max(0, computedTotalWage - finalPaid);
+    const guard = validateQatNumericFields([
+      { label: 'الكمية', value: qtyNum },
+      { label: 'الأجر بالوحدة', value: wagePerUnitNum },
+      { label: 'الأجر اليومي', value: dailyWageNum },
+      { label: 'إجمالي الأجر', value: computedTotalWage },
+      { label: 'المدفوع', value: finalPaid },
+      { label: 'المتبقي', value: finalRemaining },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
-      const finalPaid =
-        paymentStatus === 'مدفوع'
-          ? computedTotalWage
-          : paymentStatus === 'آجل'
-          ? 0
-          : Math.min(computedTotalWage, Math.max(0, Number(paidAmount) || 0));
-      const finalRemaining = Math.max(0, computedTotalWage - finalPaid);
-
       const { error } = await supabase.from('farm_wages').insert([
         {
           tenant_slug: activeSlug.trim().toLowerCase(),
@@ -277,10 +302,10 @@ export const FarmWorkersView: React.FC<FarmWorkersViewProps> = ({
           worker_name: chosen.name,
           work_date: workDate || todayIso(),
           work_type: workType,
-          quantity: wageMode === 'unit' ? Number(quantity) || 0 : 0,
+          quantity: qtyNum,
           unit_type: wageUnitType,
-          wage_per_unit: Number(wagePerUnit) || 20,
-          daily_wage: Number(dailyWage) || 1000,
+          wage_per_unit: wagePerUnitNum,
+          daily_wage: dailyWageNum,
           total_wage: computedTotalWage,
           payment_status: paymentStatus,
           paid_amount: finalPaid,
@@ -370,13 +395,20 @@ export const FarmWorkersView: React.FC<FarmWorkersViewProps> = ({
 
       {message && (
         <div
-          className={`px-4 py-3 rounded-xl text-xs font-bold border ${
+          className={`fixed bottom-5 left-5 z-[9999] max-w-md shadow-2xl px-4 py-3 rounded-xl text-xs font-bold border flex items-center gap-2 ${
             message.type === 'success'
-              ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
-              : 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+              ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
+              : 'bg-rose-950/95 border-rose-500/60 text-rose-200'
           }`}
         >
-          {message.text}
+          <span>{message.text}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="text-slate-300 hover:text-white mr-2 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
       )}
 

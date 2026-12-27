@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { QAT_FARMING_CONFIG } from '../../config/qatFarmingConfig';
 import { WindowModal } from '../ui/WindowModal';
+import { validateQatNumericFields } from '../../utils/qatNumericGuard';
 
 export interface FarmDebtsViewProps {
   activeSlug: string;
@@ -161,6 +162,19 @@ export const FarmDebtsView: React.FC<FarmDebtsViewProps> = ({
       setMessage({ type: 'error', text: 'يرجى إدخال اسم المدين واسم الدائن' });
       return;
     }
+    const amtNum = Number(amount) || 0;
+    const rateNum = Number(exchangeRate) || 1;
+    const collatNum = collateralValue ? Number(collateralValue) : null;
+    const guard = validateQatNumericFields([
+      { label: 'المبلغ', value: amtNum },
+      { label: 'سعر الصرف', value: rateNum },
+      { label: 'المبلغ بالريال اليمني', value: computedAmountYer },
+      { label: 'قيمة الرهن', value: collatNum },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -171,15 +185,15 @@ export const FarmDebtsView: React.FC<FarmDebtsViewProps> = ({
         creditor_name: creditorName.trim(),
         creditor_type: creditorType,
         debt_type: debtType,
-        amount: Number(amount) || 0,
+        amount: amtNum,
         currency,
-        exchange_rate: Number(exchangeRate) || 1,
+        exchange_rate: rateNum,
         amount_yer: computedAmountYer,
         due_date: dueDate || null,
         paid_amount: 0,
         remaining: computedAmountYer,
         collateral_type: collateralType || null,
-        collateral_value: collateralValue ? Number(collateralValue) : null,
+        collateral_value: collatNum,
         collateral_description: collateralDescription.trim() || null,
         status: 'open',
         notes: notes.trim() || null,
@@ -215,12 +229,21 @@ export const FarmDebtsView: React.FC<FarmDebtsViewProps> = ({
       setMessage({ type: 'error', text: 'يرجى إدخال مبلغ سداد أكبر من صفر' });
       return;
     }
+    const totalYer = Number(paymentTarget.amount_yer) || 0;
+    const newPaid = Math.min(totalYer, (Number(paymentTarget.paid_amount) || 0) + payVal);
+    const newRemaining = Math.max(0, totalYer - newPaid);
+    const guard = validateQatNumericFields([
+      { label: 'مبلغ السداد', value: payVal },
+      { label: 'إجمالي المسدد', value: newPaid },
+      { label: 'المتبقي', value: newRemaining },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
-      const totalYer = Number(paymentTarget.amount_yer) || 0;
-      const newPaid = Math.min(totalYer, (Number(paymentTarget.paid_amount) || 0) + payVal);
-      const newRemaining = Math.max(0, totalYer - newPaid);
       const newStatus = newRemaining <= 0 ? 'paid' : 'partial';
 
       const { error } = await supabase
@@ -330,13 +353,20 @@ export const FarmDebtsView: React.FC<FarmDebtsViewProps> = ({
 
       {message && (
         <div
-          className={`px-4 py-3 rounded-xl text-xs font-bold border ${
+          className={`fixed bottom-5 left-5 z-[9999] max-w-md shadow-2xl px-4 py-3 rounded-xl text-xs font-bold border flex items-center gap-2 ${
             message.type === 'success'
-              ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
-              : 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+              ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
+              : 'bg-rose-950/95 border-rose-500/60 text-rose-200'
           }`}
         >
-          {message.text}
+          <span>{message.text}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="text-slate-300 hover:text-white mr-2 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
       )}
 

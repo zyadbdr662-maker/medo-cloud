@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { QAT_FARMING_CONFIG } from '../../config/qatFarmingConfig';
 import { WindowModal } from '../ui/WindowModal';
+import { validateQatNumericFields } from '../../utils/qatNumericGuard';
 
 export interface FarmCyclesViewProps {
   activeSlug: string;
@@ -141,6 +142,14 @@ export const FarmCyclesView: React.FC<FarmCyclesViewProps> = ({
       setMessage({ type: 'error', text: 'يرجى إدخال اسم المزارع واسم القطعة' });
       return;
     }
+    const areaNum = plotArea ? Number(plotArea) : null;
+    const guard = validateQatNumericFields([
+      { label: 'المساحة باللبنة', value: areaNum },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -149,7 +158,7 @@ export const FarmCyclesView: React.FC<FarmCyclesViewProps> = ({
         branch_id: branchId || null,
         farmer_name: farmerName.trim(),
         plot_name: plotName.trim(),
-        plot_area_libna: plotArea ? Number(plotArea) : null,
+        plot_area_libna: areaNum,
         planting_date: plantingDate || null,
         cycle_type: cycleType,
         grade,
@@ -181,6 +190,14 @@ export const FarmCyclesView: React.FC<FarmCyclesViewProps> = ({
   const handleRecordHarvest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!harvestTarget) return;
+    const harvestQtyNum = Number(harvestQuantity) || 0;
+    const guard = validateQatNumericFields([
+      { label: 'كمية الحصاد', value: harvestQtyNum },
+    ]);
+    if (!guard.ok) {
+      setMessage({ type: 'error', text: guard.error });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -188,7 +205,7 @@ export const FarmCyclesView: React.FC<FarmCyclesViewProps> = ({
         .from('farm_cycles')
         .update({
           actual_harvest_date: harvestDate || todayIso(),
-          harvest_quantity: Number(harvestQuantity) || 0,
+          harvest_quantity: harvestQtyNum,
           harvest_unit: harvestUnit,
           status: 'harvested',
         })
@@ -281,13 +298,20 @@ export const FarmCyclesView: React.FC<FarmCyclesViewProps> = ({
 
       {message && (
         <div
-          className={`px-4 py-3 rounded-xl text-xs font-bold border ${
+          className={`fixed bottom-5 left-5 z-[9999] max-w-md shadow-2xl px-4 py-3 rounded-xl text-xs font-bold border flex items-center gap-2 ${
             message.type === 'success'
-              ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
-              : 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+              ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
+              : 'bg-rose-950/95 border-rose-500/60 text-rose-200'
           }`}
         >
-          {message.text}
+          <span>{message.text}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="text-slate-300 hover:text-white mr-2 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
       )}
 
