@@ -30,6 +30,8 @@ interface EnrollmentState {
   secret: string;
 }
 
+const MFA_ENROLLMENT_KEY = 'medo_mfa_enrollment';
+
 function normalizeQrSrc(qrCode?: string | null): string {
   const raw = String(qrCode || '').trim();
   if (!raw) return '';
@@ -48,7 +50,14 @@ export const AdminMFAGate: React.FC<AdminMFAGateProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
-  const [enrollment, setEnrollment] = useState<EnrollmentState | null>(null);
+  const [enrollment, setEnrollment] = useState<EnrollmentState | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(MFA_ENROLLMENT_KEY);
+      return saved ? (JSON.parse(saved) as EnrollmentState) : null;
+    } catch {
+      return null;
+    }
+  });
   const [submitting, setSubmitting] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(sessionSnapshot.error || null);
@@ -107,9 +116,10 @@ export const AdminMFAGate: React.FC<AdminMFAGateProps> = ({
         await supabase.auth.mfa.unenroll({ factorId: factor.id });
       }
 
+      const uniqueSuffix = `${new Date().toISOString().slice(0, 16)}-${Math.random().toString(36).slice(2, 6)}`;
       const { data, error } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
-        friendlyName: `MeDo Admin (${new Date().toISOString().slice(0, 10)})`,
+        friendlyName: `MeDo Admin (${uniqueSuffix})`,
       });
 
       if (error || !data) {
@@ -117,12 +127,17 @@ export const AdminMFAGate: React.FC<AdminMFAGateProps> = ({
         return;
       }
 
-      const qrDataUrl = normalizeQrSrc(data.totp?.qr_code);
-      setEnrollment({
+      const nextEnrollment: EnrollmentState = {
         factorId: data.id,
-        qrCodeDataUrl: qrDataUrl,
+        qrCodeDataUrl: normalizeQrSrc(data.totp?.qr_code),
         secret: String(data.totp?.secret || ''),
-      });
+      };
+      setEnrollment(nextEnrollment);
+      try {
+        sessionStorage.setItem(MFA_ENROLLMENT_KEY, JSON.stringify(nextEnrollment));
+      } catch {
+        // ignore storage errors
+      }
       setOtpCode('');
       setInfoMsg('امسح رمز QR بتطبيق المصادقة (Google Authenticator أو Authy)، ثم أدخل الرمز المكوّن من 6 أرقام.');
     } catch (err) {
@@ -178,6 +193,11 @@ export const AdminMFAGate: React.FC<AdminMFAGateProps> = ({
       });
 
       setEnrollment(null);
+      try {
+        sessionStorage.removeItem(MFA_ENROLLMENT_KEY);
+      } catch {
+        // ignore storage errors
+      }
       setOtpCode('');
       setInfoMsg('تم التحقق بنجاح بمستوى المصادقة الثنائية (aal2).');
       await onVerified();
@@ -206,6 +226,11 @@ export const AdminMFAGate: React.FC<AdminMFAGateProps> = ({
       setErrorMsg(`تنبيه أثناء تسجيل الخروج: ${result.error}`);
     }
     setEnrollment(null);
+    try {
+      sessionStorage.removeItem(MFA_ENROLLMENT_KEY);
+    } catch {
+      // ignore storage errors
+    }
     setOtpCode('');
     await onSessionRefresh();
   };
