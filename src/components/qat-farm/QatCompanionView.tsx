@@ -278,9 +278,9 @@ export const QatCompanionView: React.FC<QatCompanionViewProps> = ({
           (a) =>
             a.is_enabled &&
             a.alarm_time === currentHm &&
-            (!a.days_of_week ||
-              a.days_of_week.length === 0 ||
-              a.days_of_week.includes(dayIdx))
+            (!a.repeat_days ||
+              a.repeat_days.length === 0 ||
+              a.repeat_days.includes(dayIdx))
         );
         if (due) {
           lastTriggeredMinuteRef.current = minuteKey;
@@ -347,7 +347,7 @@ export const QatCompanionView: React.FC<QatCompanionViewProps> = ({
         branch_id: branchId || null,
         title: alarmTitle.trim(),
         alarm_time: alarmTime || '05:30',
-        days_of_week: alarmDays.length > 0 ? alarmDays : [0, 1, 2, 3, 4, 5, 6],
+        repeat_days: alarmDays.length > 0 ? alarmDays : [0, 1, 2, 3, 4, 5, 6],
         sound_type: alarmSound,
         volume: safeVol,
         is_enabled: true,
@@ -356,6 +356,17 @@ export const QatCompanionView: React.FC<QatCompanionViewProps> = ({
       };
       const res = await saveQatAlarm(newAlarm, activeSlug, branchId);
       if (!res.ok) {
+        if (res.savedLocally && res.data) {
+          const savedData = res.data;
+          setAlarms((prev) =>
+            [...prev, savedData].sort((a, b) =>
+              a.alarm_time.localeCompare(b.alarm_time)
+            )
+          );
+          setPendingQueueCount((c) => c + 1);
+          setAlarmTitle('');
+          setAlarmNotes('');
+        }
         showToast('error', res.error);
         return;
       }
@@ -449,44 +460,63 @@ export const QatCompanionView: React.FC<QatCompanionViewProps> = ({
         contact_phone: apptContactPhone.trim() || null,
         channel: apptChannel,
         reminder_minutes: remNum,
+        auto_alarm: Boolean(autoCreateAlarm),
         status: 'pending',
         notes: apptNotes.trim() || null,
         created_at: new Date().toISOString(),
       };
       const res = await saveQatAppointment(newAppt, activeSlug, branchId);
+      let persistedAppt: QatAppointment | null = null;
       if (!res.ok) {
+        if (res.savedLocally && res.data) {
+          persistedAppt = res.data;
+          setAppointments((prev) => [...prev, res.data!]);
+          setPendingQueueCount((c) => c + 1);
+          setApptTitle('');
+          setApptContactName('');
+          setApptContactPhone('');
+          setApptNotes('');
+        }
         showToast('error', res.error);
-        return;
+        if (!persistedAppt) return;
+      } else {
+        persistedAppt = res.data;
+        setAppointments((prev) => [...prev, res.data]);
       }
-      setAppointments((prev) => [...prev, res.data]);
 
-      if (autoCreateAlarm) {
+      if (autoCreateAlarm && persistedAppt) {
         const autoAlarm: QatAlarm = {
           id: createCompanionUuid(),
           tenant_slug: activeSlug.trim().toLowerCase(),
           branch_id: branchId || null,
-          title: `تذكير موعد: ${newAppt.title}`,
-          alarm_time: newAppt.appointment_time,
-          days_of_week: [new Date(`${newAppt.appointment_date}T00:00:00`).getDay()],
+          title: `تذكير موعد: ${persistedAppt.title}`,
+          alarm_time: persistedAppt.appointment_time,
+          repeat_days: [new Date(`${persistedAppt.appointment_date}T00:00:00`).getDay()],
           sound_type: 'chime',
           volume: clampAlarmVolume(alarmVolume, 0.8),
           is_enabled: true,
-          notes: newAppt.contact_name || null,
+          notes: persistedAppt.contact_name || null,
           created_at: new Date().toISOString(),
         };
         const alarmRes = await saveQatAlarm(autoAlarm, activeSlug, branchId);
         if (alarmRes.ok) {
           setAlarms((prev) => [...prev, alarmRes.data]);
         } else {
-          showToast('error', `تم حفظ الموعد لكن فشل إنشاء المنبّه: ${alarmRes.error}`);
+          if (alarmRes.savedLocally && alarmRes.data) {
+            setAlarms((prev) => [...prev, alarmRes.data!]);
+            setPendingQueueCount((c) => c + 1);
+          }
+          showToast('error', `تم حفظ الموعد لكن تعذر مزامنة المنبّه: ${alarmRes.error}`);
         }
       }
 
-      setApptTitle('');
-      setApptContactName('');
-      setApptContactPhone('');
-      setApptNotes('');
-      showToast('success', '✅ تم حفظ الموعد الشخصي');
+      if (res.ok) {
+        setApptTitle('');
+        setApptContactName('');
+        setApptContactPhone('');
+        setApptNotes('');
+        showToast('success', '✅ تم حفظ الموعد الشخصي');
+      }
     } finally {
       setSaving(false);
     }
@@ -550,6 +580,13 @@ export const QatCompanionView: React.FC<QatCompanionViewProps> = ({
       };
       const res = await saveQatCashflow(entry, activeSlug, branchId);
       if (!res.ok) {
+        if (res.savedLocally && res.data) {
+          setCashflow((prev) => [res.data!, ...prev]);
+          setPendingQueueCount((c) => c + 1);
+          setCfTitle('');
+          setCfAmount('');
+          setCfNotes('');
+        }
         showToast('error', res.error);
         return;
       }

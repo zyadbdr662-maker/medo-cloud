@@ -14,7 +14,7 @@ export interface QatAlarm {
   branch_id?: string | null;
   title: string;
   alarm_time: string; // HH:MM
-  days_of_week: number[]; // 0=Sun..6=Sat
+  repeat_days: number[]; // 0=Sun..6=Sat
   sound_type: CompanionSoundType;
   volume: number; // 0.1..1.0
   is_enabled: boolean;
@@ -34,6 +34,7 @@ export interface QatAppointment {
   contact_phone?: string | null;
   channel: AppointmentChannel;
   reminder_minutes: number;
+  auto_alarm: boolean;
   status: 'pending' | 'done' | 'cancelled';
   notes?: string | null;
   created_at?: string;
@@ -207,6 +208,19 @@ function applyTenantBranchEq(query: any, tenantSlug: string, branchId: string | 
   return q;
 }
 
+function isSchemaOrColumnError(err: any): boolean {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    msg.includes('schema cache') ||
+    msg.includes('could not find the') ||
+    (msg.includes('column') &&
+      (msg.includes('does not exist') || msg.includes('not found')))
+  );
+}
+
 function validateRecordForTable(
   table: 'qat_alarms' | 'qat_appointments' | 'qat_cashflow',
   payload: any
@@ -215,11 +229,23 @@ function validateRecordForTable(
     const volume = clampAlarmVolume(payload.volume, 0.8);
     const guard = validateQatNumericFields([{ label: 'مستوى الصوت', value: volume }]);
     if (!guard.ok) return guard;
+    const rawDays = Array.isArray(payload.repeat_days)
+      ? payload.repeat_days
+      : Array.isArray(payload.days_of_week)
+      ? payload.days_of_week
+      : [0, 1, 2, 3, 4, 5, 6];
+    const repeat_days = rawDays
+      .map((d: any) => Number(d))
+      .filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6);
+    const { days_of_week: _legacyDays, ...rest } = payload || {};
     return {
       ok: true,
       sanitized: {
-        ...payload,
+        ...rest,
+        sound_type: payload.sound_type || 'bell',
         volume,
+        repeat_days: repeat_days.length > 0 ? repeat_days : [0, 1, 2, 3, 4, 5, 6],
+        notes: payload.notes ? String(payload.notes) : null,
       },
     };
   }
@@ -246,7 +272,11 @@ function validateRecordForTable(
     ok: true,
     sanitized: {
       ...payload,
+      appointment_date: payload.appointment_date || new Date().toISOString().slice(0, 10),
+      appointment_time: payload.appointment_time || '09:00',
       reminder_minutes: reminderNum,
+      channel: payload.channel || 'whatsapp',
+      auto_alarm: Boolean(payload.auto_alarm),
     },
   };
 }
@@ -378,14 +408,33 @@ export async function loadCompanionBundle(
     if (cashRes.error) errs.push(`المصاريف: ${cashRes.error.message}`);
 
     const alarms = alarmsRes.error
-      ? filterLocal(localAlarms)
-      : ((alarmsRes.data || []) as QatAlarm[]).map((a) => ({
+      ? filterLocal(localAlarms).map((a: any) => ({
           ...a,
+          repeat_days: Array.isArray(a.repeat_days)
+            ? a.repeat_days
+            : Array.isArray(a.days_of_week)
+            ? a.days_of_week
+            : [0, 1, 2, 3, 4, 5, 6],
+          volume: clampAlarmVolume(a.volume, 0.8),
+        }))
+      : ((alarmsRes.data || []) as any[]).map((a) => ({
+          ...a,
+          repeat_days: Array.isArray(a.repeat_days)
+            ? a.repeat_days
+            : Array.isArray(a.days_of_week)
+            ? a.days_of_week
+            : [0, 1, 2, 3, 4, 5, 6],
           volume: clampAlarmVolume(a.volume, 0.8),
         }));
     const appointments = apptsRes.error
-      ? filterLocal(localAppts)
-      : ((apptsRes.data || []) as QatAppointment[]);
+      ? filterLocal(localAppts).map((p: any) => ({
+          ...p,
+          auto_alarm: Boolean(p.auto_alarm),
+        }))
+      : ((apptsRes.data || []) as any[]).map((p) => ({
+          ...p,
+          auto_alarm: Boolean(p.auto_alarm),
+        }));
     const cashflow = cashRes.error
       ? filterLocal(localCash)
       : ((cashRes.data || []) as QatCashflow[]);
@@ -426,7 +475,10 @@ async function saveCompanionRow<T extends { id: string }>(
   row: T,
   activeSlug: string,
   branchId?: string
-): Promise<{ ok: true; data: T; queuedOffline?: boolean } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; data: T; queuedOffline?: boolean }
+  | { ok: false; error: string; savedLocally?: boolean; data?: T }
+> {
   const tableName = typeof table === 'string' ? table.trim() : '';
   if (!tableName || typeof table !== 'string' || !VALID_COMPANION_TABLES.has(tableName)) {
     return { ok: false, error: 'اسم الجدول غير صالح' };
@@ -452,6 +504,19 @@ async function saveCompanionRow<T extends { id: string }>(
 
   const sanitized = validation.sanitized as T;
 
+  const queueLocally = async () => {
+    await idbPut(storeName, sanitized);
+    await idbPut<QueuedMutation>(STORE_QUEUE, {
+      id: createCompanionUuid(),
+      table: tableName as 'qat_alarms' | 'qat_appointments' | 'qat_cashflow',
+      action: 'upsert',
+      payload: sanitized,
+      tenant_slug: tenantSlug,
+      branch_id: cleanBranch,
+      created_at: new Date().toISOString(),
+    });
+  };
+
   try {
     const { data, error } = await sharedSupabaseClient
       .from(tableName)
@@ -460,6 +525,15 @@ async function saveCompanionRow<T extends { id: string }>(
       .maybeSingle();
 
     if (error) {
+      if (isSchemaOrColumnError(error)) {
+        await queueLocally();
+        return {
+          ok: false,
+          savedLocally: true,
+          data: sanitized,
+          error: `تعذر مزامنة ${tableName} بسبب نقص عمود أو تحديث Schema Cache (${error.message}) — تم حفظ القيد محلياً في طابور المزامنة.`,
+        };
+      }
       return { ok: false, error: `تعذر الحفظ في ${tableName}: ${error.message}` };
     }
 
@@ -473,18 +547,16 @@ async function saveCompanionRow<T extends { id: string }>(
       msg.toLowerCase().includes('fetch') ||
       msg.toLowerCase().includes('network');
 
-    if (isNetwork) {
-      await idbPut(storeName, sanitized);
-      await idbPut<QueuedMutation>(STORE_QUEUE, {
-        id: createCompanionUuid(),
-        table: tableName as 'qat_alarms' | 'qat_appointments' | 'qat_cashflow',
-        action: 'upsert',
-        payload: sanitized,
-        tenant_slug: tenantSlug,
-        branch_id: cleanBranch,
-        created_at: new Date().toISOString(),
-      });
-      return { ok: true, data: sanitized, queuedOffline: true };
+    if (isNetwork || isSchemaOrColumnError(err)) {
+      await queueLocally();
+      return {
+        ok: false,
+        savedLocally: true,
+        data: sanitized,
+        error: isNetwork
+          ? `انقطع الاتصال بالشبكة (${tableName}) — تم حفظ القيد محلياً في طابور المزامنة وسيتم رفعه تلقائياً عند الاتصال.`
+          : `تعذر مزامنة ${tableName} (${msg}) — تم حفظ القيد محلياً في طابور المزامنة.`,
+      };
     }
 
     return { ok: false, error: msg || `خطأ غير متوقع أثناء الحفظ في ${tableName}` };
@@ -646,12 +718,12 @@ export function exportCompanionCsvs(
   const dateTag = new Date().toISOString().slice(0, 10);
 
   const alarmsCsv = toUtf8BomCsv(
-    ['المعرف', 'العنوان', 'الوقت', 'الأيام', 'النغمة', 'الصوت', 'مفعل', 'ملاحظات'],
+    ['المعرف', 'العنوان', 'الوقت', 'أيام_التكرار', 'النغمة', 'الصوت', 'مفعل', 'ملاحظات'],
     alarms.map((a) => [
       a.id,
       a.title,
       a.alarm_time,
-      (a.days_of_week || []).join('|'),
+      (a.repeat_days || []).join('|'),
       a.sound_type,
       a.volume,
       a.is_enabled ? 'نعم' : 'لا',
@@ -674,6 +746,7 @@ export function exportCompanionCsvs(
       'الهاتف',
       'القناة',
       'التذكير_بالدقائق',
+      'منبّه_تلقائي',
       'الحالة',
       'ملاحظات',
     ],
@@ -686,6 +759,7 @@ export function exportCompanionCsvs(
       p.contact_phone || '',
       p.channel,
       p.reminder_minutes,
+      p.auto_alarm ? 'نعم' : 'لا',
       p.status,
       p.notes || '',
     ])
