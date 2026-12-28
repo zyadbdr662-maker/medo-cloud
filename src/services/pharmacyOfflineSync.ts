@@ -258,6 +258,9 @@ class PharmacyOfflineSyncEngine {
   }
 
   private async executeMutationOnSupabase(item: PharmacyQueuedMutation): Promise<void> {
+    if (!item.table || typeof item.table !== "string" || !item.table.trim()) {
+      throw new Error("اسم الجدول غير صالح");
+    }
     const slug = item.tenant_slug;
     const payload =
       item.table === "pharmacy_sale_items"

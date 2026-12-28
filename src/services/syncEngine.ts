@@ -33,6 +33,11 @@ class SyncEngine {
         while (!success && attempts < 3) {
           try {
             const { table_name, operation, payload } = item;
+            if (!table_name || typeof table_name !== 'string' || !table_name.trim()) {
+              console.error('[SyncEngine] اسم الجدول غير صالح:', item);
+              await removeMutation(item.id);
+              break;
+            }
 
             if (operation === 'INSERT') {
               const { error } = await supabase.from(table_name).insert(payload);

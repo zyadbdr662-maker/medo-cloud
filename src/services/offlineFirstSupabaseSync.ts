@@ -162,6 +162,9 @@ class OfflineFirstSupabaseSync {
     rawPayload: Record<string, any>,
     tenantSlug?: string
   ): Promise<{ synced: boolean; queued: boolean; error?: string }> {
+    if (!tableName || typeof tableName !== "string" || !tableName.trim()) {
+      return { synced: false, queued: false, error: "اسم الجدول غير صالح" };
+    }
     const slug = this.resolveTenantSlug(tenantSlug);
     const payload = { ...rawPayload, tenant_slug: rawPayload.tenant_slug || slug };
 
@@ -207,6 +210,9 @@ class OfflineFirstSupabaseSync {
     payload: Record<string, any>,
     tenantSlug: string
   ) {
+    if (!tableName || typeof tableName !== "string" || !tableName.trim()) {
+      throw new Error("اسم الجدول غير صالح");
+    }
     const scopedPayload: Record<string, any> = {
       ...payload,
       tenant_slug: payload.tenant_slug || tenantSlug,

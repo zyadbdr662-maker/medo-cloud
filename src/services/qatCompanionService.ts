@@ -79,6 +79,11 @@ const STORE_ALARMS = 'alarms';
 const STORE_APPOINTMENTS = 'appointments';
 const STORE_CASHFLOW = 'cashflow';
 const STORE_QUEUE = 'queue';
+const VALID_COMPANION_TABLES = new Set([
+  'qat_alarms',
+  'qat_appointments',
+  'qat_cashflow',
+]);
 
 function openCompanionDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -262,31 +267,38 @@ export async function flushCompanionQueue(
   let lastError: string | undefined;
 
   for (const item of myQueue) {
+    const tableName = typeof item?.table === 'string' ? item.table.trim() : '';
+    if (!tableName || typeof item.table !== 'string' || !VALID_COMPANION_TABLES.has(tableName)) {
+      lastError = 'اسم الجدول غير صالح';
+      await idbDelete(STORE_QUEUE, item.id);
+      continue;
+    }
+
     if (item.action === 'upsert') {
-      const check = validateRecordForTable(item.table, item.payload);
+      const check = validateRecordForTable(tableName as 'qat_alarms' | 'qat_appointments' | 'qat_cashflow', item.payload);
       if (!check.ok) {
         lastError = check.error;
         await idbDelete(STORE_QUEUE, item.id);
         continue;
       }
       const { error } = await sharedSupabaseClient
-        .from(item.table)
+        .from(tableName)
         .upsert(check.sanitized, { onConflict: 'id' });
       if (error) {
-        lastError = `${item.table}: ${error.message}`;
+        lastError = `${tableName}: ${error.message}`;
         break;
       }
       await idbDelete(STORE_QUEUE, item.id);
       flushed += 1;
     } else if (item.action === 'delete') {
       const q = applyTenantBranchEq(
-        sharedSupabaseClient.from(item.table).delete().eq('id', item.payload.id),
+        sharedSupabaseClient.from(tableName).delete().eq('id', item.payload.id),
         item.tenant_slug,
         item.branch_id || null
       );
       const { error } = await q;
       if (error) {
-        lastError = `${item.table}: ${error.message}`;
+        lastError = `${tableName}: ${error.message}`;
         break;
       }
       await idbDelete(STORE_QUEUE, item.id);
@@ -415,6 +427,11 @@ async function saveCompanionRow<T extends { id: string }>(
   activeSlug: string,
   branchId?: string
 ): Promise<{ ok: true; data: T; queuedOffline?: boolean } | { ok: false; error: string }> {
+  const tableName = typeof table === 'string' ? table.trim() : '';
+  if (!tableName || typeof table !== 'string' || !VALID_COMPANION_TABLES.has(tableName)) {
+    return { ok: false, error: 'اسم الجدول غير صالح' };
+  }
+
   const { tenantSlug, branchId: cleanBranch } = cleanScope(activeSlug, branchId);
   if (!tenantSlug) return { ok: false, error: 'معرّف المنشأة (tenant_slug) مفقود' };
 
@@ -425,7 +442,10 @@ async function saveCompanionRow<T extends { id: string }>(
     updated_at: new Date().toISOString(),
   };
 
-  const validation = validateRecordForTable(table, scopedRow);
+  const validation = validateRecordForTable(
+    tableName as 'qat_alarms' | 'qat_appointments' | 'qat_cashflow',
+    scopedRow
+  );
   if (!validation.ok) {
     return { ok: false, error: validation.error };
   }
@@ -434,13 +454,13 @@ async function saveCompanionRow<T extends { id: string }>(
 
   try {
     const { data, error } = await sharedSupabaseClient
-      .from(table)
+      .from(tableName)
       .upsert(sanitized, { onConflict: 'id' })
       .select()
       .maybeSingle();
 
     if (error) {
-      return { ok: false, error: `تعذر الحفظ في ${table}: ${error.message}` };
+      return { ok: false, error: `تعذر الحفظ في ${tableName}: ${error.message}` };
     }
 
     const saved = (data || sanitized) as T;
@@ -457,7 +477,7 @@ async function saveCompanionRow<T extends { id: string }>(
       await idbPut(storeName, sanitized);
       await idbPut<QueuedMutation>(STORE_QUEUE, {
         id: createCompanionUuid(),
-        table,
+        table: tableName as 'qat_alarms' | 'qat_appointments' | 'qat_cashflow',
         action: 'upsert',
         payload: sanitized,
         tenant_slug: tenantSlug,
@@ -467,7 +487,7 @@ async function saveCompanionRow<T extends { id: string }>(
       return { ok: true, data: sanitized, queuedOffline: true };
     }
 
-    return { ok: false, error: msg || `خطأ غير متوقع أثناء الحفظ في ${table}` };
+    return { ok: false, error: msg || `خطأ غير متوقع أثناء الحفظ في ${tableName}` };
   }
 }
 
@@ -478,18 +498,23 @@ async function deleteCompanionRow(
   activeSlug: string,
   branchId?: string
 ): Promise<{ ok: true; queuedOffline?: boolean } | { ok: false; error: string }> {
+  const tableName = typeof table === 'string' ? table.trim() : '';
+  if (!tableName || typeof table !== 'string' || !VALID_COMPANION_TABLES.has(tableName)) {
+    return { ok: false, error: 'اسم الجدول غير صالح' };
+  }
+
   const { tenantSlug, branchId: cleanBranch } = cleanScope(activeSlug, branchId);
   if (!tenantSlug) return { ok: false, error: 'معرّف المنشأة مفقود' };
 
   try {
     const q = applyTenantBranchEq(
-      sharedSupabaseClient.from(table).delete().eq('id', id),
+      sharedSupabaseClient.from(tableName).delete().eq('id', id),
       tenantSlug,
       cleanBranch
     );
     const { error } = await q;
     if (error) {
-      return { ok: false, error: `تعذر الحذف من ${table}: ${error.message}` };
+      return { ok: false, error: `تعذر الحذف من ${tableName}: ${error.message}` };
     }
     await idbDelete(storeName, id);
     return { ok: true };
@@ -504,7 +529,7 @@ async function deleteCompanionRow(
       await idbDelete(storeName, id);
       await idbPut<QueuedMutation>(STORE_QUEUE, {
         id: createCompanionUuid(),
-        table,
+        table: tableName as 'qat_alarms' | 'qat_appointments' | 'qat_cashflow',
         action: 'delete',
         payload: { id },
         tenant_slug: tenantSlug,
@@ -514,7 +539,7 @@ async function deleteCompanionRow(
       return { ok: true, queuedOffline: true };
     }
 
-    return { ok: false, error: msg || `خطأ أثناء الحذف من ${table}` };
+    return { ok: false, error: msg || `خطأ أثناء الحذف من ${tableName}` };
   }
 }
 

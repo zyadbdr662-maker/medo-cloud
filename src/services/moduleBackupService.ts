@@ -6,8 +6,8 @@ export const backupModuleData = async (
   tenantSlug: string,
   branchId: string | null
 ): Promise<{ success: boolean; data?: any[]; error?: string }> => {
-  if (!module.table) {
-    return { success: false, error: 'هذه الوحدة لا تحتوي جدول بيانات مستقل' };
+  if (!module?.table || typeof module.table !== 'string' || !module.table.trim()) {
+    return { success: false, error: 'اسم الجدول غير صالح' };
   }
   const cleanSlug = (tenantSlug || '').trim().toLowerCase();
   if (!cleanSlug) {
