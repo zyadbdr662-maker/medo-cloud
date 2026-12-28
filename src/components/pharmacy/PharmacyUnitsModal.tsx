@@ -139,9 +139,10 @@ export const PharmacyUnitsModal: React.FC<PharmacyUnitsModalProps> = ({
     const prevOverflow = document.body.style.overflow;
     const prevTouchAction = document.body.style.touchAction;
     document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "pan-y";
     return () => {
-      document.body.style.overflow = prevOverflow || "";
-      document.body.style.touchAction = prevTouchAction || "";
+      document.body.style.overflow = prevOverflow === "hidden" ? "" : prevOverflow;
+      document.body.style.touchAction = prevTouchAction === "none" ? "" : prevTouchAction;
       document.documentElement.style.overflow = "";
     };
   }, [isOpen]);

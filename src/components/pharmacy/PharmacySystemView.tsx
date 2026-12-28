@@ -1082,6 +1082,43 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
 
   useEffect(() => {
     if (typeof document === "undefined") return;
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    const rootEl = document.getElementById("root");
+    htmlEl.style.setProperty("overflow-y", "auto", "important");
+    htmlEl.style.setProperty("overflow-x", "hidden", "important");
+    htmlEl.style.setProperty("height", "auto", "important");
+    htmlEl.style.setProperty("touch-action", "pan-y", "important");
+    htmlEl.style.setProperty("-webkit-overflow-scrolling", "touch", "important");
+    bodyEl.style.setProperty("overflow-y", "visible", "important");
+    bodyEl.style.setProperty("height", "auto", "important");
+    bodyEl.style.setProperty("touch-action", "pan-y", "important");
+    bodyEl.style.setProperty("-webkit-overflow-scrolling", "touch", "important");
+    if (rootEl) {
+      rootEl.style.setProperty("overflow", "visible", "important");
+      rootEl.style.setProperty("height", "auto", "important");
+      rootEl.style.setProperty("touch-action", "pan-y", "important");
+    }
+    return () => {
+      htmlEl.style.removeProperty("overflow-y");
+      htmlEl.style.removeProperty("overflow-x");
+      htmlEl.style.removeProperty("height");
+      htmlEl.style.removeProperty("touch-action");
+      htmlEl.style.removeProperty("-webkit-overflow-scrolling");
+      bodyEl.style.removeProperty("overflow-y");
+      bodyEl.style.removeProperty("height");
+      bodyEl.style.removeProperty("touch-action");
+      bodyEl.style.removeProperty("-webkit-overflow-scrolling");
+      if (rootEl) {
+        rootEl.style.removeProperty("overflow");
+        rootEl.style.removeProperty("height");
+        rootEl.style.removeProperty("touch-action");
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
     const anyModalOpen =
       isMedModalOpen ||
       isCustomerModalOpen ||
@@ -1097,12 +1134,11 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
     const prevHtmlOverflow = document.documentElement.style.overflow;
 
     document.body.style.overflow = "hidden";
-    document.body.style.touchAction = "auto";
-    document.documentElement.style.overflow = "hidden";
+    document.body.style.touchAction = "pan-y";
 
     return () => {
       document.body.style.overflow = prevBodyOverflow === "hidden" ? "" : prevBodyOverflow;
-      document.body.style.touchAction = prevBodyTouchAction;
+      document.body.style.touchAction = prevBodyTouchAction === "none" ? "" : prevBodyTouchAction;
       document.documentElement.style.overflow =
         prevHtmlOverflow === "hidden" ? "" : prevHtmlOverflow;
     };
@@ -5104,7 +5140,8 @@ const PharmacySystemInner: React.FC<PharmacySystemInnerProps> = ({
   return (
     <div
       dir="rtl"
-      className="min-h-screen w-full overflow-x-hidden bg-[#0A192F] text-slate-100 p-4 md:p-6 space-y-6"
+      className="min-h-screen w-full overflow-x-hidden overflow-y-auto bg-[#0A192F] text-slate-100 p-4 md:p-6 space-y-6"
+      style={{ touchAction: "pan-y", WebkitOverflowScrolling: "touch" }}
     >
       {/* Inline Toast Notifications */}
       {toasts.length > 0 && (

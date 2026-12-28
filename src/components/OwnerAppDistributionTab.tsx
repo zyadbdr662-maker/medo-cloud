@@ -265,7 +265,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
     if (!rejectTarget && !distModalReq) return;
 
     document.body.style.overflow = "hidden";
-    document.documentElement.style.overflow = "hidden";
+    document.body.style.touchAction = "pan-y";
 
     return () => {
       if (!document.querySelector('[aria-modal="true"]')) {

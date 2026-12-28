@@ -1336,7 +1336,8 @@ export const QatCompanionView: React.FC<QatCompanionViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[9998] bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[9998] bg-black/75 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          style={{ touchAction: "pan-y", WebkitOverflowScrolling: "touch" }}
         >
           <div className="bg-[#112240] border-2 border-[#C9A227] rounded-2xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl animate-pulse">
             <div className="text-5xl">⏰</div>

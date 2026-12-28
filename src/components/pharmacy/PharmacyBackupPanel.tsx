@@ -1447,7 +1447,8 @@ export const PharmacyBackupPanel: React.FC<PharmacyBackupPanelProps> = ({
       {/* Cloud Backup Provider Selection Modal */}
       {isCloudBackupModalOpen && (
         <div
-          className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain"
+          style={{ touchAction: "pan-y", WebkitOverflowScrolling: "touch" }}
           dir="rtl"
         >
           <div className="bg-[#112240] border border-[#C9A227]/50 rounded-xl w-full max-w-lg shadow-2xl overflow-hidden">

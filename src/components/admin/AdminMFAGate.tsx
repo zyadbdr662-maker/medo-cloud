@@ -242,11 +242,13 @@ export const AdminMFAGate: React.FC<AdminMFAGateProps> = ({
   return (
     <div
       dir="rtl"
-      className="min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6 relative"
+      className="min-h-screen w-full overflow-x-hidden overflow-y-auto flex flex-col items-center justify-center p-4 sm:p-6 relative"
       style={{
         backgroundColor: 'var(--admin-bg, #0A192F)',
         color: 'var(--admin-text, #F8FAFC)',
         fontFamily: "'Cairo', 'Tajawal', sans-serif",
+        touchAction: 'pan-y',
+        WebkitOverflowScrolling: 'touch',
       }}
     >
       <div className="absolute top-4 left-4 z-10">

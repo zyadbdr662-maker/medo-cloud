@@ -153,9 +153,10 @@ export const WindowModal: React.FC<WindowModalProps> = ({
       }}
       className={
         isMaximized
-          ? `w-full h-full fixed inset-0 ${zIndexClass} bg-[#0A192F]`
+          ? `w-full h-full fixed inset-0 ${zIndexClass} bg-[#0A192F] overflow-y-auto overscroll-contain`
           : `fixed inset-0 ${zIndexClass} bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain`
       }
+      style={{ touchAction: "pan-y", WebkitOverflowScrolling: "touch" }}
     >
       <div
         onClick={(e) => e.stopPropagation()}

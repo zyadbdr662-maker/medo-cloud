@@ -147,7 +147,7 @@ export const PartnershipFinancialPositionView: React.FC<
     const prevOverflow = document.body.style.overflow;
     const prevTouchAction = document.body.style.touchAction;
     document.body.style.overflow = "hidden";
-    document.body.style.touchAction = "none";
+    document.body.style.touchAction = "pan-y";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsCloseModalOpen(false);

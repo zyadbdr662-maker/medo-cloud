@@ -2438,7 +2438,7 @@ export const PlatformFinanceTab: React.FC<{
   useEffect(() => {
     if (typeof document === "undefined" || !isExpenseModalOpen) return;
     document.body.style.overflow = "hidden";
-    document.documentElement.style.overflow = "hidden";
+    document.body.style.touchAction = "pan-y";
     return () => {
       if (!document.querySelector('[aria-modal="true"]')) {
         document.body.style.overflow = "";
@@ -3685,6 +3685,39 @@ export const SuperAdminSubscriptions: React.FC = () => {
 
   useEffect(() => {
     applyAdminTheme(getStoredAdminTheme());
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    const rootEl = document.getElementById("root");
+    htmlEl.style.setProperty("overflow-y", "auto", "important");
+    htmlEl.style.setProperty("overflow-x", "hidden", "important");
+    htmlEl.style.setProperty("height", "auto", "important");
+    htmlEl.style.setProperty("touch-action", "pan-y", "important");
+    htmlEl.style.setProperty("-webkit-overflow-scrolling", "touch", "important");
+    bodyEl.style.setProperty("overflow-y", "visible", "important");
+    bodyEl.style.setProperty("height", "auto", "important");
+    bodyEl.style.setProperty("touch-action", "pan-y", "important");
+    bodyEl.style.setProperty("-webkit-overflow-scrolling", "touch", "important");
+    if (rootEl) {
+      rootEl.style.setProperty("overflow", "visible", "important");
+      rootEl.style.setProperty("height", "auto", "important");
+      rootEl.style.setProperty("touch-action", "pan-y", "important");
+    }
+    return () => {
+      htmlEl.style.removeProperty("overflow-y");
+      htmlEl.style.removeProperty("overflow-x");
+      htmlEl.style.removeProperty("height");
+      htmlEl.style.removeProperty("touch-action");
+      htmlEl.style.removeProperty("-webkit-overflow-scrolling");
+      bodyEl.style.removeProperty("overflow-y");
+      bodyEl.style.removeProperty("height");
+      bodyEl.style.removeProperty("touch-action");
+      bodyEl.style.removeProperty("-webkit-overflow-scrolling");
+      if (rootEl) {
+        rootEl.style.removeProperty("overflow");
+        rootEl.style.removeProperty("height");
+        rootEl.style.removeProperty("touch-action");
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -5554,7 +5587,7 @@ export const SuperAdminSubscriptions: React.FC = () => {
   useEffect(() => {
     if (typeof document === "undefined" || !isAnyOwnerCustomModalOpen) return;
     document.body.style.overflow = "hidden";
-    document.documentElement.style.overflow = "hidden";
+    document.body.style.touchAction = "pan-y";
 
     return () => {
       unlockPageScroll();
@@ -6402,11 +6435,13 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
 
   return (
     <div
-      className="admin-portal-themed min-h-screen w-full overflow-x-hidden pb-24 p-4 sm:p-6 lg:p-8 font-sans relative transition-colors duration-200"
+      className="admin-portal-themed min-h-screen w-full overflow-x-hidden overflow-y-auto pb-24 p-4 sm:p-6 lg:p-8 font-sans relative transition-colors duration-200"
       style={{
         backgroundColor: "var(--admin-bg, #0A192F)",
         color: "var(--admin-text, #F8FAFC)",
         fontFamily: "'Cairo', 'Tajawal', sans-serif",
+        touchAction: "pan-y",
+        WebkitOverflowScrolling: "touch",
       }}
       dir="rtl"
     >

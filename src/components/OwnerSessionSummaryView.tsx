@@ -50,7 +50,7 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
   useEffect(() => {
     if (!isModalOpen) return;
     document.body.style.overflow = "hidden";
-    document.body.style.touchAction = "none";
+    document.body.style.touchAction = "pan-y";
 
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -392,7 +392,8 @@ export const OwnerSessionSummaryView: React.FC<OwnerSessionSummaryViewProps> = (
       {/* Full / Section View Modal */}
       {isModalOpen && (
         <div
-          className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 font-['Cairo','Tajawal',sans-serif] print:hidden"
+          className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-6 overflow-y-auto overscroll-contain font-['Cairo','Tajawal',sans-serif] print:hidden"
+          style={{ touchAction: "pan-y", WebkitOverflowScrolling: "touch" }}
           dir="rtl"
           role="dialog"
           aria-modal="true"

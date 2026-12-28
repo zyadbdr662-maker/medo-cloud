@@ -43,7 +43,7 @@ export const PartnerStatementModal: React.FC<PartnerStatementModalProps> = ({
     const prevOverflow = document.body.style.overflow;
     const prevTouchAction = document.body.style.touchAction;
     document.body.style.overflow = "hidden";
-    document.body.style.touchAction = "none";
+    document.body.style.touchAction = "pan-y";
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };

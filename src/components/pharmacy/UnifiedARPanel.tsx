@@ -828,7 +828,7 @@ export const UnifiedARPanel: React.FC<UnifiedARPanelProps> = ({
 
       {/* Add/Edit Customer Modal */}
       {isFormOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain" style={{ touchAction: "pan-y", WebkitOverflowScrolling: "touch" }}>
           <div className="bg-[#112240] border border-[#C9A227]/50 rounded-2xl w-full max-w-lg p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <h3 className="text-base font-black text-white">
@@ -964,7 +964,7 @@ export const UnifiedARPanel: React.FC<UnifiedARPanelProps> = ({
 
       {/* Collection / Receipt Modal */}
       {collectTarget && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain" style={{ touchAction: "pan-y", WebkitOverflowScrolling: "touch" }}>
           <div className="bg-[#112240] border border-emerald-500/50 rounded-2xl w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <h3 className="text-base font-black text-white">تحصيل (سند قبض) — {collectTarget.name_ar}</h3>
@@ -1042,7 +1042,7 @@ export const UnifiedARPanel: React.FC<UnifiedARPanelProps> = ({
 
       {/* Statement Modal */}
       {stmtTarget && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto overscroll-contain" style={{ touchAction: "pan-y", WebkitOverflowScrolling: "touch" }}>
           <div className="bg-[#112240] border border-[#C9A227]/50 rounded-2xl w-full max-w-2xl p-6 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-[#1E3A8A]/60 pb-3">
               <div>

@@ -2,7 +2,7 @@ import React from 'react';
 
 export const SplashScreen: React.FC = () => {
   return (
-    <div className="fixed inset-0 z-[999] flex flex-col justify-between items-center bg-[#09132B] overflow-hidden p-6" dir="rtl">
+    <div className="fixed inset-0 z-[999] flex flex-col justify-between items-center bg-[#09132B] overflow-hidden p-6 pointer-events-none" dir="rtl">
       
       {/* تأثير إضاءة خلفية SAP Glow */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[80vw] h-[80vw] max-w-md max-h-md bg-[#F59E0B]/10 rounded-full blur-[100px]"></div>

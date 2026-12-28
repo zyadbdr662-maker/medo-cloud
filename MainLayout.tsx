@@ -9,7 +9,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
 
   return (
     // الخلفية الرئيسية للنظام (كحلي داكن)
-    <div className="flex h-screen w-full bg-[#0A192F] overflow-hidden" dir="rtl">
+    <div className="flex min-h-screen w-full bg-[#0A192F] overflow-x-hidden overflow-y-auto" style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }} dir="rtl">
       
       {/* 1. الشريط الجانبي (Sidebar) - Dark Mode */}
       <aside className={`bg-[#112240] border-l border-[#1E3A8A]/50 transition-all duration-300 flex flex-col ${isSidebarOpen ? 'w-64' : 'w-20'}`}>
@@ -22,7 +22,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         </div>
 
         {/* روابط التنقل */}
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+        <nav className="flex-1 p-4 space-y-2 overflow-y-auto" style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}>
           <NavItem icon={<LayoutDashboard size={20} />} label="الرئيسية" active />
           <NavItem icon={<Users size={20} />} label="العملاء والموردين" />
           <NavItem icon={<FileText size={20} />} label="الفواتير والمستندات" />
@@ -73,7 +73,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         </header>
 
         {/* محتوى الصفحة (يتم وضع شاشاتك هنا) */}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-6" style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}>
           <div className="max-w-7xl mx-auto">
             {children}
           </div>
