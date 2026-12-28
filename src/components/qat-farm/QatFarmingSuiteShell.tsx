@@ -18,6 +18,8 @@ import { FarmerCommunityView } from './FarmerCommunityView';
 import { QatReportsView } from './QatReportsView';
 import { SuiteSettingsView } from '../SuiteSettingsView';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { QatCompanionView } from './QatCompanionView';
+import { sharedSupabaseClient } from '../../lib/supabaseClient';
 
 export interface QatFarmingSuiteShellProps {
   packageSlug?: string;
@@ -35,6 +37,7 @@ type QatFarmView =
   | 'workers'
   | 'sales'
   | 'community'
+  | 'companion'
   | 'reports'
   | 'settings';
 
@@ -47,6 +50,7 @@ const VIEW_LABELS: Record<QatFarmView, string> = {
   workers: '👷 العمال والأجور',
   sales: '💵 المبيعات',
   community: '💬 مجتمع المزارعين',
+  companion: '⏰ المنبّه والتقويم',
   reports: '📊 التقارير',
   settings: '⚙️ الإعدادات',
 };
@@ -59,6 +63,7 @@ const DRAWER_ITEM_TO_VIEW: Record<string, QatFarmView> = {
   الديون: 'debts',
   'العمال والأجور': 'workers',
   المبيعات: 'sales',
+  '⏰ المنبّه والتقويم': 'companion',
   المسلسلات: 'community',
   الأخبار: 'community',
   'تواصل المزارعين': 'community',
@@ -77,6 +82,7 @@ const resolveView = (raw?: string | null): QatFarmView => {
     clean === 'workers' ||
     clean === 'sales' ||
     clean === 'community' ||
+    clean === 'companion' ||
     clean === 'reports' ||
     clean === 'settings'
   ) {
@@ -151,6 +157,7 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
   const activeView = resolveView(searchParams.get('view'));
 
   const [entitlement, setEntitlement] = useState<QatFarmingEntitlement | null>(null);
+  const [hasCompanionAccess, setHasCompanionAccess] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [isMoreOpen, setIsMoreOpen] = useState<boolean>(false);
@@ -259,7 +266,36 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
           tenantSlug,
           branchId || undefined
         );
-        if (mounted) setEntitlement(res);
+        let companionEnabled = false;
+        if (res.hasAccess) {
+          const { data: modRow, error: modErr } = await sharedSupabaseClient
+            .from('tenant_modules')
+            .select('is_enabled')
+            .eq('tenant_slug', tenantSlug)
+            .eq('module_key', 'qat_companion')
+            .maybeSingle();
+
+          if (!modErr && modRow) {
+            companionEnabled = Boolean(modRow.is_enabled);
+          } else if (res.planName) {
+            const { data: planCfg } = await sharedSupabaseClient
+              .from('plan_configurations')
+              .select('allowed_modules')
+              .eq('plan_type', res.planName)
+              .maybeSingle();
+            const rawMods = planCfg?.allowed_modules;
+            const list = Array.isArray(rawMods)
+              ? rawMods.map((m: unknown) => String(m || '').trim())
+              : typeof rawMods === 'string'
+              ? rawMods.split(',').map((m) => m.trim())
+              : [];
+            companionEnabled = list.includes('qat_companion');
+          }
+        }
+        if (mounted) {
+          setEntitlement(res);
+          setHasCompanionAccess(companionEnabled);
+        }
       } catch (err: any) {
         if (mounted) {
           setEntitlement({
@@ -428,6 +464,20 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
             onBack={() => handleNavigateView('dashboard')}
           />
         );
+      case 'companion':
+        return hasCompanionAccess ? (
+          <QatCompanionView
+            activeSlug={tenantSlug}
+            branchId={branchId}
+            onBack={() => handleNavigateView('dashboard')}
+          />
+        ) : (
+          <FarmerDashboard
+            activeSlug={tenantSlug}
+            branchId={branchId}
+            onNavigate={handleNavigateView}
+          />
+        );
       case 'reports':
         return (
           <QatReportsView
@@ -534,6 +584,19 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {hasCompanionAccess && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigateView('companion')}
+                  className={`px-3 py-2 rounded-lg text-xs font-black border cursor-pointer transition ${
+                    activeView === 'companion'
+                      ? 'bg-[#C9A227] text-[#0A192F] border-[#C9A227]'
+                      : 'bg-[#0A192F] border-[#C9A227]/40 text-[#C9A227] hover:bg-[#C9A227]/15'
+                  }`}
+                >
+                  ⏰ المنبّه والتقويم
+                </button>
+              )}
               <PWAInstallButton variant="header" />
               {activeView !== 'dashboard' && (
                 <button
@@ -599,6 +662,24 @@ export const QatFarmingSuiteShell: React.FC<QatFarmingSuiteShellProps> = (props)
                   </button>
                 </div>
                 <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4">
+                  {hasCompanionAccess && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-400 px-2">
+                        المساعد الشخصي
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleNavigateView('companion')}
+                        className={`w-full text-right px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          activeView === 'companion'
+                            ? 'bg-[#C9A227] text-[#0A192F]'
+                            : 'bg-[#0A192F]/60 text-slate-100 hover:bg-[#C9A227]/15'
+                        }`}
+                      >
+                        ⏰ المنبّه والتقويم
+                      </button>
+                    </div>
+                  )}
                   {QAT_FARMING_CONFIG.drawerSections
                     .filter((sec) => sec.items.length > 0)
                     .map((sec) => (
