@@ -3,7 +3,8 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { Analytics } from "@vercel/analytics/react";
 import App from "./App";
-import { SaaSAdminPortal } from "./pages/SaaSAdminPortal";
+import { AdminGuard } from "./components/admin/AdminGuard";
+import { SuperAdminSubscriptions } from "./pages/SuperAdminSubscriptions";
 import { TenantLoginPage } from "./pages/TenantLoginPage";
 import { SaaSMarketingPortal } from "./pages/SaaSMarketingPortal";
 import { AboutPage } from "./pages/marketing/AboutPage";
@@ -477,7 +478,24 @@ root.render(
             <Route path="/tenant" element={<TenantLoginPage />} />
             <Route path="/erp" element={<ErpRoute />} />
             <Route path="/app" element={<ErpRoute />} />
-            <Route path="/admin" element={<SaaSAdminPortal />} />
+            <Route
+              path="/admin"
+              element={
+                <AdminGuard>
+                  <SuperAdminSubscriptions />
+                </AdminGuard>
+              }
+            />
+            <Route
+              path="/admin/*"
+              element={
+                <AdminGuard>
+                  <SuperAdminSubscriptions />
+                </AdminGuard>
+              }
+            />
+            <Route path="/owner" element={<Navigate to="/admin" replace />} />
+            <Route path="/owner/*" element={<Navigate to="/admin" replace />} />
             <Route path="/unauthorized" element={<UnauthorizedAccessView />} />
 
             {/* 3. أي رابط آخر يعيد التوجيه للرئيسية */}

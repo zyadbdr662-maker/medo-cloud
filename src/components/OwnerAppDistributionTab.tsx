@@ -1563,7 +1563,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
                 {distModalUrl}
               </div>
               <p className="text-[10px] text-slate-400 font-mono">
-                access_token: {distModalToken}
+                access_token: {distModalToken ? `${distModalToken.slice(0, 8)}••••••••` : '—'}
               </p>
             </div>
 

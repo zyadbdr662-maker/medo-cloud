@@ -83,6 +83,13 @@ import {
 } from "../services/pointsService";
 import { ModuleErrorBoundary } from "../components/common/ModuleErrorBoundary";
 import { WindowModal } from "../components/ui/WindowModal";
+import { AdminThemeSwitcher } from "../components/admin/AdminThemeSwitcher";
+import { applyAdminTheme, getStoredAdminTheme } from "../config/adminTheme";
+import {
+  logAdminAuditEvent,
+  maskAccessToken,
+  signOutAdmin,
+} from "../services/adminAuthService";
 
 const ProjectMapViewer = React.lazy(() => import("../components/ProjectMapViewer"));
 import {
@@ -341,6 +348,8 @@ export const logAudit = async (
       console.error("Supabase logAudit error:", error.message);
       return { success: false, error: error.message };
     }
+    // تسجيل متزامن في سجل التدقيق الأمني الجديد (admin_audit_log)
+    void logAdminAuditEvent(action, details, { performed_by: performedBy });
     return { success: true };
   } catch (err: any) {
     console.error("logAudit exception:", err);
@@ -3661,28 +3670,43 @@ export const SuperAdminSubscriptions: React.FC = () => {
   const [activeMainTab, setActiveMainTab] = useState<
     "overview" | "registrations" | "private_tenants" | "stores" | "store_publish_requests" | "app_distribution" | "owner_guide" | "session_summary" | "users_roles" | "billing" | "finance" | "modules" | "module-apps" | "modules_points" | "points_balance" | "passwords" | "plan_policies" | "quick_links" | "audit" | "security" | "storage" | "cloud_sync" | "project_map" | "marketing"
   >(() => {
-    const tab = searchParams.get("tab");
-    if (tab === "project-map") return "project_map";
+    const tab = (searchParams.get("tab") || "").trim().toLowerCase();
+    if (tab === "project-map" || tab === "project_map") return "project_map";
     if (tab === "marketing") return "marketing";
-    if (tab === "module-apps") return "module-apps";
-    if (tab === "app-distribution") return "app_distribution";
+    if (tab === "module-apps" || tab === "module_apps") return "module-apps";
+    if (tab === "app-distribution" || tab === "app_distribution") return "app_distribution";
+    if (tab === "store_publish_requests" || tab === "store-publish-requests") return "store_publish_requests";
     if (tab === "owner-guide" || tab === "owner_guide") return "owner_guide";
     if (tab === "session-summary" || tab === "session_summary") return "session_summary";
+    if (tab === "users" || tab === "users_roles" || tab === "users-roles") return "users_roles";
+    if (tab === "branches") return "overview";
     return "overview";
   });
 
   useEffect(() => {
-    const tab = searchParams.get("tab");
-    if (tab === "project-map") {
+    applyAdminTheme(getStoredAdminTheme());
+  }, []);
+
+  useEffect(() => {
+    const tab = (searchParams.get("tab") || "").trim().toLowerCase();
+    if (tab === "project-map" || tab === "project_map") {
       setActiveMainTab("project_map");
     } else if (tab === "marketing") {
       setActiveMainTab("marketing");
-    } else if (tab === "app-distribution") {
+    } else if (tab === "module-apps" || tab === "module_apps") {
+      setActiveMainTab("module-apps");
+    } else if (tab === "app-distribution" || tab === "app_distribution") {
       setActiveMainTab("app_distribution");
+    } else if (tab === "store_publish_requests" || tab === "store-publish-requests") {
+      setActiveMainTab("store_publish_requests");
     } else if (tab === "owner-guide" || tab === "owner_guide") {
       setActiveMainTab("owner_guide");
     } else if (tab === "session-summary" || tab === "session_summary") {
       setActiveMainTab("session_summary");
+    } else if (tab === "users" || tab === "users_roles" || tab === "users-roles") {
+      setActiveMainTab("users_roles");
+    } else if (tab === "branches") {
+      setActiveMainTab("overview");
     }
   }, [searchParams]);
 
@@ -6377,7 +6401,39 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
   }, [activeTenant, tenantUsers]);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden pb-24 bg-[#071322] text-slate-100 p-4 sm:p-6 lg:p-8 font-sans relative" dir="rtl">
+    <div
+      className="admin-portal-themed min-h-screen w-full overflow-x-hidden pb-24 p-4 sm:p-6 lg:p-8 font-sans relative transition-colors duration-200"
+      style={{
+        backgroundColor: "var(--admin-bg, #0A192F)",
+        color: "var(--admin-text, #F8FAFC)",
+        fontFamily: "'Cairo', 'Tajawal', sans-serif",
+      }}
+      dir="rtl"
+    >
+      <style>{`
+        .admin-portal-themed .bg-\\[\\#071322\\],
+        .admin-portal-themed .bg-\\[\\#0A192F\\] {
+          background-color: var(--admin-bg, #0A192F) !important;
+        }
+        .admin-portal-themed .bg-\\[\\#112240\\] {
+          background-color: var(--admin-surface, #112240) !important;
+        }
+        .admin-portal-themed .bg-\\[\\#172A45\\],
+        .admin-portal-themed .bg-\\[\\#1A365D\\] {
+          background-color: var(--admin-secondary, #172A45) !important;
+        }
+        .admin-portal-themed .text-\\[\\#C9A227\\] {
+          color: var(--admin-gold, #C9A227) !important;
+        }
+        .admin-portal-themed .bg-\\[\\#C9A227\\] {
+          background-color: var(--admin-gold, #C9A227) !important;
+        }
+        .admin-portal-themed .border-\\[\\#C9A227\\],
+        .admin-portal-themed .border-\\[\\#1E3A5F\\]\\/60,
+        .admin-portal-themed .border-\\[\\#1E3A8A\\] {
+          border-color: var(--admin-border, rgba(201, 162, 39, 0.25)) !important;
+        }
+      `}</style>
       {/* 🔔 Toast Notification الصارم */}
       {toast && (
         <div
@@ -6433,13 +6489,37 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
             </button>
           )}
 
+          <AdminThemeSwitcher />
+
           <button
+            type="button"
             onClick={fetchData}
             disabled={loading}
             className="p-2.5 bg-[#112240] hover:bg-[#1A365D] border border-[#1E3A5F]/60 hover:border-amber-500/50 hover:shadow-[0_0_15px_rgba(201,162,39,0.35)] rounded-xl text-slate-300 transition-all duration-200 cursor-pointer group"
             title="تحديث البيانات من Supabase"
           >
             <RefreshCw className={`w-4 h-4 transition-transform duration-200 group-hover:scale-110 ${loading ? "animate-spin text-[#C9A227]" : ""}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              void signOutAdmin().then((res) => {
+                if (!res.ok && res.error) {
+                  showToast("error", `تنبيه أثناء تسجيل الخروج: ${res.error}`);
+                }
+              });
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer"
+            style={{
+              backgroundColor: "var(--admin-secondary, #172A45)",
+              borderColor: "var(--admin-border, rgba(201, 162, 39, 0.25))",
+              color: "var(--admin-muted, #94A3B8)",
+            }}
+            title="تسجيل الخروج من بوابة المالك"
+          >
+            <Power className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">خروج</span>
           </button>
         </div>
       </div>
@@ -7105,9 +7185,10 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                               {sub.access_token ? (
                                 <>
                                   <button
+                                    type="button"
                                     onClick={() => copyTenantLink(sub.tenant_slug, "encrypted")}
                                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 rounded-xl text-emerald-300 hover:text-emerald-200 transition cursor-pointer"
-                                    title={`نسخ الرابط المشفر: ${BASE_URL}/gate?token=${sub.access_token}`}
+                                    title={`نسخ الرابط المشفر (${maskAccessToken(sub.access_token)})`}
                                   >
                                     {copiedSlug === sub.tenant_slug ? (
                                       <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -7124,7 +7205,7 @@ const handleRejectPayment = async (paymentId: string | number, tenantSlug: strin
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 rounded-xl text-blue-300 hover:text-blue-200 transition text-[11px] font-bold cursor-pointer"
-                                    title={`دخول آمن عبر البوابة المشفرة: ${BASE_URL}/gate?token=${sub.access_token}`}
+                                    title={`دخول آمن عبر البوابة المشفرة (${maskAccessToken(sub.access_token)})`}
                                   >
                                     <ExternalLink className="w-3.5 h-3.5" />
                                     <span>فتح آمن</span>
