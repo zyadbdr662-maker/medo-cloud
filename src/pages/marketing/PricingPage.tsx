@@ -13,7 +13,8 @@ import {
   ArrowLeft,
   AlertTriangle,
 } from "lucide-react";
-import { supabase } from "../../lib/supabaseClient";
+import { sharedSupabaseClient as supabase } from "../../lib/supabaseClient";
+import { APP_LIST, getAppByPlan } from "../../config/appRegistry";
 import {
   PlanType,
   PlanDynamicOverride,
@@ -28,10 +29,7 @@ import {
 import { MarketingHeader } from "../../components/marketing/MarketingHeader";
 import { MarketingFooter } from "../../components/marketing/MarketingFooter";
 
-const PLAN_ORDER: Array<SpecializedSuiteKey | PlanType> = [
-  "pro_trader_suite",
-  "qat_farming_suite",
-  "civil_defense_suite",
+const GENERAL_PLAN_ORDER: PlanType[] = [
   "SHOP",
   "TRIAL",
   "BASIC",
@@ -39,8 +37,13 @@ const PLAN_ORDER: Array<SpecializedSuiteKey | PlanType> = [
   "ENTERPRISE",
 ];
 
-const CORE_PLAN_ORDER: PlanType[] = PLAN_ORDER.filter(
-  (key): key is PlanType => !SPECIALIZED_PLAN_ORDER.includes(key as SpecializedSuiteKey)
+const PLAN_ORDER: Array<string> = [
+  ...APP_LIST.filter((a) => a.key !== "tenant").map((a) => a.planType),
+  ...GENERAL_PLAN_ORDER,
+];
+
+const CORE_PLAN_ORDER: PlanType[] = PLAN_ORDER.filter((key): key is PlanType =>
+  GENERAL_PLAN_ORDER.includes(key as PlanType)
 );
 
 interface SpecializedLiveMeta {
@@ -65,11 +68,15 @@ const DEFAULT_PHARMACY_PLANS: PharmacyPlanMeta[] = [
   { id: "pharmacy_ENTERPRISE", name: "المؤسسية", priceMonthly: 199, pointsCost: 100000 },
 ];
 
-const SUITE_QUERY_MAP: Record<SpecializedSuiteKey, string> = {
-  pro_trader_suite: "pro_trader",
-  qat_farming_suite: "qat_farmer",
-  civil_defense_suite: "civil_defense",
-};
+const SUITE_QUERY_MAP: Record<string, string> = APP_LIST.filter(
+  (a) => a.key !== "tenant"
+).reduce<Record<string, string>>((acc, app) => {
+  acc[app.planType] = app.suiteType;
+  return acc;
+}, {});
+
+const resolveSuiteQuery = (planId: string): string =>
+  SUITE_QUERY_MAP[planId] || getAppByPlan(planId)?.suiteType || "tenant";
 
 interface GeneralLiveMeta {
   priceMonthlyUSD?: number;
@@ -440,7 +447,7 @@ export const PricingPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      navigate(`/marketing/signup?suite=${SUITE_QUERY_MAP[suite.id]}&plan=${encodeURIComponent(suite.id)}`)
+                      navigate(`/marketing/signup?suite=${resolveSuiteQuery(suite.id)}&plan=${encodeURIComponent(suite.id)}`)
                     }
                     className={`w-full min-h-[46px] rounded-xl text-center font-black text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer ${
                       isEmerald

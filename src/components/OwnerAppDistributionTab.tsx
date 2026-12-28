@@ -22,16 +22,20 @@ import {
   Factory,
   Sparkles,
 } from "lucide-react";
-import { supabase } from "../lib/supabaseClient";
+import { sharedSupabaseClient as supabase } from "../lib/supabaseClient";
 import { MODULE_APPS } from "../config/moduleAppsRegistry";
 import { buildModuleManifest } from "../services/modulePwaService";
+import {
+  APP_LIST,
+  APP_REGISTRY,
+  type AppKey,
+  buildEncryptedLink,
+  getAppBadgeClasses,
+  getAppByPlan,
+  getAppBySuite,
+} from "../config/appRegistry";
 
-export type DistributionEntityType =
-  | "tenant"
-  | "pharmacy"
-  | "pro_trader"
-  | "qat_farmer"
-  | "civil_defense";
+export type DistributionEntityType = AppKey;
 
 interface StorePublishRequestRow {
   id: string | number;
@@ -87,72 +91,29 @@ interface OwnerAppDistributionTabProps {
   onToast?: (type: "success" | "error", message: string) => void;
 }
 
-const ENTITY_META: Record<
-  DistributionEntityType,
-  {
-    label: string;
-    icon: string;
-    badgeClass: string;
-    defaultManifest: string;
-    defaultPlan: string;
-  }
-> = {
-  tenant: {
-    label: "منشأة عامة",
-    icon: "🏢",
-    badgeClass: "bg-blue-500/15 text-blue-300 border-blue-500/40",
-    defaultManifest: "/manifest_general.json",
-    defaultPlan: "SHOP",
-  },
-  pharmacy: {
-    label: "صيدلية",
-    icon: "💊",
-    badgeClass: "bg-sky-500/15 text-sky-300 border-sky-500/40",
-    defaultManifest: "/manifest_pharmacy.json",
-    defaultPlan: "pharmacy_SHOP",
-  },
-  pro_trader: {
-    label: "تاجر محترف",
-    icon: "🏪",
-    badgeClass: "bg-amber-500/15 text-[#C9A227] border-[#C9A227]/40",
-    defaultManifest: "/manifest_pro.json",
-    defaultPlan: "pro_trader_suite",
-  },
-  qat_farmer: {
-    label: "مزارع قات",
-    icon: "🌿",
-    badgeClass: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
-    defaultManifest: "/manifest_qat.json",
-    defaultPlan: "qat_farming_suite",
-  },
-  civil_defense: {
-    label: "الإنذار المدني",
-    icon: "🛡️",
-    badgeClass: "bg-rose-500/15 text-rose-300 border-rose-500/40",
-    defaultManifest: "/manifest_civil.json",
-    defaultPlan: "civil_defense_suite",
-  },
+const getEntityMeta = (entityType: DistributionEntityType) => {
+  const app = getAppBySuite(entityType) || APP_REGISTRY.tenant;
+  return {
+    app,
+    label: app.labelAr,
+    icon: app.emoji,
+    badgeClass: getAppBadgeClasses(app.color),
+    defaultManifest: app.manifest,
+    defaultPlan: app.planType,
+  };
 };
 
 const normalizeEntityType = (
   raw?: string | null,
   planType?: string | null
 ): DistributionEntityType => {
-  const clean = (raw || "").trim().toLowerCase();
-  if (clean === "pharmacy") return "pharmacy";
-  if (clean === "pro_trader" || clean === "pro_trader_suite") return "pro_trader";
-  if (clean === "qat_farmer" || clean === "qat_farming" || clean === "qat_farming_suite") {
-    return "qat_farmer";
+  const bySuite = getAppBySuite(raw);
+  if (bySuite && raw && raw.trim().toLowerCase() !== "tenant") {
+    return bySuite.entityType;
   }
-  if (clean === "civil_defense" || clean === "civil_defense_suite") {
-    return "civil_defense";
-  }
-  const p = (planType || "").trim().toLowerCase();
-  if (p.startsWith("pharmacy_")) return "pharmacy";
-  if (p.includes("pro_trader")) return "pro_trader";
-  if (p.includes("qat_farm")) return "qat_farmer";
-  if (p.includes("civil_defense")) return "civil_defense";
-  return "tenant";
+  const byPlan = getAppByPlan(planType);
+  if (byPlan) return byPlan.entityType;
+  return bySuite?.entityType || "tenant";
 };
 
 const generateUuidToken = (): string => {
@@ -173,24 +134,13 @@ const buildDistributionUrl = (params: {
   branch: string;
   token: string;
 }): string => {
-  const safeSlug = encodeURIComponent((params.tenantSlug || "").trim().toLowerCase());
-  const safeBranch = encodeURIComponent((params.branch || "main").trim());
-  const safeToken = encodeURIComponent((params.token || "").trim());
-  const base = params.origin.replace(/\/+$/, "");
-
-  switch (params.entityType) {
-    case "pharmacy":
-      return `${base}/pharmacy?tenant=${safeSlug}&branch=${safeBranch}&app_mode=1&token=${safeToken}`;
-    case "pro_trader":
-      return `${base}/pro-trader?package=pro_trader_suite&tenant=${safeSlug}&branch=${safeBranch}&app_mode=1&token=${safeToken}`;
-    case "qat_farmer":
-      return `${base}/qat-farm?package=qat_farming_suite&tenant=${safeSlug}&branch=${safeBranch}&app_mode=1&token=${safeToken}`;
-    case "civil_defense":
-      return `${base}/civil-defense?tenant=${safeSlug}&branch=${safeBranch}&app_mode=1&token=${safeToken}`;
-    case "tenant":
-    default:
-      return `${base}/?tenant=${safeSlug}&branch=${safeBranch}&token=${safeToken}`;
-  }
+  return buildEncryptedLink(
+    params.entityType,
+    params.tenantSlug,
+    params.branch || "main",
+    params.token,
+    params.origin
+  );
 };
 
 const playNotificationBeep = (): void => {
@@ -517,7 +467,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
         req.plan_type,
         sub?.plan_type,
         sub?.plan_id,
-        ENTITY_META[entityType].defaultPlan,
+        getEntityMeta(entityType).defaultPlan,
       ]
         .filter(Boolean)
         .map((c) => String(c).toLowerCase());
@@ -536,7 +486,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
       const entityType = normalizeEntityType(req.entity_type, sub?.plan_type || req.plan_type);
       const planCfg = getPlanConfigForRequest(req);
       const rawUrl = (planCfg?.pwa_manifest_url || "").trim();
-      const pathOrUrl = rawUrl || ENTITY_META[entityType].defaultManifest;
+      const pathOrUrl = rawUrl || getEntityMeta(entityType).defaultManifest;
       if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
         return pathOrUrl;
       }
@@ -603,7 +553,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
         updatedSubs?.[0]?.plan_type ||
         existingSub?.plan_type ||
         req.plan_type ||
-        ENTITY_META[entityType].defaultPlan;
+        getEntityMeta(entityType).defaultPlan;
 
       if (!updatedSubs || updatedSubs.length === 0) {
         const { data: anyExistingSub, error: anySubErr } = await supabase
@@ -888,6 +838,71 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
     }
   };
 
+  const ensureTokenForRequest = async (req: StorePublishRequestRow): Promise<{ url: string; token: string } | null> => {
+    const slugKey = (req.tenant_slug || "").toLowerCase();
+    if (!slugKey) {
+      showFeedback("error", "لا يوجد tenant_slug صالح لهذا الطلب");
+      return null;
+    }
+    let token = (tenantsMap[slugKey]?.access_token || "").trim();
+    if (!token) {
+      const { data: freshTenant, error: readErr } = await supabase
+        .from("tenants")
+        .select("access_token")
+        .eq("tenant_slug", req.tenant_slug)
+        .maybeSingle();
+      if (readErr) {
+        throw new Error(`تعذر قراءة رمز الوصول للمنشأة: ${readErr.message}`);
+      }
+      token = (freshTenant?.access_token || "").trim();
+    }
+    if (!token) {
+      token = generateUuidToken();
+      const { error: updateErr } = await supabase
+        .from("tenants")
+        .update({ access_token: token })
+        .eq("tenant_slug", req.tenant_slug);
+      if (updateErr) {
+        throw new Error(`تعذر حفظ رمز الوصول المشفر: ${updateErr.message}`);
+      }
+      setTenantsMap((prev) => ({
+        ...prev,
+        [slugKey]: {
+          ...(prev[slugKey] || { tenant_slug: req.tenant_slug }),
+          access_token: token,
+        },
+      }));
+    }
+    const sub = subsMap[slugKey];
+    const entityType = normalizeEntityType(req.entity_type, sub?.plan_type || req.plan_type);
+    const branch = branchesMap[slugKey] || "main";
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const url = buildDistributionUrl({
+      origin,
+      entityType,
+      tenantSlug: req.tenant_slug,
+      branch,
+      token,
+    });
+    return { url, token };
+  };
+
+  const handleCopyEncryptedLinkForRow = async (req: StorePublishRequestRow) => {
+    const slugKey = (req.tenant_slug || "").toLowerCase();
+    setGeneratingTokenFor(slugKey);
+    try {
+      const built = await ensureTokenForRequest(req);
+      if (!built) return;
+      await handleCopyLink(built.url);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "تعذر تجهيز ونسخ الرابط المشفر";
+      showFeedback("error", msg);
+    } finally {
+      setGeneratingTokenFor(null);
+    }
+  };
+
   const handleCopyLink = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
@@ -1146,21 +1161,36 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={entityFilter}
-            onChange={(e) =>
-              setEntityFilter(e.target.value as "all" | DistributionEntityType)
-            }
-            className="px-3 py-2 rounded-xl bg-[#0A192F] border border-[#1E3A8A] text-xs font-bold text-slate-200 focus:outline-none focus:border-[#C9A227]"
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setEntityFilter("all")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+              entityFilter === "all"
+                ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227]"
+                : "bg-[#0A192F] text-slate-300 border-[#1E3A8A] hover:border-[#C9A227]/50"
+            }`}
           >
-            <option value="all">جميع أنواع الكيانات</option>
-            <option value="tenant">🏢 منشأة عامة (tenant)</option>
-            <option value="pharmacy">💊 صيدلية (pharmacy)</option>
-            <option value="pro_trader">🏪 تاجر محترف (pro_trader)</option>
-            <option value="qat_farmer">🌿 مزارع قات (qat_farmer)</option>
-            <option value="civil_defense">🛡️ الإنذار المدني (civil_defense)</option>
-          </select>
+            الكل
+          </button>
+          {APP_LIST.map((app) => {
+            const active = entityFilter === app.entityType;
+            return (
+              <button
+                key={app.key}
+                type="button"
+                onClick={() => setEntityFilter(app.entityType)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
+                  active
+                    ? getAppBadgeClasses(app.color)
+                    : "bg-[#0A192F] text-slate-300 border-[#1E3A8A] hover:border-[#C9A227]/40"
+                }`}
+              >
+                <span aria-hidden="true">{app.emoji}</span>
+                <span>{app.key}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1188,7 +1218,7 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
               req.entity_type,
               sub?.plan_type || req.plan_type
             );
-            const meta = ENTITY_META[entityType];
+            const meta = getEntityMeta(entityType);
             const status = (req.status || "pending").toLowerCase();
             const isApprovedOrActive =
               status === "approved" ||
@@ -1305,14 +1335,28 @@ export const OwnerAppDistributionTab: React.FC<OwnerAppDistributionTabProps> = (
                       <button
                         type="button"
                         disabled={generatingTokenFor === slugKey}
-                        onClick={() => void ensureTenantTokenAndOpenQr(req)}
+                        onClick={() => void handleCopyEncryptedLinkForRow(req)}
                         className="px-3.5 py-2 rounded-xl bg-[#C9A227] hover:bg-[#b59020] disabled:opacity-60 text-[#0A192F] text-xs font-black flex items-center gap-1.5 cursor-pointer shadow"
+                      >
+                        <Copy className="w-4 h-4" />
+                        <span>
+                          {generatingTokenFor === slugKey
+                            ? "جاري التجهيز..."
+                            : "نسخ الرابط"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={generatingTokenFor === slugKey}
+                        onClick={() => void ensureTenantTokenAndOpenQr(req)}
+                        className="px-3.5 py-2 rounded-xl bg-[#0A192F] hover:bg-[#1E3A8A]/60 disabled:opacity-60 border border-[#C9A227]/60 text-[#C9A227] text-xs font-black flex items-center gap-1.5 cursor-pointer shadow"
                       >
                         <Link2 className="w-4 h-4" />
                         <span>
                           {generatingTokenFor === slugKey
                             ? "جاري التوليد..."
-                            : "🔗 توليد رابط مشفر + QR"}
+                            : "QR"}
                         </span>
                       </button>
 

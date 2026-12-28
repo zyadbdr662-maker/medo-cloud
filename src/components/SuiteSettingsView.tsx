@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { supabase } from '../lib/supabaseClient';
+import { sharedSupabaseClient as supabase } from '../lib/supabaseClient';
 import { exportBackupBADR } from '../services/badrBackupService';
+import {
+  APP_REGISTRY,
+  getAppBySuite,
+  getSessionKeys,
+} from '../config/appRegistry';
 
 export interface SuiteSettingsViewProps {
   suiteType: 'pro_trader' | 'qat_farmer' | 'pharmacy' | 'civil_defense';
@@ -80,16 +85,12 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
   const cleanSlug = (tenantSlug || '').trim().toLowerCase();
   const cleanBranchId = (branchId || '').trim();
   const storageKey = `suite_settings_${suiteType}_${cleanSlug || 'default'}`;
-  const isQat = suiteType === 'qat_farmer';
-  const isPharmacy = suiteType === 'pharmacy';
-  const isCivilDefense = suiteType === 'civil_defense';
-  const packageKey = isQat
-    ? 'qat_farming_suite'
-    : isPharmacy
-    ? 'pharmacy_SHOP'
-    : isCivilDefense
-    ? 'civil_defense_suite'
-    : 'pro_trader_suite';
+  const appDef = getAppBySuite(suiteType) || APP_REGISTRY.pro_trader;
+  const sessionKeys = getSessionKeys(appDef.key);
+  const isQat = appDef.key === 'qat_farmer';
+  const isPharmacy = appDef.key === 'pharmacy';
+  const isCivilDefense = appDef.key === 'civil_defense';
+  const packageKey = appDef.planType;
   const unitOptions = isQat ? QAT_UNITS : TRADER_UNITS;
   const backLabel = isQat
     ? '← العودة للوحة المزرعة'
@@ -274,54 +275,22 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
 
   const clearAuthKeys = (clearTenant: boolean) => {
     try {
-      if (isPharmacy) {
-        localStorage.removeItem('pharmacy_authenticated');
-        sessionStorage.removeItem('pharmacy_authenticated');
-        if (clearTenant) {
-          localStorage.removeItem('pharmacy_activeTenantSlug');
-          sessionStorage.removeItem('pharmacy_activeTenantSlug');
-          localStorage.removeItem('pharmacy_activeBranchId');
-          sessionStorage.removeItem('pharmacy_activeBranchId');
-        }
-        window.dispatchEvent(new CustomEvent('medo:pharmacy_session_cleared'));
-        return;
-      }
-      if (isCivilDefense) {
-        localStorage.removeItem('civil_defense_authenticated');
-        sessionStorage.removeItem('civil_defense_authenticated');
-        if (clearTenant) {
-          localStorage.removeItem('civil_defense_activeTenantSlug');
-          sessionStorage.removeItem('civil_defense_activeTenantSlug');
-          localStorage.removeItem('civil_defense_activeBranchId');
-          sessionStorage.removeItem('civil_defense_activeBranchId');
-        }
-        window.dispatchEvent(new CustomEvent('medo:civil_defense_session_cleared'));
-        return;
-      }
+      localStorage.removeItem(sessionKeys.auth);
+      sessionStorage.removeItem(sessionKeys.auth);
       if (isQat) {
-        localStorage.removeItem('qat_farmer_authenticated');
-        sessionStorage.removeItem('qat_farmer_authenticated');
         localStorage.removeItem('qat_farm_authenticated');
         sessionStorage.removeItem('qat_farm_authenticated');
-        if (clearTenant) {
-          localStorage.removeItem('qat_farmer_activeTenantSlug');
-          sessionStorage.removeItem('qat_farmer_activeTenantSlug');
-          localStorage.removeItem('qat_farmer_activeBranchId');
-          sessionStorage.removeItem('qat_farmer_activeBranchId');
-        }
-        window.dispatchEvent(new CustomEvent('medo:qat_farmer_session_cleared'));
-        return;
       }
-      localStorage.removeItem('pro_trader_authenticated');
-      localStorage.removeItem('pro_trader_hide_login');
-      sessionStorage.removeItem('pro_trader_authenticated');
+      if (appDef.key === 'pro_trader') {
+        localStorage.removeItem('pro_trader_hide_login');
+      }
       if (clearTenant) {
-        localStorage.removeItem('pro_trader_activeTenantSlug');
-        sessionStorage.removeItem('pro_trader_activeTenantSlug');
-        localStorage.removeItem('pro_trader_activeBranchId');
-        sessionStorage.removeItem('pro_trader_activeBranchId');
+        localStorage.removeItem(sessionKeys.tenant);
+        sessionStorage.removeItem(sessionKeys.tenant);
+        localStorage.removeItem(sessionKeys.branch);
+        sessionStorage.removeItem(sessionKeys.branch);
       }
-      window.dispatchEvent(new CustomEvent('medo:pro_trader_session_cleared'));
+      window.dispatchEvent(new CustomEvent(sessionKeys.sessionClearedEvent));
     } catch {
       // ignore storage errors
     }
@@ -375,13 +344,7 @@ export const SuiteSettingsView: React.FC<SuiteSettingsViewProps> = ({
               ⚙️ الإعدادات
             </h1>
             <p className="text-xs text-slate-300 mt-0.5">
-              {isQat
-                ? 'نظام مزارع القات'
-                : isPharmacy
-                ? 'نظام الصيدلية والمنشأة'
-                : isCivilDefense
-                ? 'نظام الإنذار المدني'
-                : 'نظام التاجر المحترف'} • {cleanSlug || '—'}
+              {appDef.labelAr} • {cleanSlug || '—'}
             </p>
           </div>
           <div className="flex items-center gap-2">

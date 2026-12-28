@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { supabase } from "../lib/supabaseClient";
+import { sharedSupabaseClient as supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
+import { getAppByRoute, getSessionKeys } from "../config/appRegistry";
 import {
   PlanType,
   PlanConfig,
@@ -63,12 +64,9 @@ export const PlanContext = createContext<PlanContextType | undefined>(undefined)
 
 const getSubAppStorageKey = (): string | null => {
   if (typeof window === "undefined") return null;
-  const path = window.location.pathname || "/";
-  if (path.startsWith("/pharmacy")) return "pharmacy_activeTenantSlug";
-  if (path.startsWith("/civil-defense")) return "civil_defense_activeTenantSlug";
-  if (path.startsWith("/pro-trader")) return "pro_trader_activeTenantSlug";
-  if (path.startsWith("/qat-farm")) return "qat_farmer_activeTenantSlug";
-  return null;
+  const app = getAppByRoute(window.location.pathname || "/");
+  if (!app || app.key === "tenant") return null;
+  return getSessionKeys(app.key).tenant;
 };
 
 const resolveTenantSlug = (): string => {
@@ -597,6 +595,26 @@ export const usePlan = (componentName?: string): PlanContextType => {
   if (!context) {
     const suffix = componentName ? ` (called from ${componentName})` : "";
     throw new Error(`usePlan must be used within PlanProvider${suffix}`);
+  }
+  // Ensure callers on specialized routes read isolated session context from APP_REGISTRY
+  const activeRouteApp =
+    typeof window !== "undefined" ? getAppByRoute(window.location.pathname || "/") : null;
+  if (activeRouteApp && activeRouteApp.key !== "tenant" && !context.tenantSlug) {
+    const keys = getSessionKeys(activeRouteApp.key);
+    try {
+      const isolatedSlug = (
+        localStorage.getItem(keys.tenant) ||
+        sessionStorage.getItem(keys.tenant) ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
+      if (isolatedSlug) {
+        return { ...context, tenantSlug: isolatedSlug };
+      }
+    } catch {
+      // ignore storage errors
+    }
   }
   return context;
 };

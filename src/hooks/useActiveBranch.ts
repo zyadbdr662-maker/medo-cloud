@@ -1,7 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation } from "react-router-dom";
-import { supabase } from "../lib/supabaseClient";
+import { sharedSupabaseClient as supabase } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
+import {
+  SPECIALIZED_APP_LIST,
+  getAppByRoute,
+  getSessionKeys,
+} from "../config/appRegistry";
 
 export const BRANCH_CHANGED_EVENT = "medo-branch-changed";
 
@@ -46,19 +51,15 @@ function normalizeBranchRole(raw: string): BranchRole {
 }
 
 function getRouteBranchKey(pathname: string): string | null {
-  if (pathname.startsWith("/pharmacy")) return "pharmacy_activeBranchId";
-  if (pathname.startsWith("/civil-defense")) return "civil_defense_activeBranchId";
-  if (pathname.startsWith("/pro-trader")) return "pro_trader_activeBranchId";
-  if (pathname.startsWith("/qat-farm")) return "qat_farmer_activeBranchId";
-  return null;
+  const app = getAppByRoute(pathname);
+  if (!app || app.key === "tenant") return null;
+  return getSessionKeys(app.key).branch;
 }
 
 function getRouteTenantKey(pathname: string): string | null {
-  if (pathname.startsWith("/pharmacy")) return "pharmacy_activeTenantSlug";
-  if (pathname.startsWith("/civil-defense")) return "civil_defense_activeTenantSlug";
-  if (pathname.startsWith("/pro-trader")) return "pro_trader_activeTenantSlug";
-  if (pathname.startsWith("/qat-farm")) return "qat_farmer_activeTenantSlug";
-  return null;
+  const app = getAppByRoute(pathname);
+  if (!app || app.key === "tenant") return null;
+  return getSessionKeys(app.key).tenant;
 }
 
 function readBranchSnapshot(pathname = "/"): BranchSnapshot {
@@ -205,14 +206,14 @@ export function useActiveBranch(): UseActiveBranchResult {
       refreshFromStorage();
     };
 
+    const specializedBranchKeys = SPECIALIZED_APP_LIST.map(
+      (app) => getSessionKeys(app.key).branch
+    );
     const handleStorage = (e: StorageEvent) => {
       if (
         !e.key ||
         e.key === "medo_active_branch_id" ||
-        e.key === "pharmacy_activeBranchId" ||
-        e.key === "civil_defense_activeBranchId" ||
-        e.key === "pro_trader_activeBranchId" ||
-        e.key === "qat_farmer_activeBranchId" ||
+        specializedBranchKeys.includes(e.key) ||
         e.key === "medo_is_hq" ||
         e.key === "medo_user_branch_role"
       ) {

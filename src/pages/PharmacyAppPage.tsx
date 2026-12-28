@@ -8,10 +8,19 @@ import {
   clearIsolatedSuiteSession,
   verifySuiteAccessAndApproval,
 } from "../services/suiteSignupService";
+import {
+  APP_REGISTRY,
+  clearGeneralSessionKeys,
+  getSessionKeys,
+} from "../config/appRegistry";
+
+const APP_DEF = APP_REGISTRY.pharmacy;
+const SESSION_KEYS = getSessionKeys(APP_DEF.key);
 
 export const PharmacyAppPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const urlToken = (searchParams.get("token") || searchParams.get("access_token") || "").trim();
 
   const resolveInitialSlug = (): string => {
     const urlTenant = (searchParams.get("tenant") || searchParams.get("client") || "")
@@ -20,8 +29,8 @@ export const PharmacyAppPage: React.FC = () => {
     if (urlTenant) return urlTenant;
     try {
       const pharmacyStored = (
-        localStorage.getItem("pharmacy_activeTenantSlug") ||
-        sessionStorage.getItem("pharmacy_activeTenantSlug") ||
+        localStorage.getItem(SESSION_KEYS.tenant) ||
+        sessionStorage.getItem(SESSION_KEYS.tenant) ||
         ""
       )
         .trim()
@@ -45,8 +54,8 @@ export const PharmacyAppPage: React.FC = () => {
       ? (() => {
           try {
             return (
-              localStorage.getItem("pharmacy_activeBranchId") ||
-              sessionStorage.getItem("pharmacy_activeBranchId") ||
+              localStorage.getItem(SESSION_KEYS.branch) ||
+              sessionStorage.getItem(SESSION_KEYS.branch) ||
               ""
             );
           } catch {
@@ -60,24 +69,29 @@ export const PharmacyAppPage: React.FC = () => {
     const urlTenant = (searchParams.get("tenant") || searchParams.get("client") || "")
       .trim()
       .toLowerCase();
+    if (urlTenant && urlToken) {
+      setTenantSlug(urlTenant);
+      return;
+    }
     try {
       if (urlTenant) {
-        localStorage.setItem("pharmacy_activeTenantSlug", urlTenant);
-        sessionStorage.setItem("pharmacy_activeTenantSlug", urlTenant);
-        localStorage.setItem("pharmacy_authenticated", "1");
-        sessionStorage.setItem("pharmacy_authenticated", "1");
+        clearGeneralSessionKeys();
+        localStorage.setItem(SESSION_KEYS.tenant, urlTenant);
+        sessionStorage.setItem(SESSION_KEYS.tenant, urlTenant);
+        localStorage.setItem(SESSION_KEYS.auth, "1");
+        sessionStorage.setItem(SESSION_KEYS.auth, "1");
         setTenantSlug(urlTenant);
       }
       if (urlBranch) {
-        localStorage.setItem("pharmacy_activeBranchId", urlBranch);
-        sessionStorage.setItem("pharmacy_activeBranchId", urlBranch);
+        localStorage.setItem(SESSION_KEYS.branch, urlBranch);
+        sessionStorage.setItem(SESSION_KEYS.branch, urlBranch);
       }
     } catch {
       // ignore storage errors
     }
-  }, [searchParams, urlBranch]);
+  }, [searchParams, urlBranch, urlToken]);
 
-  // Verify mandatory owner approval + pharmacy plan match
+  // Verify mandatory owner approval + pharmacy entity/plan/token match
   useEffect(() => {
     if (!tenantSlug) {
       setAccessError(null);
@@ -88,10 +102,28 @@ export const PharmacyAppPage: React.FC = () => {
     const verify = async () => {
       setAccessChecking(true);
       setAccessError(null);
-      const res = await verifySuiteAccessAndApproval("pharmacy", tenantSlug);
+      const res = await verifySuiteAccessAndApproval(
+        APP_DEF.entityType,
+        tenantSlug,
+        urlToken || null
+      );
       if (!mounted) return;
       if (!res.allowed) {
         setAccessError(res.reason || "هذه المنشأة غير مشتركة في هذا التطبيق");
+      } else {
+        try {
+          clearGeneralSessionKeys();
+          localStorage.setItem(SESSION_KEYS.tenant, tenantSlug);
+          sessionStorage.setItem(SESSION_KEYS.tenant, tenantSlug);
+          localStorage.setItem(SESSION_KEYS.auth, "1");
+          sessionStorage.setItem(SESSION_KEYS.auth, "1");
+          if (urlBranch) {
+            localStorage.setItem(SESSION_KEYS.branch, urlBranch);
+            sessionStorage.setItem(SESSION_KEYS.branch, urlBranch);
+          }
+        } catch {
+          // ignore storage errors
+        }
       }
       setAccessChecking(false);
     };
@@ -99,7 +131,7 @@ export const PharmacyAppPage: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [tenantSlug]);
+  }, [tenantSlug, urlToken, urlBranch]);
 
   // Listen for isolated pharmacy logout / show-login event with cleanup
   useEffect(() => {
@@ -107,9 +139,9 @@ export const PharmacyAppPage: React.FC = () => {
       setTenantSlug("");
       setAccessError(null);
     };
-    window.addEventListener("medo:pharmacy_session_cleared", handleCleared);
+    window.addEventListener(SESSION_KEYS.sessionClearedEvent, handleCleared);
     return () => {
-      window.removeEventListener("medo:pharmacy_session_cleared", handleCleared);
+      window.removeEventListener(SESSION_KEYS.sessionClearedEvent, handleCleared);
     };
   }, []);
 
@@ -123,7 +155,7 @@ export const PharmacyAppPage: React.FC = () => {
       link.rel = "manifest";
       document.head.appendChild(link);
     }
-    link.setAttribute("href", "/manifest_pharmacy.json");
+    link.setAttribute("href", APP_DEF.manifest);
     return () => {
       if (link) link.setAttribute("href", prevHref);
     };
@@ -139,12 +171,13 @@ export const PharmacyAppPage: React.FC = () => {
           suiteType="pharmacy"
           onAuthenticated={(slug) => {
             const clean = slug.trim().toLowerCase();
+            clearGeneralSessionKeys();
             setTenantSlug(clean);
             try {
-              localStorage.setItem("pharmacy_activeTenantSlug", clean);
-              sessionStorage.setItem("pharmacy_activeTenantSlug", clean);
-              localStorage.setItem("pharmacy_authenticated", "1");
-              sessionStorage.setItem("pharmacy_authenticated", "1");
+              localStorage.setItem(SESSION_KEYS.tenant, clean);
+              sessionStorage.setItem(SESSION_KEYS.tenant, clean);
+              localStorage.setItem(SESSION_KEYS.auth, "1");
+              sessionStorage.setItem(SESSION_KEYS.auth, "1");
             } catch {
               // ignore storage errors
             }

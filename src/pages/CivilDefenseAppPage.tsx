@@ -8,10 +8,19 @@ import {
   clearIsolatedSuiteSession,
   verifySuiteAccessAndApproval,
 } from "../services/suiteSignupService";
+import {
+  APP_REGISTRY,
+  clearGeneralSessionKeys,
+  getSessionKeys,
+} from "../config/appRegistry";
+
+const APP_DEF = APP_REGISTRY.civil_defense;
+const SESSION_KEYS = getSessionKeys(APP_DEF.key);
 
 export const CivilDefenseAppPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const urlToken = (searchParams.get("token") || searchParams.get("access_token") || "").trim();
 
   const resolveInitialSlug = (): string => {
     const urlTenant = (searchParams.get("tenant") || searchParams.get("client") || "")
@@ -20,8 +29,8 @@ export const CivilDefenseAppPage: React.FC = () => {
     if (urlTenant) return urlTenant;
     try {
       const stored = (
-        localStorage.getItem("civil_defense_activeTenantSlug") ||
-        sessionStorage.getItem("civil_defense_activeTenantSlug") ||
+        localStorage.getItem(SESSION_KEYS.tenant) ||
+        sessionStorage.getItem(SESSION_KEYS.tenant) ||
         ""
       )
         .trim()
@@ -45,8 +54,8 @@ export const CivilDefenseAppPage: React.FC = () => {
       ? (() => {
           try {
             return (
-              localStorage.getItem("civil_defense_activeBranchId") ||
-              sessionStorage.getItem("civil_defense_activeBranchId") ||
+              localStorage.getItem(SESSION_KEYS.branch) ||
+              sessionStorage.getItem(SESSION_KEYS.branch) ||
               ""
             );
           } catch {
@@ -60,24 +69,29 @@ export const CivilDefenseAppPage: React.FC = () => {
     const urlTenant = (searchParams.get("tenant") || searchParams.get("client") || "")
       .trim()
       .toLowerCase();
+    if (urlTenant && urlToken) {
+      setTenantSlug(urlTenant);
+      return;
+    }
     try {
       if (urlTenant) {
-        localStorage.setItem("civil_defense_activeTenantSlug", urlTenant);
-        sessionStorage.setItem("civil_defense_activeTenantSlug", urlTenant);
-        localStorage.setItem("civil_defense_authenticated", "1");
-        sessionStorage.setItem("civil_defense_authenticated", "1");
+        clearGeneralSessionKeys();
+        localStorage.setItem(SESSION_KEYS.tenant, urlTenant);
+        sessionStorage.setItem(SESSION_KEYS.tenant, urlTenant);
+        localStorage.setItem(SESSION_KEYS.auth, "1");
+        sessionStorage.setItem(SESSION_KEYS.auth, "1");
         setTenantSlug(urlTenant);
       }
       if (urlBranch) {
-        localStorage.setItem("civil_defense_activeBranchId", urlBranch);
-        sessionStorage.setItem("civil_defense_activeBranchId", urlBranch);
+        localStorage.setItem(SESSION_KEYS.branch, urlBranch);
+        sessionStorage.setItem(SESSION_KEYS.branch, urlBranch);
       }
     } catch {
       // ignore storage errors
     }
-  }, [searchParams, urlBranch]);
+  }, [searchParams, urlBranch, urlToken]);
 
-  // Verify mandatory owner approval + civil_defense plan match
+  // Verify mandatory owner approval + civil_defense entity/plan/token match
   useEffect(() => {
     if (!tenantSlug) {
       setAccessError(null);
@@ -88,10 +102,28 @@ export const CivilDefenseAppPage: React.FC = () => {
     const verify = async () => {
       setAccessChecking(true);
       setAccessError(null);
-      const res = await verifySuiteAccessAndApproval("civil_defense", tenantSlug);
+      const res = await verifySuiteAccessAndApproval(
+        APP_DEF.entityType,
+        tenantSlug,
+        urlToken || null
+      );
       if (!mounted) return;
       if (!res.allowed) {
         setAccessError(res.reason || "هذه المنشأة غير مشتركة في هذا التطبيق");
+      } else {
+        try {
+          clearGeneralSessionKeys();
+          localStorage.setItem(SESSION_KEYS.tenant, tenantSlug);
+          sessionStorage.setItem(SESSION_KEYS.tenant, tenantSlug);
+          localStorage.setItem(SESSION_KEYS.auth, "1");
+          sessionStorage.setItem(SESSION_KEYS.auth, "1");
+          if (urlBranch) {
+            localStorage.setItem(SESSION_KEYS.branch, urlBranch);
+            sessionStorage.setItem(SESSION_KEYS.branch, urlBranch);
+          }
+        } catch {
+          // ignore storage errors
+        }
       }
       setAccessChecking(false);
     };
@@ -99,7 +131,7 @@ export const CivilDefenseAppPage: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [tenantSlug]);
+  }, [tenantSlug, urlToken, urlBranch]);
 
   // Listen for isolated civil_defense logout / show-login event with cleanup
   useEffect(() => {
@@ -107,13 +139,13 @@ export const CivilDefenseAppPage: React.FC = () => {
       setTenantSlug("");
       setAccessError(null);
     };
-    window.addEventListener("medo:civil_defense_session_cleared", handleCleared);
+    window.addEventListener(SESSION_KEYS.sessionClearedEvent, handleCleared);
     return () => {
-      window.removeEventListener("medo:civil_defense_session_cleared", handleCleared);
+      window.removeEventListener(SESSION_KEYS.sessionClearedEvent, handleCleared);
     };
   }, []);
 
-  // Switch document manifest dynamically to /manifest_civil.json while active
+  // Switch document manifest dynamically to APP_DEF.manifest while active
   useEffect(() => {
     if (typeof document === "undefined") return;
     let link = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
@@ -123,7 +155,7 @@ export const CivilDefenseAppPage: React.FC = () => {
       link.rel = "manifest";
       document.head.appendChild(link);
     }
-    link.setAttribute("href", "/manifest_civil.json");
+    link.setAttribute("href", APP_DEF.manifest);
     return () => {
       if (link) link.setAttribute("href", prevHref);
     };
@@ -131,8 +163,8 @@ export const CivilDefenseAppPage: React.FC = () => {
 
   const handleShowLogin = () => {
     try {
-      localStorage.removeItem("civil_defense_authenticated");
-      sessionStorage.removeItem("civil_defense_authenticated");
+      localStorage.removeItem(SESSION_KEYS.auth);
+      sessionStorage.removeItem(SESSION_KEYS.auth);
     } catch {
       // ignore storage errors
     }
@@ -149,12 +181,13 @@ export const CivilDefenseAppPage: React.FC = () => {
           suiteType="civil_defense"
           onAuthenticated={(slug) => {
             const clean = slug.trim().toLowerCase();
+            clearGeneralSessionKeys();
             setTenantSlug(clean);
             try {
-              localStorage.setItem("civil_defense_activeTenantSlug", clean);
-              sessionStorage.setItem("civil_defense_activeTenantSlug", clean);
-              localStorage.setItem("civil_defense_authenticated", "1");
-              sessionStorage.setItem("civil_defense_authenticated", "1");
+              localStorage.setItem(SESSION_KEYS.tenant, clean);
+              sessionStorage.setItem(SESSION_KEYS.tenant, clean);
+              localStorage.setItem(SESSION_KEYS.auth, "1");
+              sessionStorage.setItem(SESSION_KEYS.auth, "1");
             } catch {
               // ignore storage errors
             }

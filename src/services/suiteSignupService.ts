@@ -1,5 +1,12 @@
-import { supabase } from '../lib/supabaseClient';
+import { sharedSupabaseClient as supabase } from '../lib/supabaseClient';
 import { TenantIsolationService } from './tenantIsolationService';
+import {
+  APP_REGISTRY,
+  clearGeneralSessionKeys,
+  getAppBySuite,
+  getSessionKeys,
+  isPlanMatchingApp,
+} from '../config/appRegistry';
 
 export type IndependentSuiteType =
   | 'tenant'
@@ -13,39 +20,39 @@ export const SUITE_PRODUCT_META: Record<
   { labelAr: string; emoji: string; defaultPlan: string; targetRoute: string; priceUsd: number }
 > = {
   tenant: {
-    labelAr: 'منشأة عامة (النظام العام الكامل)',
-    emoji: '🏢',
-    defaultPlan: 'SHOP',
-    targetRoute: '/',
-    priceUsd: 5,
+    labelAr: APP_REGISTRY.tenant.labelAr,
+    emoji: APP_REGISTRY.tenant.emoji,
+    defaultPlan: APP_REGISTRY.tenant.planType,
+    targetRoute: APP_REGISTRY.tenant.route,
+    priceUsd: APP_REGISTRY.tenant.price,
   },
   pharmacy: {
-    labelAr: 'نظام المنشأة / الصيدلية',
-    emoji: '💊',
-    defaultPlan: 'pharmacy_SHOP',
-    targetRoute: '/pharmacy',
-    priceUsd: 5,
+    labelAr: APP_REGISTRY.pharmacy.labelAr,
+    emoji: APP_REGISTRY.pharmacy.emoji,
+    defaultPlan: APP_REGISTRY.pharmacy.planType,
+    targetRoute: APP_REGISTRY.pharmacy.route,
+    priceUsd: APP_REGISTRY.pharmacy.price,
   },
   pro_trader: {
-    labelAr: 'نظام التاجر المحترف',
-    emoji: '🏪',
-    defaultPlan: 'pro_trader_suite',
-    targetRoute: '/pro-trader',
-    priceUsd: 5,
+    labelAr: APP_REGISTRY.pro_trader.labelAr,
+    emoji: APP_REGISTRY.pro_trader.emoji,
+    defaultPlan: APP_REGISTRY.pro_trader.planType,
+    targetRoute: APP_REGISTRY.pro_trader.route,
+    priceUsd: APP_REGISTRY.pro_trader.price,
   },
   qat_farmer: {
-    labelAr: 'نظام مزارع القات',
-    emoji: '🌿',
-    defaultPlan: 'qat_farming_suite',
-    targetRoute: '/qat-farm',
-    priceUsd: 5,
+    labelAr: APP_REGISTRY.qat_farmer.labelAr,
+    emoji: APP_REGISTRY.qat_farmer.emoji,
+    defaultPlan: APP_REGISTRY.qat_farmer.planType,
+    targetRoute: APP_REGISTRY.qat_farmer.route,
+    priceUsd: APP_REGISTRY.qat_farmer.price,
   },
   civil_defense: {
-    labelAr: 'الإنذار المدني',
-    emoji: '🛡️',
-    defaultPlan: 'civil_defense_suite',
-    targetRoute: '/civil-defense',
-    priceUsd: 5,
+    labelAr: APP_REGISTRY.civil_defense.labelAr,
+    emoji: APP_REGISTRY.civil_defense.emoji,
+    defaultPlan: APP_REGISTRY.civil_defense.planType,
+    targetRoute: APP_REGISTRY.civil_defense.route,
+    priceUsd: APP_REGISTRY.civil_defense.price,
   },
 };
 
@@ -82,6 +89,8 @@ export interface SuiteAccessVerification {
   approvalStatus?: string;
   subscription?: any;
   planType?: string;
+  entityType?: IndependentSuiteType;
+  accessToken?: string;
   daysLeft?: number | null;
 }
 
@@ -157,71 +166,20 @@ function slugifyTenantName(name: string): string {
 }
 
 export function getIsolatedSuiteKeys(suiteType: IndependentSuiteType): SuiteStorageKeys {
-  switch (suiteType) {
-    case 'pharmacy':
-      return {
-        tenantSlugKey: 'pharmacy_activeTenantSlug',
-        branchIdKey: 'pharmacy_activeBranchId',
-        authenticatedKey: 'pharmacy_authenticated',
-        sessionClearedEvent: 'medo:pharmacy_session_cleared',
-      };
-    case 'pro_trader':
-      return {
-        tenantSlugKey: 'pro_trader_activeTenantSlug',
-        branchIdKey: 'pro_trader_activeBranchId',
-        authenticatedKey: 'pro_trader_authenticated',
-        sessionClearedEvent: 'medo:pro_trader_session_cleared',
-      };
-    case 'qat_farmer':
-      return {
-        tenantSlugKey: 'qat_farmer_activeTenantSlug',
-        branchIdKey: 'qat_farmer_activeBranchId',
-        authenticatedKey: 'qat_farmer_authenticated',
-        sessionClearedEvent: 'medo:qat_farmer_session_cleared',
-      };
-    case 'civil_defense':
-      return {
-        tenantSlugKey: 'civil_defense_activeTenantSlug',
-        branchIdKey: 'civil_defense_activeBranchId',
-        authenticatedKey: 'civil_defense_authenticated',
-        sessionClearedEvent: 'medo:civil_defense_session_cleared',
-      };
-    case 'tenant':
-    default:
-      return {
-        tenantSlugKey: 'activeTenantSlug',
-        branchIdKey: 'activeBranchId',
-        authenticatedKey: 'medo_general_authenticated',
-        sessionClearedEvent: 'medo:general_session_cleared',
-      };
-  }
+  const keys = getSessionKeys(suiteType);
+  return {
+    tenantSlugKey: keys.tenant,
+    branchIdKey: keys.branch,
+    authenticatedKey: keys.auth,
+    sessionClearedEvent: keys.sessionClearedEvent,
+  };
 }
 
 export function isPlanMatchingSuite(
   suiteType: IndependentSuiteType,
   rawPlanType: string | null | undefined
 ): boolean {
-  const plan = String(rawPlanType || '').trim().toLowerCase();
-  if (!plan) return false;
-  switch (suiteType) {
-    case 'pro_trader':
-      return plan.includes('pro_trader');
-    case 'qat_farmer':
-      return plan.includes('qat_farm');
-    case 'pharmacy':
-      return plan.startsWith('pharmacy');
-    case 'civil_defense':
-      return plan.startsWith('civil_defense');
-    case 'tenant':
-      return (
-        !plan.includes('pro_trader') &&
-        !plan.includes('qat_farm') &&
-        !plan.startsWith('pharmacy') &&
-        !plan.startsWith('civil_defense')
-      );
-    default:
-      return false;
-  }
+  return isPlanMatchingApp(suiteType, rawPlanType);
 }
 
 export function clearIsolatedSuiteSession(suiteType: IndependentSuiteType): void {
@@ -260,6 +218,9 @@ function saveSuiteSession(
       TenantIsolationService.setActiveTenant(tenantSlug);
       localStorage.setItem('medo_active_tenant_slug', tenantSlug);
       localStorage.setItem('medo_last_tenant', tenantSlug);
+    } else {
+      // منع تسرب الجلسة العامة عند الدخول لتطبيق متخصص
+      clearGeneralSessionKeys();
     }
     localStorage.setItem(keys.tenantSlugKey, tenantSlug);
     sessionStorage.setItem(keys.tenantSlugKey, tenantSlug);
@@ -284,7 +245,8 @@ function saveSuiteSession(
 
 export async function verifySuiteAccessAndApproval(
   suiteType: IndependentSuiteType,
-  tenantSlug: string
+  tenantSlug: string,
+  expectedAccessToken?: string | null
 ): Promise<SuiteAccessVerification> {
   const cleanSlug = String(tenantSlug || '').trim().toLowerCase();
   if (!cleanSlug) {
@@ -292,6 +254,40 @@ export async function verifySuiteAccessAndApproval(
   }
 
   try {
+    // 0) التحقق من tenants.entity_type و tenants.access_token
+    const { data: tenantRow, error: tenantErr } = await supabase
+      .from('tenants')
+      .select('entity_type, is_active, access_token')
+      .eq('tenant_slug', cleanSlug)
+      .maybeSingle();
+
+    if (tenantErr) {
+      return {
+        allowed: false,
+        reason: `تعذر التحقق من بيانات المنشأة: ${tenantErr.message}`,
+      };
+    }
+
+    const storedToken = String((tenantRow as any)?.access_token || '').trim();
+    const cleanExpectedToken = String(expectedAccessToken || '').trim();
+    if (cleanExpectedToken && (!storedToken || storedToken !== cleanExpectedToken)) {
+      return {
+        allowed: false,
+        reason: 'الرابط غير صالح أو منتهي',
+      };
+    }
+
+    const rawEntityType = String((tenantRow as any)?.entity_type || '').trim().toLowerCase();
+    const resolvedEntityDef = rawEntityType ? getAppBySuite(rawEntityType) : null;
+    if (resolvedEntityDef && resolvedEntityDef.entityType !== suiteType) {
+      return {
+        allowed: false,
+        entityType: resolvedEntityDef.entityType,
+        accessToken: storedToken || undefined,
+        reason: `هذا الحساب مخصص لتطبيق ${resolvedEntityDef.labelAr} ولا يمكن فتحه داخل ${getAppBySuite(suiteType)?.labelAr || suiteType}.`,
+      };
+    }
+
     // 1) التحقق الإلزامي من اعتماد المالك في store_publish_requests
     const { data: reqRow, error: reqErr } = await supabase
       .from('store_publish_requests')
@@ -347,6 +343,8 @@ export async function verifySuiteAccessAndApproval(
       return {
         allowed: false,
         planType: subRow.plan_type,
+        entityType: resolvedEntityDef?.entityType,
+        accessToken: storedToken || undefined,
         reason: 'هذه المنشأة غير مشتركة في هذا التطبيق',
       };
     }
@@ -381,6 +379,8 @@ export async function verifySuiteAccessAndApproval(
       approvalStatus: 'approved',
       subscription: subRow,
       planType: subRow.plan_type,
+      entityType: resolvedEntityDef?.entityType || suiteType,
+      accessToken: storedToken || undefined,
       daysLeft,
     };
   } catch (err: any) {
@@ -400,11 +400,20 @@ export async function createIndependentTenant(
   const cleanPhone = (input.phone || '').trim();
   const cleanCr = (input.crNumber || '').trim();
   const suiteType = input.suiteType;
+  const appDef = getAppBySuite(suiteType) || APP_REGISTRY.tenant;
   const requestedPlan = (input.planType || '').trim();
   const planType =
-    requestedPlan && isPlanMatchingSuite(suiteType, requestedPlan)
+    requestedPlan && isPlanMatchingSuite(appDef.entityType, requestedPlan)
       ? requestedPlan
-      : SUITE_PRODUCT_META[suiteType]?.defaultPlan || 'SHOP';
+      : appDef.planType;
+
+  // منع إنشاء اشتراك عام لتطبيق متخصص
+  if (appDef.entityType !== 'tenant' && !isPlanMatchingApp(appDef.entityType, planType)) {
+    return {
+      success: false,
+      error: `الباقة "${planType}" لا تطابق التطبيق "${appDef.labelAr}"`,
+    };
+  }
 
   if (!cleanName || !cleanOwner || !cleanEmail || !cleanPhone) {
     return { success: false, error: 'يرجى تعبئة جميع الحقول الإلزامية' };
@@ -482,7 +491,7 @@ export async function createIndependentTenant(
       nowDate.getTime() + 14 * 24 * 60 * 60 * 1000
     ).toISOString();
 
-    // 5) INSERT tenants (تظل المنشأة غير مفعلة حتى اعتمادها من بوابة المالك)
+    // 5) INSERT tenants مع فرض entity_type الصحيح من APP_REGISTRY
     const { error: tenantErr } = await supabase.from('tenants').insert({
       tenant_slug: tenantSlug,
       name_ar: cleanName,
@@ -491,6 +500,7 @@ export async function createIndependentTenant(
       email: cleanEmail,
       address: cleanCr || input.country || '',
       logo_url: logoUrl,
+      entity_type: appDef.entityType,
       current_points: 0,
       max_points: 0,
       is_active: false,
@@ -610,7 +620,7 @@ export async function createIndependentTenant(
     const resolvedAmountUsd =
       Number.isFinite(rawPlanPrice) && rawPlanPrice >= 0
         ? rawPlanPrice
-        : SUITE_PRODUCT_META[suiteType]?.priceUsd || 5;
+        : appDef.price;
 
     const publishReqBase = {
       tenant_slug: tenantSlug,
@@ -618,7 +628,7 @@ export async function createIndependentTenant(
       status: 'pending',
       request_date: nowIso,
       amount_usd: resolvedAmountUsd,
-      entity_type: suiteType,
+      entity_type: appDef.entityType,
     };
 
     let { error: reqErr } = await supabase

@@ -3,69 +3,83 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { MarketingHeader } from "../../components/marketing/MarketingHeader";
 import { MarketingFooter } from "../../components/marketing/MarketingFooter";
+import {
+  APP_LIST,
+  AppColor,
+  AppDefinition,
+} from "../../config/appRegistry";
 
-const PRODUCTS = [
-  {
-    id: "tenant",
-    emoji: "🏢",
-    title: "منشأة عامة (MeDo ERP)",
-    subtitle: "النظام المحاسبي والإداري الكامل للشركات والمؤسسات",
-    priceLabel: "$5 / $29 / $79 / $199 شهرياً",
-    borderCls: "border-[#C9A227]/60 hover:border-[#C9A227]",
-    btnCls: "bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F]",
-    targetRoute: "/pricing",
-    appRoute: "/",
-    features: ["شجرة الحسابات والقيود", "المبيعات والمشتريات والمخزون", "الفروع والموارد البشرية", "تطبيق PWA مستقل"],
-  },
-  {
-    id: "pharmacy",
-    emoji: "💊",
-    title: "نظام الصيدلية والمنشأة",
-    subtitle: "حل متخصص للصيدليات مع POS والذمم المدينة (AR)",
-    priceLabel: "$5 / $29 / $79 / $199 شهرياً",
-    borderCls: "border-sky-500/60 hover:border-sky-400",
-    btnCls: "bg-sky-500 hover:bg-sky-400 text-[#0A192F]",
-    targetRoute: "/marketing/pharmacy",
-    appRoute: "/pharmacy",
-    features: ["نقطة بيع ومخزون دوائي", "المدينون والذمم (AR)", "الربط المحاسبي الآلي", "تطبيق PWA مستقل"],
-  },
-  {
-    id: "pro_trader",
-    emoji: "🏪",
-    title: "نظام التاجر المحترف",
-    subtitle: "تطبيق متكامل وسريع لإدارة المتاجر والتجار",
-    priceLabel: "$5 / شهر — 14 يوم تجريبي مجاني",
+const COLOR_STYLES: Record<AppColor, { borderCls: string; btnCls: string }> = {
+  gold: {
     borderCls: "border-amber-500/60 hover:border-amber-400",
     btnCls: "bg-amber-500 hover:bg-amber-400 text-[#0A192F]",
-    targetRoute: "/pro-trader",
-    appRoute: "/pro-trader",
-    features: ["8 وحدات تجارية متكاملة", "مبيعات ومشتريات ومخزون", "نسخ .BADR + QR", "تطبيق PWA مستقل"],
   },
-  {
-    id: "qat_farmer",
-    emoji: "🌿",
-    title: "نظام مزارع القات",
-    subtitle: "منصة ذكية لإدارة مزارع القات والدورات الزراعية",
-    priceLabel: "$5 / شهر — 14 يوم تجريبي مجاني",
+  emerald: {
     borderCls: "border-emerald-500/60 hover:border-emerald-400",
     btnCls: "bg-emerald-600 hover:bg-emerald-500 text-white",
-    targetRoute: "/qat-farm",
-    appRoute: "/qat-farm",
-    features: ["دورات القات والمياه والمدخلات", "الديون والرهن والعمال", "قرف = 8 ربط + تقارير", "تطبيق PWA مستقل"],
   },
-  {
-    id: "civil_defense",
-    emoji: "🛡️",
-    title: "الإنذار المدني",
-    subtitle: "منظومة البلاغات الميدانية والطوارئ والمنشآت الحيوية",
-    priceLabel: "$5 / شهر — 14 يوم تجريبي مجاني",
+  blue: {
+    borderCls: "border-sky-500/60 hover:border-sky-400",
+    btnCls: "bg-sky-500 hover:bg-sky-400 text-[#0A192F]",
+  },
+  crimson: {
     borderCls: "border-rose-500/60 hover:border-rose-400",
     btnCls: "bg-rose-600 hover:bg-rose-500 text-white",
+  },
+};
+
+const PRODUCT_COPY: Record<
+  string,
+  { subtitle: string; priceLabel?: string; targetRoute?: string; features: string[] }
+> = {
+  pharmacy: {
+    subtitle: "حل متخصص للصيدليات مع POS والذمم المدينة (AR)",
+    priceLabel: "$5 / $29 / $79 / $199 شهرياً",
+    targetRoute: "/marketing/pharmacy",
+    features: ["نقطة بيع ومخزون دوائي", "المدينون والذمم (AR)", "الربط المحاسبي الآلي", "تطبيق PWA مستقل"],
+  },
+  pro_trader: {
+    subtitle: "تطبيق متكامل وسريع لإدارة المتاجر والتجار",
+    targetRoute: "/pro-trader",
+    features: ["8 وحدات تجارية متكاملة", "مبيعات ومشتريات ومخزون", "نسخ .BADR + QR", "تطبيق PWA مستقل"],
+  },
+  qat_farmer: {
+    subtitle: "منصة ذكية لإدارة مزارع القات والدورات الزراعية",
+    targetRoute: "/qat-farm",
+    features: ["دورات القات والمياه والمدخلات", "الديون والرهن والعمال", "قرف = 8 ربط + تقارير", "تطبيق PWA مستقل"],
+  },
+  civil_defense: {
+    subtitle: "منظومة البلاغات الميدانية والطوارئ والمنشآت الحيوية",
     targetRoute: "/marketing/civil-defense",
-    appRoute: "/civil-defense",
     features: ["بلاغات طوارئ + GPS فوري", "طابور Offline ومزامنة تلقائية", "دليل المنشآت الحيوية", "تطبيق PWA / APK مستقل"],
   },
-];
+};
+
+const PRODUCTS = APP_LIST.filter((app: AppDefinition) => app.key !== "tenant").map(
+  (app: AppDefinition) => {
+    const copy = PRODUCT_COPY[app.key] || {
+      subtitle: app.labelEn,
+      features: app.allowedModules.slice(0, 4),
+    };
+    const style = COLOR_STYLES[app.color] || COLOR_STYLES.gold;
+    return {
+      id: app.key,
+      emoji: app.emoji,
+      title: app.labelAr,
+      subtitle: copy.subtitle,
+      priceLabel:
+        copy.priceLabel ||
+        (app.price === 0
+          ? "مجاني — تطبيق طوارئ مستقل"
+          : `$${app.price} / شهر — 14 يوم تجريبي مجاني`),
+      borderCls: style.borderCls,
+      btnCls: style.btnCls,
+      targetRoute: copy.targetRoute || app.marketingPath,
+      appRoute: app.route,
+      features: copy.features,
+    };
+  }
+);
 
 export const MarketingHubPage: React.FC = () => {
   const navigate = useNavigate();

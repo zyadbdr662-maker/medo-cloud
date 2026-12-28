@@ -1,7 +1,13 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { CreditCard, CheckCircle2, ShieldCheck, Clock, Building2, UploadCloud, Image as ImageIcon, Smartphone, Wallet, Globe, Rocket, Crown, Building, Store, AlertTriangle, ArrowLeft } from "lucide-react";
-import { supabase } from "../lib/supabaseClient";
+import { sharedSupabaseClient as supabase } from "../lib/supabaseClient";
+import {
+  APP_REGISTRY,
+  type AppKey,
+  getAppByPlan,
+  getAppBySuite,
+} from "../config/appRegistry";
 import { SPECIALIZED_PLANS_CONFIG, SPECIALIZED_PLAN_ORDER, type SpecializedSuiteKey } from "../config/plans";
 
 interface ClientSubscriptionViewProps {
@@ -9,7 +15,7 @@ interface ClientSubscriptionViewProps {
   companyName: string;
   currentPlan: string;
   expiresAt: string;
-  entityType?: "tenant" | "pharmacy" | "pro_trader" | "qat_farmer" | "civil_defense";
+  entityType?: AppKey;
 }
 
 export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
@@ -20,17 +26,11 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
   entityType,
 }) => {
   const navigate = useNavigate();
-  const resolvedEntityType: "tenant" | "pharmacy" | "pro_trader" | "qat_farmer" | "civil_defense" =
-    entityType ||
-    (currentPlan.toLowerCase().startsWith("pharmacy")
-      ? "pharmacy"
-      : currentPlan.toLowerCase().includes("pro_trader")
-      ? "pro_trader"
-      : currentPlan.toLowerCase().includes("qat_farm")
-      ? "qat_farmer"
-      : currentPlan.toLowerCase().includes("civil_defense")
-      ? "civil_defense"
-      : "tenant");
+  const resolvedApp =
+    (entityType ? getAppBySuite(entityType) : null) ||
+    getAppByPlan(currentPlan) ||
+    APP_REGISTRY.tenant;
+  const resolvedEntityType: AppKey = resolvedApp.entityType;
   const [selectedPlan, setSelectedPlan] = useState<string>("PRO");
   const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -195,15 +195,11 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
 
   const plans = resolvedEntityType === "pharmacy" ? pharmacyPlans : generalPlans;
   const visibleSpecializedPlans =
-    resolvedEntityType === "pro_trader"
-      ? specializedPlans.filter((p) => p.id === "pro_trader_suite")
-      : resolvedEntityType === "qat_farmer"
-      ? specializedPlans.filter((p) => p.id === "qat_farming_suite")
-      : resolvedEntityType === "civil_defense"
-      ? specializedPlans.filter((p) => p.id === "civil_defense_suite")
+    resolvedEntityType === "tenant"
+      ? specializedPlans
       : resolvedEntityType === "pharmacy"
       ? []
-      : specializedPlans;
+      : specializedPlans.filter((p) => p.id === resolvedApp.planType);
 
   const convertToBase64 = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -426,12 +422,8 @@ export const ClientSubscriptionView: React.FC<ClientSubscriptionViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const suiteMap: Record<SpecializedSuiteKey, string> = {
-                      pro_trader_suite: "pro_trader",
-                      qat_farming_suite: "qat_farmer",
-                      civil_defense_suite: "civil_defense",
-                    };
-                    navigate(`/marketing/signup?suite=${suiteMap[suite.id]}&plan=${encodeURIComponent(suite.id)}`);
+                    const matchedApp = getAppByPlan(suite.id);
+                    navigate(`/marketing/signup?suite=${matchedApp?.suiteType || "tenant"}&plan=${encodeURIComponent(suite.id)}`);
                   }}
                   className={`w-full py-3 rounded-xl font-black text-sm transition flex items-center justify-center gap-2 cursor-pointer ${
                     isEmerald

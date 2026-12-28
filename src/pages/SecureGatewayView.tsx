@@ -1,9 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ShieldCheck, AlertTriangle, Lock, FileText, Clock, ArrowRight, XCircle } from "lucide-react";
-import { supabase } from "../lib/supabaseClient";
+import { sharedSupabaseClient as supabase } from "../lib/supabaseClient";
 import { isValidSecureToken } from "../utils/secureToken";
 import { resolveSharedLinkToken, SharedLinkRecord } from "../services/sharedLinksService";
+import {
+  buildEncryptedLink,
+  clearGeneralSessionKeys,
+  getAppBySuite,
+} from "../config/appRegistry";
 
 export const SecureGatewayView: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -57,18 +62,20 @@ export const SecureGatewayView: React.FC = () => {
       // 2. البحث عن رمز دخول المنشأة في جدول tenants ثم جدول subscriptions
       let matchedSlug: string | null = null;
       let matchedNameAr: string = "";
+      let matchedEntityType: string = "tenant";
       let resolvedIsActive: boolean | null = null;
 
       try {
         const { data: tenantRow, error: tenantErr } = await supabase
           .from("tenants")
-          .select("tenant_slug, name_ar, access_token, is_active")
+          .select("tenant_slug, name_ar, access_token, is_active, entity_type")
           .eq("access_token", token)
           .maybeSingle();
 
         if (!tenantErr && tenantRow?.tenant_slug) {
           matchedSlug = String(tenantRow.tenant_slug).trim().toLowerCase();
           matchedNameAr = tenantRow.name_ar || "";
+          matchedEntityType = String((tenantRow as any).entity_type || "tenant").trim().toLowerCase();
           if (typeof (tenantRow as any).is_active === "boolean") {
             resolvedIsActive = (tenantRow as any).is_active;
           }
@@ -165,6 +172,22 @@ export const SecureGatewayView: React.FC = () => {
       }
 
       if (matchedSlug && active) {
+        const matchedApp = getAppBySuite(matchedEntityType);
+        if (matchedApp && matchedApp.entityType !== "tenant") {
+          clearGeneralSessionKeys();
+          if (matchedNameAr && matchedNameAr.trim() !== matchedSlug) {
+            setTenantName(matchedNameAr.trim());
+          }
+          const urlBranch = (searchParams.get("branch") || "main").trim() || "main";
+          const suiteUrl = buildEncryptedLink(matchedApp.entityType, matchedSlug, urlBranch, token);
+          setStatus("REDIRECTING");
+          redirectTimer = setTimeout(() => {
+            if (!active) return;
+            navigate(suiteUrl, { replace: true });
+          }, 350);
+          return;
+        }
+
         try {
           localStorage.setItem("medo_active_tenant_slug", matchedSlug);
           localStorage.setItem("active_tenant", matchedSlug);

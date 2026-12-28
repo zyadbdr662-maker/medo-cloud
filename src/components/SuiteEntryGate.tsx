@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { APP_REGISTRY, getAppBySuite } from '../config/appRegistry';
 import {
   IndependentSuiteType,
-  SUITE_PRODUCT_META,
   signInIndependentSuite,
 } from '../services/suiteSignupService';
 
@@ -16,8 +16,8 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
   onAuthenticated,
 }) => {
   const navigate = useNavigate();
-  const meta = SUITE_PRODUCT_META[suiteType] || SUITE_PRODUCT_META.pro_trader;
-  const targetRoute = meta.targetRoute || '/pro-trader';
+  const meta = getAppBySuite(suiteType) || APP_REGISTRY.pro_trader;
+  const targetRoute = meta.route || APP_REGISTRY.pro_trader.route;
 
   const [mode, setMode] = useState<'choice' | 'login'>('choice');
   const [email, setEmail] = useState<string>('');
@@ -43,7 +43,7 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
       onAuthenticated(tenantSlug);
     }
     const route =
-      (selectedSuite && SUITE_PRODUCT_META[selectedSuite]?.targetRoute) || targetRoute;
+      (selectedSuite && getAppBySuite(selectedSuite)?.route) || targetRoute;
     navigate(route, { replace: true });
   };
 
@@ -79,7 +79,7 @@ export const SuiteEntryGate: React.FC<SuiteEntryGateProps> = ({
             {meta.labelAr}
           </h1>
           <p className="inline-block px-3 py-1 rounded-full bg-[#0A192F] border border-[#C9A227]/35 text-xs font-bold text-slate-200">
-            ${meta.priceUsd}/شهر - 14 يوم تجريبي بعد الاعتماد
+            ${meta.price}/شهر - 14 يوم تجريبي بعد الاعتماد
           </p>
         </div>
 

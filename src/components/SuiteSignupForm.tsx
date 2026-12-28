@@ -1,10 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { supabase } from '../lib/supabaseClient';
+import { sharedSupabaseClient as supabase } from '../lib/supabaseClient';
+import {
+  APP_LIST,
+  APP_REGISTRY,
+  getAppBySuite,
+  isPlanMatchingApp,
+} from '../config/appRegistry';
 import {
   createIndependentTenant,
   IndependentSuiteType,
-  SUITE_PRODUCT_META,
 } from '../services/suiteSignupService';
 
 interface DynamicPlanOption {
@@ -43,7 +48,7 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
 }) => {
   const navigate = useNavigate();
   const [selectedSuite, setSelectedSuite] = useState<IndependentSuiteType>(suiteType);
-  const meta = SUITE_PRODUCT_META[selectedSuite] || SUITE_PRODUCT_META.pro_trader;
+  const meta = getAppBySuite(selectedSuite) || APP_REGISTRY.pro_trader;
   const isQat = selectedSuite === 'qat_farmer';
   const [tenantName, setTenantName] = useState<string>('');
   const [ownerName, setOwnerName] = useState<string>('');
@@ -66,18 +71,18 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
 
   const [selectedPlan, setSelectedPlan] = useState<string>(() => {
     const cleanInit = (initialPlan || '').trim();
-    return cleanInit || (SUITE_PRODUCT_META[suiteType]?.defaultPlan || 'SHOP');
+    return cleanInit || (getAppBySuite(suiteType)?.planType || APP_REGISTRY.tenant.planType);
   });
   const [livePlans, setLivePlans] = useState<DynamicPlanOption[]>([]);
   const [plansLoadError, setPlansLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedSuite(suiteType);
-    const metaForSuite = SUITE_PRODUCT_META[suiteType] || SUITE_PRODUCT_META.pro_trader;
+    const metaForSuite = getAppBySuite(suiteType) || APP_REGISTRY.pro_trader;
     if (initialPlan && initialPlan.trim()) {
       setSelectedPlan(initialPlan.trim());
     } else {
-      setSelectedPlan(metaForSuite.defaultPlan);
+      setSelectedPlan(metaForSuite.planType);
     }
   }, [suiteType, initialPlan]);
 
@@ -125,27 +130,17 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
   }, []);
 
   const suitePlanOptions = useMemo(() => {
-    const filtered = livePlans.filter((p) => {
-      const lower = p.plan_type.toLowerCase();
-      if (selectedSuite === 'pharmacy') return lower.startsWith('pharmacy_');
-      if (selectedSuite === 'pro_trader') return lower === 'pro_trader_suite';
-      if (selectedSuite === 'qat_farmer') return lower === 'qat_farming_suite';
-      if (selectedSuite === 'civil_defense') return lower === 'civil_defense_suite';
-      return (
-        !lower.startsWith('pharmacy_') &&
-        lower !== 'pro_trader_suite' &&
-        lower !== 'qat_farming_suite' &&
-        lower !== 'civil_defense_suite'
-      );
-    });
+    const filtered = livePlans.filter((p) =>
+      isPlanMatchingApp(selectedSuite, p.plan_type)
+    );
     if (filtered.length > 0) return filtered;
     return [
       {
-        plan_type: meta.defaultPlan,
+        plan_type: meta.planType,
         name_ar: meta.labelAr,
-        price_usd: meta.priceUsd,
-        points_cost: 0,
-        modules_count: 0,
+        price_usd: meta.price,
+        points_cost: meta.points,
+        modules_count: meta.allowedModules.length,
       },
     ];
   }, [livePlans, selectedSuite, meta]);
@@ -249,7 +244,7 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
   };
 
   if (pendingApproval) {
-    const approvedMeta = SUITE_PRODUCT_META[pendingApproval.suiteType] || meta;
+    const approvedMeta = getAppBySuite(pendingApproval.suiteType) || meta;
     return (
       <div
         dir="rtl"
@@ -325,7 +320,7 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
                 طلب تسجيل منشأة جديدة — {meta.labelAr}
               </h1>
               <p className="text-xs text-slate-300 mt-0.5">
-                الباقة: <span className="font-mono text-[#C9A227]">{activePlanOption?.plan_type || selectedPlan}</span> • ${activePlanOption?.price_usd ?? meta.priceUsd}/شهر
+                الباقة: <span className="font-mono text-[#C9A227]">{activePlanOption?.plan_type || selectedPlan}</span> • ${activePlanOption?.price_usd ?? meta.price}/شهر
                 {activePlanOption && activePlanOption.points_cost > 0 ? ` • ${activePlanOption.points_cost.toLocaleString()} نقطة` : ''}
                 {' '}— 14 يوم تجريبي بعد الاعتماد
               </p>
@@ -362,15 +357,15 @@ export const SuiteSignupForm: React.FC<SuiteSignupFormProps> = ({
               onChange={(e) => {
                 const nextSuite = e.target.value as IndependentSuiteType;
                 setSelectedSuite(nextSuite);
-                setSelectedPlan(SUITE_PRODUCT_META[nextSuite]?.defaultPlan || 'SHOP');
+                setSelectedPlan(getAppBySuite(nextSuite)?.planType || APP_REGISTRY.tenant.planType);
               }}
               className="w-full bg-[#0A192F] border border-[#C9A227]/50 focus:border-[#C9A227] rounded-xl px-3.5 py-2.5 text-sm text-white font-bold focus:outline-none"
             >
-              <option value="tenant">🏢 منشأة عامة — النظام العام الكامل (SHOP → /)</option>
-              <option value="pharmacy">💊 نظام المنشأة / الصيدلية (pharmacy_SHOP → /pharmacy)</option>
-              <option value="pro_trader">🏪 نظام التاجر المحترف (pro_trader_suite → /pro-trader)</option>
-              <option value="qat_farmer">🌿 نظام مزارع القات (qat_farming_suite → /qat-farm)</option>
-              <option value="civil_defense">🛡️ الإنذار المدني (civil_defense_suite → /civil-defense)</option>
+              {APP_LIST.map((app) => (
+                <option key={app.key} value={app.suiteType}>
+                  {app.emoji} {app.labelAr} ({app.planType} → {app.route})
+                </option>
+              ))}
             </select>
           </div>
 

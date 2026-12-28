@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { Analytics } from "@vercel/analytics/react";
@@ -40,6 +40,34 @@ import MarketingCivilDefensePage from "./pages/marketing/MarketingCivilDefensePa
 import MarketingSignupPage from "./pages/marketing/MarketingSignupPage";
 import { UnauthorizedAccessView } from "./components/UnauthorizedAccessView";
 import { GlobalWindowControls } from "./components/ui/GlobalWindowControls";
+import { sharedSupabaseClient as supabase } from "./lib/supabaseClient";
+import {
+  APP_LIST,
+  AppDefinition,
+  buildEncryptedLink,
+  clearGeneralSessionKeys,
+  getAppByRoute,
+  getAppBySuite,
+} from "./config/appRegistry";
+
+const SPECIALIZED_ROUTE_COMPONENTS: Record<string, React.ReactNode> = {
+  pro_trader: <ProTraderPage />,
+  qat_farmer: <QatFarmPage />,
+  pharmacy: (
+    <PlanProvider defaultCompanyName="نظام المنشأة / الصيدلية">
+      <PharmacyAppPage />
+    </PlanProvider>
+  ),
+  civil_defense: (
+    <PlanProvider defaultCompanyName="الإنذار المدني">
+      <CivilDefenseAppPage />
+    </PlanProvider>
+  ),
+};
+
+const SPECIALIZED_ROUTES = APP_LIST.filter(
+  (app: AppDefinition) => app.key !== "tenant" && app.route && SPECIALIZED_ROUTE_COMPONENTS[app.key]
+);
 
 function getStoredTenantSlug(): string {
   if (typeof window === "undefined") return "";
@@ -56,12 +84,15 @@ function getStoredTenantSlug(): string {
   }
 }
 
+const isSpecializedAppPath = (pathname: string): boolean => {
+  const matched = getAppByRoute(pathname);
+  return Boolean(matched && matched.key !== "tenant");
+};
+
 const TokenRedirectGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const tokenParam = params.get("token")?.trim();
-
-  const hasTenantParam = Boolean(params.get("tenant")?.trim());
 
   if (
     tokenParam &&
@@ -69,7 +100,7 @@ const TokenRedirectGuard: React.FC<{ children: React.ReactNode }> = ({ children 
     location.pathname !== "/share" &&
     location.pathname !== "/files-vault" &&
     location.pathname !== "/files" &&
-    !(location.pathname.startsWith("/civil-defense") && hasTenantParam)
+    !isSpecializedAppPath(location.pathname)
   ) {
     return <Navigate to={`/gate${location.search}`} replace />;
   }
@@ -109,6 +140,13 @@ const ErpRoute: React.FC = () => {
   const storedSlug = getStoredTenantSlug();
   const resolvedSlug = tenantParam || storedSlug;
 
+  const [guardState, setGuardState] = useState<{
+    checking: boolean;
+    blockedApp: AppDefinition | null;
+    redirectUrl: string;
+    error: string | null;
+  }>({ checking: false, blockedApp: null, redirectUrl: "", error: null });
+
   // تمرير المعرّف لحظياً لـ App.tsx عبر history بدون إعادة تحميل إذا كان محفوظاً في التخزين المحلي
   if (typeof window !== "undefined" && !tenantParam && resolvedSlug) {
     window.history.replaceState(
@@ -119,23 +157,160 @@ const ErpRoute: React.FC = () => {
   }
 
   useEffect(() => {
-    if (typeof window === "undefined" || !resolvedSlug) return;
-    try {
-      localStorage.setItem("medo_active_tenant_slug", resolvedSlug);
-      localStorage.setItem("active_tenant", resolvedSlug);
-      localStorage.setItem("mdo_active_tenant", resolvedSlug);
-      sessionStorage.setItem("medo_tenant_session", resolvedSlug);
-    } catch {
-      // ignore storage errors
-    }
+    if (!resolvedSlug) return;
+    let active = true;
+    const verifyGeneralEntity = async () => {
+      setGuardState({ checking: true, blockedApp: null, redirectUrl: "", error: null });
+      try {
+        const { data, error } = await supabase
+          .from("tenants")
+          .select("entity_type, access_token")
+          .eq("tenant_slug", resolvedSlug.toLowerCase())
+          .maybeSingle();
+
+        if (!active) return;
+        if (error) {
+          setGuardState({
+            checking: false,
+            blockedApp: null,
+            redirectUrl: "",
+            error: `تعذر التحقق من نوع المنشأة: ${error.message}`,
+          });
+          return;
+        }
+
+        const rawEntity = String((data as any)?.entity_type || "tenant").trim().toLowerCase();
+        const appDef = getAppBySuite(rawEntity);
+        if (appDef && appDef.entityType !== "tenant") {
+          const token = String((data as any)?.access_token || "").trim();
+          const urlBranch = (searchParams.get("branch") || "main").trim() || "main";
+          const link = buildEncryptedLink(appDef.entityType, resolvedSlug, urlBranch, token);
+          setGuardState({
+            checking: false,
+            blockedApp: appDef,
+            redirectUrl: link,
+            error: null,
+          });
+          return;
+        }
+
+        try {
+          localStorage.setItem("medo_active_tenant_slug", resolvedSlug);
+          localStorage.setItem("active_tenant", resolvedSlug);
+          localStorage.setItem("mdo_active_tenant", resolvedSlug);
+          sessionStorage.setItem("medo_tenant_session", resolvedSlug);
+        } catch {
+          // ignore storage errors
+        }
+        setGuardState({ checking: false, blockedApp: null, redirectUrl: "", error: null });
+      } catch (err: any) {
+        if (!active) return;
+        setGuardState({
+          checking: false,
+          blockedApp: null,
+          redirectUrl: "",
+          error: err?.message || "تعذر التحقق من صلاحية الدخول للنظام العام",
+        });
+      }
+    };
+    void verifyGeneralEntity();
+
     const timer = setTimeout(() => {
       window.history.replaceState({}, "", "/erp");
     }, 350);
-    return () => clearTimeout(timer);
-  }, [resolvedSlug]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [resolvedSlug, searchParams]);
 
   if (!resolvedSlug) {
     return <Navigate to="/tenant" replace />;
+  }
+
+  if (guardState.checking) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen bg-[#0A192F] text-white flex items-center justify-center p-6 font-['Cairo','Tajawal',sans-serif]"
+      >
+        <div className="bg-[#112240] border border-[#C9A227]/40 rounded-2xl p-8 max-w-md w-full text-center space-y-3 shadow-2xl">
+          <div className="inline-block w-10 h-10 border-4 border-[#C9A227]/30 border-t-[#C9A227] rounded-full animate-spin" />
+          <p className="text-sm font-bold text-[#C9A227]">جاري التحقق من عزل المنشأة ونوع النظام...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (guardState.blockedApp) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen bg-[#0A192F] text-white flex items-center justify-center p-6 font-['Cairo','Tajawal',sans-serif]"
+      >
+        <div className="bg-[#112240] border-2 border-[#C9A227]/50 rounded-2xl p-8 max-w-lg w-full text-center space-y-5 shadow-2xl">
+          <div className="mx-auto w-16 h-16 rounded-2xl bg-[#0A192F] border border-[#C9A227] flex items-center justify-center text-3xl">
+            <span aria-hidden="true">{guardState.blockedApp.emoji}</span>
+          </div>
+          <h1 className="text-xl font-black text-[#C9A227]">
+            هذا الحساب مخصص لتطبيق {guardState.blockedApp.labelAr}
+          </h1>
+          <p className="text-sm text-slate-200 leading-relaxed">
+            افتح رابط تطبيقك المخصص أدناه. تم منع فتح النظام العام حفاظاً على عزل البيانات.
+          </p>
+          <div className="bg-[#0A192F] border border-[#C9A227]/30 rounded-xl p-3 font-mono text-[11px] text-[#C9A227] break-all" dir="ltr">
+            {guardState.redirectUrl}
+          </div>
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                clearGeneralSessionKeys();
+                window.location.assign(guardState.redirectUrl);
+              }}
+              className="w-full min-h-[48px] bg-[#C9A227] hover:bg-yellow-500 text-[#0A192F] font-black text-sm rounded-xl px-5 py-2.5 cursor-pointer"
+            >
+              فتح تطبيق {guardState.blockedApp.labelAr}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearGeneralSessionKeys();
+                window.location.assign("/marketing");
+              }}
+              className="w-full min-h-[46px] bg-[#0A192F] border border-[#C9A227]/40 hover:border-[#C9A227] text-slate-200 font-bold text-sm rounded-xl px-5 py-2.5 cursor-pointer"
+            >
+              العودة للموقع التسويقي
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (guardState.error) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen bg-[#0A192F] text-white flex items-center justify-center p-6 font-['Cairo','Tajawal',sans-serif]"
+      >
+        <div className="bg-[#112240] border-2 border-rose-500/50 rounded-2xl p-8 max-w-md w-full text-center space-y-4 shadow-2xl">
+          <div className="text-4xl" aria-hidden="true">⚠️</div>
+          <h2 className="text-lg font-black text-rose-300">تعذر التحقق من المنشأة</h2>
+          <p className="text-sm text-slate-200">{guardState.error}</p>
+          <button
+            type="button"
+            onClick={() => {
+              clearGeneralSessionKeys();
+              window.location.assign("/marketing");
+            }}
+            className="w-full min-h-[46px] bg-[#C9A227] text-[#0A192F] font-black text-sm rounded-xl px-5 py-2.5 cursor-pointer"
+          >
+            العودة للموقع التسويقي
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -170,7 +345,7 @@ const ErpTabRedirect: React.FC<{ tab: string }> = ({ tab }) => {
   return <Navigate to="/erp" replace />;
 };
 
-// حارس اعتراض الرابط المشفر قبل أن يصل إلى App.tsx
+// حارس اعتراض الرابط المشفر قبل أن يصل إلى App.tsx (مع السماح للتطبيقات المتخصصة بالتحقق من token بنفسها)
 if (typeof window !== "undefined") {
   const currentSearch = window.location.search;
   const currentPath = window.location.pathname;
@@ -181,7 +356,7 @@ if (typeof window !== "undefined") {
     currentPath !== "/share" &&
     currentPath !== "/files-vault" &&
     currentPath !== "/files" &&
-    !(currentPath.startsWith("/civil-defense") && currentSearch.includes("tenant="))
+    !isSpecializedAppPath(currentPath)
   ) {
     const searchObj = new URLSearchParams(currentSearch);
     const tokenParam = searchObj.get("token") || searchObj.get("access_token");
@@ -240,42 +415,17 @@ root.render(
               }
             />
             <Route path="/pos" element={<PosPage />} />
-            <Route
-              path="/pro-trader"
-              element={
-                <ModuleErrorBoundary moduleName="نظام التاجر المحترف">
-                  <ProTraderPage />
-                </ModuleErrorBoundary>
-              }
-            />
-            <Route
-              path="/qat-farm"
-              element={
-                <ModuleErrorBoundary moduleName="نظام مزارع القات">
-                  <QatFarmPage />
-                </ModuleErrorBoundary>
-              }
-            />
-            <Route
-              path="/pharmacy"
-              element={
-                <ModuleErrorBoundary moduleName="تطبيق الصيدلية والمنشأة">
-                  <PlanProvider defaultCompanyName="نظام المنشأة / الصيدلية">
-                    <PharmacyAppPage />
-                  </PlanProvider>
-                </ModuleErrorBoundary>
-              }
-            />
-            <Route
-              path="/civil-defense"
-              element={
-                <ModuleErrorBoundary moduleName="الإنذار المدني">
-                  <PlanProvider defaultCompanyName="الإنذار المدني">
-                    <CivilDefenseAppPage />
-                  </PlanProvider>
-                </ModuleErrorBoundary>
-              }
-            />
+            {SPECIALIZED_ROUTES.map((app) => (
+              <Route
+                key={app.key}
+                path={app.route}
+                element={
+                  <ModuleErrorBoundary moduleName={app.labelAr}>
+                    {SPECIALIZED_ROUTE_COMPONENTS[app.key]}
+                  </ModuleErrorBoundary>
+                }
+              />
+            ))}
             <Route path="/marketing" element={<MarketingHubPage />} />
             <Route path="/marketing/signup" element={<MarketingSignupPage />} />
             <Route path="/marketing/pharmacy" element={<MarketingPharmacyPage />} />
