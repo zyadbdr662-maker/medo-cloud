@@ -53,21 +53,113 @@ export const AdminGuard: React.FC<AdminGuardProps> = ({ children }) => {
     }
   }, []);
 
+  const [scrollPolicyConflict, setScrollPolicyConflict] = useState<string | null>(null);
+
   useEffect(() => {
     const styleId = 'medo-admin-scroll-fix';
-    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
-    if (!styleEl) {
-      styleEl = document.createElement('style');
+    const ownerToken = `admin-guard-${Math.random().toString(36).slice(2)}`;
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+
+    const canonicalCss = `
+      html:not([data-admin-modal-locked="1"]) { overflow-y: auto !important; overflow-x: hidden !important; height: auto !important; -webkit-overflow-scrolling: touch; }
+      html[data-admin-modal-locked="1"] { overflow-y: hidden !important; overflow-x: hidden !important; }
+      body { overflow-x: visible; height: auto !important; min-height: 100vh; }
+      body:not([data-admin-modal-locked="1"]) { overflow-y: visible !important; }
+      body[data-admin-modal-locked="1"] { overflow: hidden !important; }
+      #root { overflow: visible !important; height: auto !important; min-height: 100vh; }
+    `;
+    const normalizeCss = (raw: string | null | undefined) =>
+      String(raw || '').replace(/\s+/g, ' ').trim();
+
+    const prevHtmlTouch = {
+      val: htmlEl.style.getPropertyValue('touch-action'),
+      prio: htmlEl.style.getPropertyPriority('touch-action'),
+    };
+    const prevBodyTouch = {
+      val: bodyEl.style.getPropertyValue('touch-action'),
+      prio: bodyEl.style.getPropertyPriority('touch-action'),
+    };
+    const prevHtmlLockedAttr = htmlEl.getAttribute('data-admin-modal-locked');
+    const prevBodyLockedAttr = bodyEl.getAttribute('data-admin-modal-locked');
+
+    const applyModalLockState = () => {
+      const hasOpenModal = document.querySelectorAll('[aria-modal="true"]').length > 0;
+      const bodyInlineLocked =
+        bodyEl.style.overflow === 'hidden' || bodyEl.style.overflowY === 'hidden';
+      const shouldLock = hasOpenModal || bodyInlineLocked;
+
+      if (shouldLock) {
+        if (htmlEl.getAttribute('data-admin-modal-locked') !== '1') {
+          htmlEl.setAttribute('data-admin-modal-locked', '1');
+        }
+        if (bodyEl.getAttribute('data-admin-modal-locked') !== '1') {
+          bodyEl.setAttribute('data-admin-modal-locked', '1');
+        }
+      } else {
+        if (htmlEl.hasAttribute('data-admin-modal-locked')) {
+          htmlEl.removeAttribute('data-admin-modal-locked');
+        }
+        if (bodyEl.hasAttribute('data-admin-modal-locked')) {
+          bodyEl.removeAttribute('data-admin-modal-locked');
+        }
+      }
+    };
+
+    let rafId: number | null = null;
+    const scheduleLockSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        applyModalLockState();
+      });
+    };
+
+    const existingStyle = document.getElementById(styleId) as HTMLStyleElement | null;
+    let createdByThisMount = false;
+    let policyConflictDetected = false;
+
+    if (!existingStyle) {
+      const styleEl = document.createElement('style');
       styleEl.id = styleId;
-      styleEl.textContent = `
-        #root { overflow-y: visible !important; height: auto !important; min-height: 100vh; }
-        html, body { overflow-y: auto !important; height: auto !important; -webkit-overflow-scrolling: touch; }
-      `;
+      styleEl.dataset.owner = ownerToken;
+      styleEl.textContent = canonicalCss;
       document.head.appendChild(styleEl);
+      createdByThisMount = true;
+      setScrollPolicyConflict(null);
+    } else {
+      const existingOwner = String(existingStyle.dataset.owner || '').trim();
+      const matchesPolicy = normalizeCss(existingStyle.textContent) === normalizeCss(canonicalCss);
+      const hasKnownOwner = existingOwner.startsWith('admin-guard-');
+
+      if (matchesPolicy && hasKnownOwner) {
+        setScrollPolicyConflict(null);
+      } else {
+        policyConflictDetected = true;
+        const msg =
+          !matchesPolicy && !hasKnownOwner
+            ? `تعارض في #${styleId}: العنصر موجود مسبقاً بمحتوى مختلف وملكية غير معروفة — أُوقفت الخطوة ولم يتم استبداله أو حذفه.`
+            : !matchesPolicy
+              ? `تعارض في #${styleId}: العنصر موجود مسبقاً بسياسة قديمة مختلفة عن السياسة الجديدة — أُوقفت الخطوة ولم يتم استبداله أو حذفه.`
+              : `تعارض في #${styleId}: المحتوى مطابق لكن الملكية (dataset.owner) غير معروفة — أُوقفت الخطوة ولم يتم استبداله أو حذفه.`;
+        console.error(msg, { existingOwner: existingOwner || null, matchesPolicy });
+        setScrollPolicyConflict(msg);
+      }
     }
-    document.documentElement.style.touchAction = 'pan-y';
-    document.body.style.touchAction = 'pan-y';
-    document.body.style.overflow = '';
+
+    let domObserver: MutationObserver | null = null;
+    if (!policyConflictDetected) {
+      applyModalLockState();
+      domObserver = new MutationObserver(scheduleLockSync);
+      domObserver.observe(bodyEl, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['aria-modal', 'style'],
+      });
+      htmlEl.style.setProperty('touch-action', 'pan-y');
+      bodyEl.style.setProperty('touch-action', 'pan-y');
+    }
 
     // تطبيق ثيم بوابة المالك وعزل جلسات التطبيقات الأخرى فور دخول /admin
     applyAdminTheme(getStoredAdminTheme());
@@ -83,13 +175,43 @@ export const AdminGuard: React.FC<AdminGuardProps> = ({ children }) => {
       }
     });
 
+    const restoreTouch = (el: HTMLElement, prev: { val: string; prio: string }) => {
+      if (prev.val) {
+        el.style.setProperty('touch-action', prev.val, prev.prio);
+      } else {
+        el.style.removeProperty('touch-action');
+      }
+    };
+
+    const restoreAttr = (el: HTMLElement, attr: string, prev: string | null) => {
+      if (prev !== null) {
+        el.setAttribute(attr, prev);
+      } else {
+        el.removeAttribute(attr);
+      }
+    };
+
     return () => {
       subscription.subscription.unsubscribe();
-      const existing = document.getElementById(styleId);
-      if (existing) existing.remove();
-      document.documentElement.style.touchAction = '';
-      document.body.style.touchAction = '';
-      document.body.style.overflow = '';
+      if (domObserver) {
+        domObserver.disconnect();
+      }
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (createdByThisMount) {
+        const current = document.getElementById(styleId);
+        if (current && current.dataset.owner === ownerToken) {
+          current.remove();
+        }
+      }
+      if (!policyConflictDetected) {
+        restoreAttr(htmlEl, 'data-admin-modal-locked', prevHtmlLockedAttr);
+        restoreAttr(bodyEl, 'data-admin-modal-locked', prevBodyLockedAttr);
+        restoreTouch(htmlEl, prevHtmlTouch);
+        restoreTouch(bodyEl, prevBodyTouch);
+      }
     };
   }, [verifySession]);
 
@@ -118,14 +240,33 @@ export const AdminGuard: React.FC<AdminGuardProps> = ({ children }) => {
     );
   }
 
+  const conflictBanner = scrollPolicyConflict ? (
+    <div
+      dir="rtl"
+      role="alert"
+      className="w-full border-b px-4 py-2.5 text-xs font-bold flex items-center gap-2"
+      style={{
+        backgroundColor: 'rgba(127, 29, 29, 0.92)',
+        borderColor: 'rgba(248, 113, 113, 0.5)',
+        color: '#FEE2E2',
+      }}
+    >
+      <ShieldAlert className="h-4 w-4 shrink-0 text-red-300" />
+      <span>{scrollPolicyConflict}</span>
+    </div>
+  ) : null;
+
   // 1) غير مسجّل الدخول → بوابة الدخول
   if (!snapshot.authenticated) {
     return (
-      <AdminMFAGate
-        sessionSnapshot={snapshot}
-        onVerified={verifySession}
-        onSessionRefresh={verifySession}
-      />
+      <>
+        {conflictBanner}
+        <AdminMFAGate
+          sessionSnapshot={snapshot}
+          onVerified={verifySession}
+          onSessionRefresh={verifySession}
+        />
+      </>
     );
   }
 
@@ -192,15 +333,23 @@ export const AdminGuard: React.FC<AdminGuardProps> = ({ children }) => {
   // 3) SUPER_ADMIN لكن لم يجتز aal2 → بوابة MFA الإلزامية (صفر محتوى قبل التحقق)
   if (!snapshot.mfa.isAal2) {
     return (
-      <AdminMFAGate
-        sessionSnapshot={snapshot}
-        onVerified={verifySession}
-        onSessionRefresh={verifySession}
-      />
+      <>
+        {conflictBanner}
+        <AdminMFAGate
+          sessionSnapshot={snapshot}
+          onVerified={verifySession}
+          onSessionRefresh={verifySession}
+        />
+      </>
     );
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {conflictBanner}
+      {children}
+    </>
+  );
 };
 
 export default AdminGuard;
