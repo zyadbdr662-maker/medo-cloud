@@ -54,6 +54,21 @@ export const AdminGuard: React.FC<AdminGuardProps> = ({ children }) => {
   }, []);
 
   useEffect(() => {
+    const styleId = 'medo-admin-scroll-fix';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      styleEl.textContent = `
+        #root { overflow-y: visible !important; height: auto !important; min-height: 100vh; }
+        html, body { overflow-y: auto !important; height: auto !important; -webkit-overflow-scrolling: touch; }
+      `;
+      document.head.appendChild(styleEl);
+    }
+    document.documentElement.style.touchAction = 'pan-y';
+    document.body.style.touchAction = 'pan-y';
+    document.body.style.overflow = '';
+
     // تطبيق ثيم بوابة المالك وعزل جلسات التطبيقات الأخرى فور دخول /admin
     applyAdminTheme(getStoredAdminTheme());
     clearOtherAppSessions();
@@ -70,6 +85,11 @@ export const AdminGuard: React.FC<AdminGuardProps> = ({ children }) => {
 
     return () => {
       subscription.subscription.unsubscribe();
+      const existing = document.getElementById(styleId);
+      if (existing) existing.remove();
+      document.documentElement.style.touchAction = '';
+      document.body.style.touchAction = '';
+      document.body.style.overflow = '';
     };
   }, [verifySession]);
 
