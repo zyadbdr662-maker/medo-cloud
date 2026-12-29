@@ -146,22 +146,38 @@ const ErpRoute: React.FC = () => {
     blockedApp: AppDefinition | null;
     redirectUrl: string;
     error: string | null;
-  }>({ checking: false, blockedApp: null, redirectUrl: "", error: null });
+  }>({ checking: Boolean(resolvedSlug), blockedApp: null, redirectUrl: "", error: null });
 
-  // تمرير المعرّف لحظياً لـ App.tsx عبر history بدون إعادة تحميل إذا كان محفوظاً في التخزين المحلي
+  // الإبقاء على ?tenant= في الرابط (أو استعادته من التخزين المحلي) ليقرأه App.tsx ويبقى محفوظاً عند التحديث
   if (typeof window !== "undefined" && !tenantParam && resolvedSlug) {
+    const nextParams = new URLSearchParams(location.search);
+    nextParams.set("tenant", resolvedSlug);
     window.history.replaceState(
       {},
       "",
-      `${location.pathname}?tenant=${encodeURIComponent(resolvedSlug)}`
+      `${location.pathname}?${nextParams.toString()}`
     );
   }
 
   useEffect(() => {
     if (!resolvedSlug) return;
     let active = true;
+    if (!new URLSearchParams(window.location.search).get("tenant")) {
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.set("tenant", resolvedSlug);
+      window.history.replaceState(
+        {},
+        "",
+        `${window.location.pathname}?${nextParams.toString()}`
+      );
+    }
     const verifyGeneralEntity = async () => {
-      setGuardState({ checking: true, blockedApp: null, redirectUrl: "", error: null });
+      setGuardState((prev) => ({
+        checking: true,
+        blockedApp: prev.blockedApp,
+        redirectUrl: prev.redirectUrl,
+        error: null,
+      }));
       try {
         const { data, error } = await supabase
           .from("tenants")
@@ -216,12 +232,8 @@ const ErpRoute: React.FC = () => {
     };
     void verifyGeneralEntity();
 
-    const timer = setTimeout(() => {
-      window.history.replaceState({}, "", "/erp");
-    }, 350);
     return () => {
       active = false;
-      clearTimeout(timer);
     };
   }, [resolvedSlug, searchParams]);
 
