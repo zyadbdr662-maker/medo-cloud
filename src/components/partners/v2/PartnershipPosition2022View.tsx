@@ -715,12 +715,21 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
                   <th className="py-2.5 px-4 font-bold">رأس المال</th>
                   <th className="py-2.5 px-4 font-bold">المسحوبات / السحب</th>
                   <th className="py-2.5 px-4 font-bold">السداد</th>
-                  <th className="py-2.5 px-4 font-bold">الصافي المعتمد</th>
+                  <th className="py-2.5 px-4 font-bold">الأرباح / الراتب</th>
+                  <th className="py-2.5 px-4 font-bold">الصافي (له/عليه)</th>
                   <th className="py-2.5 px-4 font-bold print:hidden">كشف الحساب</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1E3A8A]/30">
                 {APPROVED_2022_PARTNERS.map((p) => {
+                  const live = accountsMap[p.name];
+                  const capital = live ? live.totals.capital : p.capital;
+                  const withdrawals = live ? live.totals.withdrawals : p.withdrawals;
+                  const repayments = live ? live.totals.repayments : p.repayments;
+                  const profitsAndBal = live
+                    ? live.totals.profits + live.totals.openingBalance
+                    : p.openingShopBalance;
+                  const netBalance = live ? live.totals.netBalance : p.approvedNetBalance;
                   const isSelected = selectedPartner === p.name;
                   return (
                     <tr
@@ -730,28 +739,25 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
                       <td className="py-3 px-4 font-bold text-white">
                         <div>{p.name}</div>
                         <div className="text-[11px] text-slate-400 font-normal">
-                          {p.accountName} ({p.accountCode})
+                          {live?.accountName || p.accountName} ({live?.accountCode || p.accountCode})
                         </div>
                       </td>
                       <td className="py-3 px-4 tabular-nums font-mono text-emerald-300">
-                        {formatYER(p.capital)}
+                        {formatYER(capital)}
                       </td>
                       <td className="py-3 px-4 tabular-nums font-mono text-rose-300">
-                        <div>{formatYER(p.withdrawals)}</div>
-                        <div className="text-[11px] text-slate-400 font-sans">
-                          {p.withdrawalsNote}
-                        </div>
+                        {formatYER(withdrawals)}
                       </td>
                       <td className="py-3 px-4 tabular-nums font-mono text-sky-300">
-                        <div>{formatYER(p.repayments)}</div>
-                        <div className="text-[11px] text-slate-400 font-sans">
-                          {p.repaymentsNote}
-                        </div>
+                        {formatYER(repayments)}
+                      </td>
+                      <td className="py-3 px-4 tabular-nums font-mono text-amber-300">
+                        {formatYER(profitsAndBal)}
                       </td>
                       <td className="py-3 px-4 tabular-nums font-mono font-black text-[#C9A227]">
-                        <div>{formatYER(p.approvedNetBalance)}</div>
+                        <div>{formatYER(netBalance)}</div>
                         <div className="text-[11px] text-emerald-300 font-sans font-bold">
-                          {p.approvedNetNote}
+                          {netBalance >= 0 ? "له" : "عليه"}
                         </div>
                       </td>
                       <td className="py-3 px-4 print:hidden">
@@ -773,21 +779,43 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
                 <tr className="bg-[#0A192F] font-black text-[#C9A227]">
                   <td className="py-3 px-4">الإجمالي</td>
                   <td className="py-3 px-4 tabular-nums font-mono">
-                    {formatYER(totalPartnerCapital)}
+                    {formatYER(
+                      APPROVED_2022_PARTNERS.reduce(
+                        (s, p) => s + (accountsMap[p.name]?.totals.capital ?? p.capital),
+                        0
+                      )
+                    )}
                   </td>
                   <td className="py-3 px-4 tabular-nums font-mono text-rose-300">
                     {formatYER(
-                      APPROVED_2022_PARTNERS.reduce((s, p) => s + p.withdrawals, 0)
+                      APPROVED_2022_PARTNERS.reduce(
+                        (s, p) => s + (accountsMap[p.name]?.totals.withdrawals ?? p.withdrawals),
+                        0
+                      )
                     )}
                   </td>
                   <td className="py-3 px-4 tabular-nums font-mono text-sky-300">
                     {formatYER(
-                      APPROVED_2022_PARTNERS.reduce((s, p) => s + p.repayments, 0)
+                      APPROVED_2022_PARTNERS.reduce(
+                        (s, p) => s + (accountsMap[p.name]?.totals.repayments ?? p.repayments),
+                        0
+                      )
+                    )}
+                  </td>
+                  <td className="py-3 px-4 tabular-nums font-mono text-amber-300">
+                    {formatYER(
+                      APPROVED_2022_PARTNERS.reduce((s, p) => {
+                        const live = accountsMap[p.name];
+                        return s + (live ? live.totals.profits + live.totals.openingBalance : p.openingShopBalance);
+                      }, 0)
                     )}
                   </td>
                   <td className="py-3 px-4 tabular-nums font-mono">
                     {formatYER(
-                      APPROVED_2022_PARTNERS.reduce((s, p) => s + p.approvedNetBalance, 0)
+                      APPROVED_2022_PARTNERS.reduce(
+                        (s, p) => s + (accountsMap[p.name]?.totals.netBalance ?? p.approvedNetBalance),
+                        0
+                      )
                     )}
                   </td>
                   <td className="print:hidden" />
@@ -797,13 +825,7 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
           </div>
           <div className="px-5 py-3 bg-[#0A192F]/80 border-t border-[#1E3A8A]/40 text-xs text-slate-300 space-y-1">
             <p>
-              • ملاحظة محاسبية: مبلغ السداد <strong className="text-sky-300">1,975,667.00 ر.ي</strong>{" "}
-              هو ما سدده <strong>علي سعد</strong> للمحل (دائن لعلي — يزيد مستحقاته).
-            </p>
-            <p>
-              • فرق تسوية لبدر عايض: مجموع قيود رأس المال ({formatYER(1666666.67)}) + رصيد عند المحل
-              ({formatYER(302534.0)}) = {formatYER(1969200.67)} ر.ي، بينما الصافي المعتمد المعروض هو{" "}
-              {formatYER(2002534.0)} ر.ي (فرق تقريب {formatYER(33333.33)} ر.ي عن الحصة السابقة).
+              • مصدر الأرقام: يقرأ الجدول أعلاه مباشرة من <code className="font-mono text-[#C9A227]">partner_current_account_entries</code> عبر <code className="font-mono text-[#C9A227]">getPartnerCurrentAccount(activeSlug, partnerName, 2022)</code>.
             </p>
           </div>
         </section>
