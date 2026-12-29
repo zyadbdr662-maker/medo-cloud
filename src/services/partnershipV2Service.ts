@@ -2147,26 +2147,29 @@ export async function syncApproved2022PartnerCurrentAccounts(
     }))
   );
 
-  // منع التكرار: فحص المراجع الموجودة لهذه المنشأة وسنة 2022 قبل الإدراج
-  const { data: existingRows, error: exErr } = await sharedSupabaseClient
-    .from("partner_current_account_entries")
-    .select("reference_id")
-    .eq("tenant_slug", cleanSlug)
-    .eq("fiscal_year", 2022);
+  // منع التكرار: حذف القيود القديمة لكل شريك (tenant_slug + fiscal_year + partner_name) قبل الإدراج
+  for (const partner of APPROVED_2022_PARTNERS) {
+    const { error: delErr } = await sharedSupabaseClient
+      .from("partner_current_account_entries")
+      .delete()
+      .eq("tenant_slug", cleanSlug)
+      .eq("fiscal_year", 2022)
+      .eq("partner_name", partner.name);
 
-  if (exErr) {
-    throw new Error(formatPartnershipError("تعذر قراءة قيود جاري الشركاء", exErr));
+    if (delErr) {
+      throw new Error(
+        formatPartnershipError(
+          `تعذر حذف القيود القديمة للشريك (${partner.name}) قبل الترحيل`,
+          delErr
+        )
+      );
+    }
   }
 
-  const existingRefs = new Set(
-    (existingRows || []).map((r: any) => String(r.reference_id || ""))
-  );
-  const newRows = entryRows.filter((row) => !existingRefs.has(row.reference_id));
-
-  if (newRows.length > 0) {
+  if (entryRows.length > 0) {
     const { error: insErr } = await sharedSupabaseClient
       .from("partner_current_account_entries")
-      .insert(newRows);
+      .insert(entryRows);
 
     if (insErr) {
       throw new Error(formatPartnershipError("تعذر ترحيل قيود جاري الشركاء", insErr));
@@ -2175,7 +2178,7 @@ export async function syncApproved2022PartnerCurrentAccounts(
 
   return {
     syncedAccounts: accountRows.length,
-    syncedEntries: newRows.length,
+    syncedEntries: entryRows.length,
   };
 }
 
