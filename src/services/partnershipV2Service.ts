@@ -1677,3 +1677,496 @@ export function buildPartnerMessageText(
   lines.push(`إدارة ${companyName}`);
   return lines.join("\n");
 }
+
+// ============================================================================
+// حساب جاري الشريك (Partner Current Account) — القيد المزدوج (مدين = دائن)
+// ============================================================================
+
+export type PartnerCurrentEntryType =
+  | "CAPITAL"
+  | "WITHDRAWAL"
+  | "TRANSFER"
+  | "REPAYMENT"
+  | "PROFIT"
+  | "OPENING_BALANCE";
+
+export interface PartnerCurrentAccountLine {
+  id: string;
+  entry_date: string;
+  entry_type: PartnerCurrentEntryType;
+  description: string;
+  counter_account: string;
+  debit: number;
+  credit: number;
+  running_balance: number; // موجب = له (دائن)، سالب = عليه (مدين)
+}
+
+export interface PartnerCurrentAccountResult {
+  partnerName: string;
+  accountName: string;
+  accountCode: string;
+  fiscalYear: number;
+  lines: PartnerCurrentAccountLine[];
+  totals: {
+    capital: number;
+    withdrawals: number;
+    transfers: number;
+    repayments: number;
+    profits: number;
+    openingBalance: number;
+    totalDebit: number;
+    totalCredit: number;
+    netBalance: number;
+  };
+  source: "partner_current_account_entries" | "combined_partnership_tables" | "approved_2022_baseline";
+}
+
+export const APPROVED_2022_PERIOD = {
+  fiscalYear: 2022,
+  startDate: "2022-02-01",
+  endDate: "2023-01-31",
+  label: "السنة المالية الأولى (01-02-2022 حتى 31-01-2023)",
+} as const;
+
+export const APPROVED_2022_INCOME = [
+  { label: "المبيعات", amount: 19271937.44 },
+  { label: "مردود المبيعات", amount: 74400.0 },
+  { label: "صافي المبيعات", amount: 19197537.44, isSubtotal: true },
+  { label: "المشتريات", amount: 20012177.06 },
+  { label: "مردود المشتريات", amount: 3297960.0 },
+  { label: "بضاعة أول المدة", amount: 2100000.0 },
+  { label: "بضاعة آخر المدة", amount: 5319855.2 },
+  { label: "تكلفة المبيعات (COGS)", amount: 13494361.86, isSubtotal: true },
+  { label: "إجمالي الربح", amount: 5703175.58, isSubtotal: true },
+  { label: "المصروفات التشغيلية", amount: 2553700.0 },
+  { label: "الربح قبل الراتب", amount: 3149475.58, isSubtotal: true },
+  { label: "راتب بدر", amount: 1100000.0 },
+  { label: "الربح بعد الراتب", amount: 2049475.58, isSubtotal: true },
+  { label: "مكافأة الإدارة 10%", amount: 204947.56 },
+  { label: "صافي الربح النهائي", amount: 1844528.02, isTotal: true },
+] as const;
+
+export const APPROVED_2022_BALANCE_SHEET = {
+  assets: [
+    { label: "النقدية", amount: 42481.85 },
+    { label: "المدينون (عملاء)", amount: 2661420.8 },
+    { label: "المخزون", amount: 5319855.2 },
+    { label: "الديكور", amount: 2800000.0 },
+  ],
+  liabilitiesAndEquity: [
+    { label: "الدائنون (موردون)", amount: 2975254.0 },
+    { label: "دين لبدر", amount: 450000.0 },
+    { label: "رأس المال", amount: 5000000.0 },
+    { label: "الأرباح المحتجزة", amount: 2398503.85 },
+  ],
+  totalAssets: 10823757.85,
+  totalLiabilitiesAndEquity: 10823757.85,
+} as const;
+
+export interface Approved2022PartnerSpec {
+  name: string;
+  accountName: string;
+  accountCode: string;
+  capital: number;
+  withdrawals: number;
+  withdrawalsNote: string;
+  repayments: number;
+  repaymentsNote: string;
+  openingShopBalance: number;
+  approvedNetBalance: number;
+  approvedNetNote: string;
+  entries: Array<Omit<PartnerCurrentAccountLine, "running_balance">>;
+}
+
+export const APPROVED_2022_PARTNERS: Approved2022PartnerSpec[] = [
+  {
+    name: "بدر عايض",
+    accountName: "بدر عايض - حساب جاري",
+    accountCode: "2201-01",
+    capital: 1666666.67,
+    withdrawals: 0,
+    withdrawalsNote: "لا توجد مسحوبات",
+    repayments: 0,
+    repaymentsNote: "لا يوجد سداد",
+    openingShopBalance: 302534.0,
+    approvedNetBalance: 2002534.0,
+    approvedNetNote: "له (شامل 302,534 رصيد عند المحل)",
+    entries: [
+      {
+        id: "FY2022-CAP-BADR",
+        entry_date: "2022-02-01",
+        entry_type: "CAPITAL",
+        description: "إيداع حصة رأس المال التأسيسي (1/3)",
+        counter_account: "الصندوق / الأصول التأسيسية",
+        debit: 0,
+        credit: 1666666.67,
+      },
+      {
+        id: "FY2022-BAL-BADR",
+        entry_date: "2023-01-31",
+        entry_type: "OPENING_BALANCE",
+        description: "رصيد عند المحل (مستحقات لبدر)",
+        counter_account: "جاري المحل / الأرصدة الدائنة",
+        debit: 0,
+        credit: 302534.0,
+      },
+    ],
+  },
+  {
+    name: "صالح يحي",
+    accountName: "صالح يحي - حساب جاري",
+    accountCode: "2201-02",
+    capital: 1666666.67,
+    withdrawals: 129500.0,
+    withdrawalsNote: "نقد + تحويلات",
+    repayments: 0,
+    repaymentsNote: "لا يوجد سداد",
+    openingShopBalance: 0,
+    approvedNetBalance: 1537166.67,
+    approvedNetNote: "له",
+    entries: [
+      {
+        id: "FY2022-CAP-SALEH",
+        entry_date: "2022-02-01",
+        entry_type: "CAPITAL",
+        description: "إيداع حصة رأس المال التأسيسي (1/3)",
+        counter_account: "الصندوق / الأصول التأسيسية",
+        debit: 0,
+        credit: 1666666.67,
+      },
+      {
+        id: "FY2022-WD-SALEH",
+        entry_date: "2022-09-30",
+        entry_type: "WITHDRAWAL",
+        description: "مسحوبات نقدية وتحويلات خلال سنة 2022",
+        counter_account: "الصندوق / البنك",
+        debit: 129500.0,
+        credit: 0,
+      },
+    ],
+  },
+  {
+    name: "علي سعد",
+    accountName: "علي سعد - حساب جاري",
+    accountCode: "2201-03",
+    capital: 1666666.66,
+    withdrawals: 328966.0,
+    withdrawalsNote: "بضاعة",
+    repayments: 1975667.0,
+    repaymentsNote: "سدده علي للمحل (يزيد مستحقاته)",
+    openingShopBalance: 0,
+    approvedNetBalance: 3313367.66,
+    approvedNetNote: "له",
+    entries: [
+      {
+        id: "FY2022-CAP-ALI",
+        entry_date: "2022-02-01",
+        entry_type: "CAPITAL",
+        description: "إيداع حصة رأس المال التأسيسي (1/3)",
+        counter_account: "الصندوق / الأصول التأسيسية",
+        debit: 0,
+        credit: 1666666.66,
+      },
+      {
+        id: "FY2022-WD-ALI",
+        entry_date: "2022-10-15",
+        entry_type: "WITHDRAWAL",
+        description: "مسحوبات عينية (بضاعة) خلال سنة 2022",
+        counter_account: "المخزون",
+        debit: 328966.0,
+        credit: 0,
+      },
+      {
+        id: "FY2022-REP-ALI",
+        entry_date: "2022-12-31",
+        entry_type: "REPAYMENT",
+        description: "سداد دفعات للمحل من علي سعد (دائن لعلي — يزيد مستحقاته)",
+        counter_account: "الصندوق / البنك",
+        debit: 0,
+        credit: 1975667.0,
+      },
+    ],
+  },
+];
+
+function computePartnerCurrentTotals(
+  rawLines: Array<Omit<PartnerCurrentAccountLine, "running_balance">>
+): {
+  lines: PartnerCurrentAccountLine[];
+  totals: PartnerCurrentAccountResult["totals"];
+} {
+  const sorted = [...rawLines].sort((a, b) => a.entry_date.localeCompare(b.entry_date));
+  let running = 0;
+  const totals: PartnerCurrentAccountResult["totals"] = {
+    capital: 0,
+    withdrawals: 0,
+    transfers: 0,
+    repayments: 0,
+    profits: 0,
+    openingBalance: 0,
+    totalDebit: 0,
+    totalCredit: 0,
+    netBalance: 0,
+  };
+
+  const lines: PartnerCurrentAccountLine[] = sorted.map((line) => {
+    const debit = Number(line.debit || 0);
+    const credit = Number(line.credit || 0);
+    running = +(running + credit - debit).toFixed(2);
+    totals.totalDebit = +(totals.totalDebit + debit).toFixed(2);
+    totals.totalCredit = +(totals.totalCredit + credit).toFixed(2);
+
+    switch (line.entry_type) {
+      case "CAPITAL":
+        totals.capital = +(totals.capital + credit - debit).toFixed(2);
+        break;
+      case "WITHDRAWAL":
+        totals.withdrawals = +(totals.withdrawals + debit - credit).toFixed(2);
+        break;
+      case "TRANSFER":
+        totals.transfers = +(totals.transfers + credit - debit).toFixed(2);
+        break;
+      case "REPAYMENT":
+        totals.repayments = +(totals.repayments + credit - debit).toFixed(2);
+        break;
+      case "PROFIT":
+        totals.profits = +(totals.profits + credit - debit).toFixed(2);
+        break;
+      case "OPENING_BALANCE":
+        totals.openingBalance = +(totals.openingBalance + credit - debit).toFixed(2);
+        break;
+    }
+
+    return {
+      ...line,
+      debit,
+      credit,
+      running_balance: running,
+    };
+  });
+
+  totals.netBalance = running;
+  return { lines, totals };
+}
+
+/**
+ * استرجاع كشف حساب جاري الشريك لسنة مالية محددة مع عزل صارم عبر tenant_slug.
+ * الأولوية:
+ * 1) جدول partner_current_account_entries في Supabase
+ * 2) جداول الشراكة القائمة (capital_entries + withdrawals + profit_shares)
+ * 3) الكشف المعتمد لسنة 2022 في حال عدم بذر الجداول بعد
+ */
+export async function getPartnerCurrentAccount(
+  activeSlug: string,
+  partnerName: string,
+  fiscalYear: number
+): Promise<PartnerCurrentAccountResult> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const cleanPartner = String(partnerName || "").trim();
+  const spec = APPROVED_2022_PARTNERS.find((p) => p.name === cleanPartner);
+  const accountName = spec?.accountName || `${cleanPartner} - حساب جاري`;
+  const accountCode = spec?.accountCode || "2201-00";
+
+  // 1. القراءة من جدول حركات جاري الشريك
+  try {
+    const { data: ledgerRows, error: ledgerErr } = await sharedSupabaseClient
+      .from("partner_current_account_entries")
+      .select("*")
+      .eq("tenant_slug", cleanSlug)
+      .eq("fiscal_year", fiscalYear)
+      .eq("partner_name", cleanPartner)
+      .order("entry_date", { ascending: true });
+
+    if (!ledgerErr && Array.isArray(ledgerRows) && ledgerRows.length > 0) {
+      const raw: Array<Omit<PartnerCurrentAccountLine, "running_balance">> = ledgerRows.map(
+        (r: any, idx: number) => ({
+          id: String(r.id || `pcae-${idx}`),
+          entry_date: String(r.entry_date || `${fiscalYear}-02-01`),
+          entry_type: (String(r.entry_type || "CAPITAL").toUpperCase() as PartnerCurrentEntryType),
+          description: String(r.description || ""),
+          counter_account: String(r.counter_account || ""),
+          debit: Number(r.debit || 0),
+          credit: Number(r.credit || 0),
+        })
+      );
+      const computed = computePartnerCurrentTotals(raw);
+      return {
+        partnerName: cleanPartner,
+        accountName,
+        accountCode,
+        fiscalYear,
+        lines: computed.lines,
+        totals: computed.totals,
+        source: "partner_current_account_entries",
+      };
+    }
+  } catch {
+    // fallback to combined partnership tables
+  }
+
+  // 2. القراءة من جداول الشراكة القائمة مع .eq("tenant_slug", cleanSlug)
+  try {
+    const [capRes, wdRes, psRes] = await Promise.all([
+      sharedSupabaseClient
+        .from("partnership_capital_entries")
+        .select("*")
+        .eq("tenant_slug", cleanSlug)
+        .eq("fiscal_year", fiscalYear)
+        .eq("partner_name", cleanPartner),
+      sharedSupabaseClient
+        .from("partnership_withdrawals")
+        .select("*")
+        .eq("tenant_slug", cleanSlug)
+        .eq("fiscal_year", fiscalYear)
+        .eq("partner_name", cleanPartner),
+      sharedSupabaseClient
+        .from("partnership_profit_shares")
+        .select("*")
+        .eq("tenant_slug", cleanSlug)
+        .eq("fiscal_year", fiscalYear)
+        .eq("partner_name", cleanPartner),
+    ]);
+
+    const raw: Array<Omit<PartnerCurrentAccountLine, "running_balance">> = [];
+    (capRes.data || []).forEach((c: any, i: number) => {
+      const amt = Number(c.amount || 0);
+      raw.push({
+        id: `cap-${c.id || i}`,
+        entry_date: String(c.entry_date || `${fiscalYear}-02-01`),
+        entry_type: "CAPITAL",
+        description: String(c.description || "إيداع حصة رأس مال"),
+        counter_account: "الصندوق / الأصول",
+        debit: amt < 0 ? Math.abs(amt) : 0,
+        credit: amt >= 0 ? amt : 0,
+      });
+    });
+    (wdRes.data || []).forEach((w: any, i: number) => {
+      const amt = Number(w.amount || 0);
+      raw.push({
+        id: `wd-${w.id || i}`,
+        entry_date: String(w.withdrawal_date || `${fiscalYear}-06-30`),
+        entry_type: "WITHDRAWAL",
+        description: String(w.notes || w.item_name || "مسحوبات الشريك"),
+        counter_account: w.withdrawal_type === "goods" ? "المخزون" : "الصندوق / البنك",
+        debit: amt,
+        credit: 0,
+      });
+    });
+    (psRes.data || []).forEach((p: any, i: number) => {
+      const amt = Number(p.gross_share || 0);
+      raw.push({
+        id: `pr-${p.id || i}`,
+        entry_date: `${fiscalYear}-12-31`,
+        entry_type: "PROFIT",
+        description: `حصة أرباح سنة ${fiscalYear}`,
+        counter_account: "الأرباح المحتجزة",
+        debit: amt < 0 ? Math.abs(amt) : 0,
+        credit: amt >= 0 ? amt : 0,
+      });
+    });
+
+    if (raw.length > 0) {
+      const computed = computePartnerCurrentTotals(raw);
+      return {
+        partnerName: cleanPartner,
+        accountName,
+        accountCode,
+        fiscalYear,
+        lines: computed.lines,
+        totals: computed.totals,
+        source: "combined_partnership_tables",
+      };
+    }
+  } catch {
+    // fallback to approved 2022 baseline when DB not yet seeded or offline
+  }
+
+  // 3. المرجع المعتمد لسنة 2022
+  const baselineEntries = fiscalYear === 2022 && spec ? spec.entries : [];
+  const computed = computePartnerCurrentTotals(baselineEntries);
+  return {
+    partnerName: cleanPartner,
+    accountName,
+    accountCode,
+    fiscalYear,
+    lines: computed.lines,
+    totals: computed.totals,
+    source: "approved_2022_baseline",
+  };
+}
+
+/**
+ * مزامنة وبذر حركات حساب جاري الشريك المعتمدة لسنة 2022 في Supabase (مع عزل tenant_slug)
+ */
+export async function syncApproved2022PartnerCurrentAccounts(
+  activeSlug: string,
+  actorName: string
+): Promise<{ syncedAccounts: number; syncedEntries: number }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  if (!cleanSlug) throw new Error("معرف المنشأة (tenant_slug) غير متوفر.");
+
+  const accountRows = APPROVED_2022_PARTNERS.map((p) => ({
+    tenant_slug: cleanSlug,
+    partner_name: p.name,
+    account_name: p.accountName,
+    account_code: p.accountCode,
+    is_active: true,
+  }));
+
+  const { error: accErr } = await sharedSupabaseClient
+    .from("partner_current_accounts")
+    .upsert(accountRows, { onConflict: "tenant_slug,partner_name" });
+
+  if (accErr) {
+    throw new Error(formatPartnershipError("تعذر حفظ حسابات جاري الشركاء", accErr));
+  }
+
+  const entryRows = APPROVED_2022_PARTNERS.flatMap((p) =>
+    p.entries.map((e) => ({
+      tenant_slug: cleanSlug,
+      fiscal_year: 2022,
+      entry_date: e.entry_date,
+      partner_name: p.name,
+      account_name: p.accountName,
+      entry_type: e.entry_type,
+      description: e.description,
+      counter_account: e.counter_account,
+      debit: e.debit,
+      credit: e.credit,
+      reference_id: e.id,
+      created_by: actorName || "approved_2022",
+    }))
+  );
+
+  // منع التكرار: فحص المراجع الموجودة لهذه المنشأة وسنة 2022 قبل الإدراج
+  const { data: existingRows, error: exErr } = await sharedSupabaseClient
+    .from("partner_current_account_entries")
+    .select("reference_id")
+    .eq("tenant_slug", cleanSlug)
+    .eq("fiscal_year", 2022);
+
+  if (exErr) {
+    throw new Error(formatPartnershipError("تعذر قراءة قيود جاري الشركاء", exErr));
+  }
+
+  const existingRefs = new Set(
+    (existingRows || []).map((r: any) => String(r.reference_id || ""))
+  );
+  const newRows = entryRows.filter((row) => !existingRefs.has(row.reference_id));
+
+  if (newRows.length > 0) {
+    const { error: insErr } = await sharedSupabaseClient
+      .from("partner_current_account_entries")
+      .insert(newRows);
+
+    if (insErr) {
+      throw new Error(formatPartnershipError("تعذر ترحيل قيود جاري الشركاء", insErr));
+    }
+  }
+
+  return {
+    syncedAccounts: accountRows.length,
+    syncedEntries: newRows.length,
+  };
+}
+
