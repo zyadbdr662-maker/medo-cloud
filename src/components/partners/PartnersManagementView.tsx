@@ -59,6 +59,10 @@ import { PartnershipPartnersSummaryView } from "./v2/PartnershipPartnersSummaryV
 import { PartnershipAssemblyReportView } from "./v2/PartnershipAssemblyReportView";
 import { PartnershipLegalDocumentsView } from "./v2/PartnershipLegalDocumentsView";
 import { PartnershipPosition2022View } from "./v2/PartnershipPosition2022View";
+import { PartnershipPosition2023View } from "./v2/PartnershipPosition2023View";
+import { PartnershipPosition2024View } from "./v2/PartnershipPosition2024View";
+import { PartnershipPosition2025View } from "./v2/PartnershipPosition2025View";
+import { PartnershipPosition2026View } from "./v2/PartnershipPosition2026View";
 import { ModuleErrorBoundary } from "../common/ModuleErrorBoundary";
 import { BackButton } from "../common/BackButton";
 
@@ -78,6 +82,10 @@ interface PartnersManagementViewProps {
 type PartnersViewTab =
   | "V2_FINANCIAL"
   | "V2_POSITION_2022"
+  | "V2_POSITION_2023"
+  | "V2_POSITION_2024"
+  | "V2_POSITION_2025"
+  | "V2_POSITION_2026"
   | "V2_WITHDRAWALS"
   | "V2_PARTNERS"
   | "V2_ASSEMBLY"
@@ -92,6 +100,10 @@ type PartnersViewTab =
 const V2_TAB_IDS: PartnersViewTab[] = [
   "V2_FINANCIAL",
   "V2_POSITION_2022",
+  "V2_POSITION_2023",
+  "V2_POSITION_2024",
+  "V2_POSITION_2025",
+  "V2_POSITION_2026",
   "V2_WITHDRAWALS",
   "V2_PARTNERS",
   "V2_ASSEMBLY",
@@ -781,6 +793,10 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
               {[
                 { id: "V2_FINANCIAL", label: "الموقف المالي (2022–2026)", icon: Scale },
                 { id: "V2_POSITION_2022", label: "الموقف المالي 2022", icon: BookOpen },
+                { id: "V2_POSITION_2023", label: "الموقف المالي 2023", icon: BookOpen },
+                { id: "V2_POSITION_2024", label: "الموقف المالي 2024", icon: BookOpen },
+                { id: "V2_POSITION_2025", label: "الموقف المالي 2025", icon: BookOpen },
+                { id: "V2_POSITION_2026", label: "الموقف المالي 2026", icon: BookOpen },
                 { id: "V2_WITHDRAWALS", label: "المسحوبات", icon: Wallet },
                 { id: "V2_PARTNERS", label: "أرصدة الشركاء", icon: Users },
                 { id: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", icon: FileBarChart2 },
@@ -894,6 +910,42 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
         {activeTab === "V2_POSITION_2022" && (
           <ModuleErrorBoundary moduleName="الموقف المالي للشركاء 2022">
             <PartnershipPosition2022View
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "V2_POSITION_2023" && (
+          <ModuleErrorBoundary moduleName="الموقف المالي للشركاء 2023">
+            <PartnershipPosition2023View
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "V2_POSITION_2024" && (
+          <ModuleErrorBoundary moduleName="الموقف المالي للشركاء 2024">
+            <PartnershipPosition2024View
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "V2_POSITION_2025" && (
+          <ModuleErrorBoundary moduleName="الموقف المالي للشركاء 2025">
+            <PartnershipPosition2025View
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "V2_POSITION_2026" && (
+          <ModuleErrorBoundary moduleName="الموقف المالي للشركاء 2026">
+            <PartnershipPosition2026View
               activeSlug={activeSlug}
               companyName={activeCompanyName}
               currentUser={currentUser}
