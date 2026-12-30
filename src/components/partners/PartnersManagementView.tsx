@@ -882,7 +882,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
         {/* v2 Supabase-backed Tabs */}
         {activeTab === "V2_FINANCIAL" && (
           <ModuleErrorBoundary moduleName="الموقف المالي للشراكة (2022–2026)">
-            <PartnershipFinancialPositionView
+            <PartnershipPosition2022View
               activeSlug={activeSlug}
               companyName={activeCompanyName}
               currentUser={currentUser}
