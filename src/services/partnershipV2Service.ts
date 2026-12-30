@@ -1,5 +1,7 @@
 import { sharedSupabaseClient } from "../lib/supabaseClient";
 import { TenantIsolationService } from "./tenantIsolationService";
+import { generateSecureToken, isValidSecureToken } from "../utils/secureToken";
+import { OFFICIAL_APP_DOMAIN } from "../config/appConfig";
 
 /**
  * ============================================================
@@ -41,7 +43,8 @@ export type StatementType =
   | "income"
   | "balance_sheet"
   | "cash_flow"
-  | "financial_analysis";
+  | "financial_analysis"
+  | "expenses";
 
 export interface PartnershipFiscalYear {
   id?: string;
@@ -2934,4 +2937,312 @@ export async function closeYearAndOpenNext(
     rolledBalance,
   };
 }
+
+// ============================================================
+// كشف المصروفات التفصيلي + الروابط المشفرة لمشاركة التقارير الختامية
+// ============================================================
+
+export const EXPENSE_CATEGORIES = [
+  "يومية",
+  "بترول",
+  "إيجار",
+  "رواتب",
+  "صيانة",
+  "كهرباء ومياه",
+  "اتصالات وإنترنت",
+  "نقل ومشوار",
+  "أخرى",
+] as const;
+
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number] | string;
+
+export interface ExpenseDetailItem {
+  id: string;
+  date: string;
+  description: string;
+  category: ExpenseCategory;
+  amount: number;
+}
+
+export interface PartnershipShareReportSnapshot {
+  companyName: string;
+  fiscalYear: number;
+  periodStart: string;
+  periodEnd: string;
+  generatedAt: string;
+  income: {
+    sales: number;
+    salesReturns: number;
+    netSales: number;
+    openingInventory: number;
+    purchases: number;
+    purchaseReturns: number;
+    closingInventory: number;
+    cogs: number;
+    grossProfit: number;
+    opex: number;
+    fuelExpense: number;
+    rentExpense: number;
+    badrSalary: number;
+    mgmtFee: number;
+    netProfit: number;
+    totalDebit: number;
+    totalCredit: number;
+    isBalanced: boolean;
+  };
+  balanceSheet: {
+    cash: number;
+    receivables: number;
+    inventory: number;
+    decor: number;
+    totalAssets: number;
+    payables: number;
+    badrDebt: number;
+    capital: number;
+    retainedEarnings: number;
+    totalLiabEquity: number;
+    diff: number;
+    isBalanced: boolean;
+  };
+  expenses: {
+    items: ExpenseDetailItem[];
+    total: number;
+  };
+  partners: Array<{
+    name: string;
+    accountName: string;
+    shares: number;
+    capital: number;
+    withdrawals: number;
+    repayments: number;
+    profitsAndSalary: number;
+    netCurrentBalance: number;
+  }>;
+}
+
+export async function fetchExpenseItemsByYear(
+  activeSlug: string,
+  fiscalYear: number
+): Promise<ExpenseDetailItem[]> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_financial_statements")
+    .select("data")
+    .eq("tenant_slug", cleanSlug)
+    .eq("fiscal_year", fiscalYear)
+    .eq("statement_type", "expenses")
+    .maybeSingle();
+
+  if (error) {
+    console.warn("fetchExpenseItemsByYear fallback:", error.message);
+    return [];
+  }
+
+  const rawItems = (data?.data as { items?: unknown[] } | null)?.items;
+  if (!Array.isArray(rawItems)) return [];
+
+  return rawItems.map((item: any, idx) => ({
+    id: String(item?.id || `exp-${fiscalYear}-${idx + 1}`),
+    date: String(item?.date || `${fiscalYear}-12-31`),
+    description: String(item?.description || ""),
+    category: String(item?.category || "يومية"),
+    amount: Math.round((Number(item?.amount) || 0) * 100) / 100,
+  }));
+}
+
+export async function saveExpenseItemsByYear(
+  activeSlug: string,
+  fiscalYear: number,
+  items: ExpenseDetailItem[],
+  actorName: string
+): Promise<{ total: number; count: number; savedTo: "expenses" | "income_fallback" }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+  const sanitized = items.map((item, idx) => ({
+    id: String(item.id || `exp-${fiscalYear}-${idx + 1}`),
+    date: String(item.date || `${fiscalYear}-12-31`),
+    description: String(item.description || "").trim(),
+    category: String(item.category || "يومية").trim(),
+    amount: r2(item.amount),
+  }));
+  const total = r2(sanitized.reduce((acc, row) => acc + row.amount, 0));
+
+  try {
+    await upsertPartnershipFinancialStatement(
+      cleanSlug,
+      {
+        fiscal_year: fiscalYear,
+        statement_type: "expenses",
+        data: { items: sanitized, total, updatedAt: new Date().toISOString() },
+        total_debit: total,
+        total_credit: total,
+        is_balanced: true,
+      },
+      actorName
+    );
+    return { total, count: sanitized.length, savedTo: "expenses" };
+  } catch (err) {
+    // Fallback if DB CHECK constraint doesn't yet include 'expenses'
+    const existing = await sharedSupabaseClient
+      .from("partnership_financial_statements")
+      .select("data, total_debit, total_credit, is_balanced")
+      .eq("tenant_slug", cleanSlug)
+      .eq("fiscal_year", fiscalYear)
+      .eq("statement_type", "income")
+      .maybeSingle();
+
+    const prevData = (existing.data?.data as Record<string, any>) || {};
+    await upsertPartnershipFinancialStatement(
+      cleanSlug,
+      {
+        fiscal_year: fiscalYear,
+        statement_type: "income",
+        data: {
+          ...prevData,
+          detailedExpenses: sanitized,
+          detailedExpensesTotal: total,
+        },
+        total_debit: Number(existing.data?.total_debit || 0),
+        total_credit: Number(existing.data?.total_credit || 0),
+        is_balanced: Boolean(existing.data?.is_balanced ?? true),
+      },
+      actorName
+    );
+    console.warn("Saved expenses inside income.detailedExpenses fallback:", err);
+    return { total, count: sanitized.length, savedTo: "income_fallback" };
+  }
+}
+
+export async function generateShareToken(
+  activeSlug: string,
+  fiscalYear: number,
+  reportSnapshot?: PartnershipShareReportSnapshot | null
+): Promise<{ token: string; url: string; expiresAt: string; cloudSaved: boolean }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const token = generateSecureToken(32);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const baseDomain = (OFFICIAL_APP_DOMAIN || "https://medo-erp-cloud.vercel.app").replace(/\/+$/, "");
+  const url = `${baseDomain}/shared/partnership/${token}`;
+
+  let cloudSaved = false;
+  try {
+    const { error } = await sharedSupabaseClient
+      .from("partnership_share_tokens")
+      .insert({
+        token,
+        tenant_slug: cleanSlug,
+        fiscal_year: fiscalYear,
+        report_snapshot: reportSnapshot || null,
+        expires_at: expiresAt,
+        is_active: true,
+      });
+
+    if (!error) {
+      cloudSaved = true;
+    } else {
+      console.warn("generateShareToken Supabase error:", error.message);
+    }
+  } catch (err) {
+    console.warn("generateShareToken network error:", err);
+  }
+
+  return { token, url, expiresAt, cloudSaved };
+}
+
+export async function saveShareReportToDB(
+  activeSlug: string,
+  fiscalYear: number,
+  reportData: PartnershipShareReportSnapshot,
+  token?: string
+): Promise<{ saved: boolean; target: "partnership_share_tokens" | "financial_analysis" | "none" }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+
+  if (token && isValidSecureToken(token)) {
+    try {
+      const { error } = await sharedSupabaseClient
+        .from("partnership_share_tokens")
+        .update({ report_snapshot: reportData })
+        .eq("tenant_slug", cleanSlug)
+        .eq("token", token.trim());
+
+      if (!error) {
+        return { saved: true, target: "partnership_share_tokens" };
+      }
+    } catch {
+      // fall through to financial_analysis snapshot
+    }
+  }
+
+  try {
+    await upsertPartnershipFinancialStatement(
+      cleanSlug,
+      {
+        fiscal_year: fiscalYear,
+        statement_type: "financial_analysis",
+        data: {
+          ...reportData,
+          snapshotKind: "comprehensive_share_report",
+        },
+        total_debit: reportData.income.totalDebit,
+        total_credit: reportData.income.totalCredit,
+        is_balanced: reportData.income.isBalanced && reportData.balanceSheet.isBalanced,
+      },
+      "مشاركة التقارير الختامية"
+    );
+    return { saved: true, target: "financial_analysis" };
+  } catch (err) {
+    console.warn("saveShareReportToDB failed:", err);
+    return { saved: false, target: "none" };
+  }
+}
+
+export async function verifyShareToken(token: string): Promise<
+  | {
+      valid: true;
+      fiscalYear: number;
+      tenantSlug: string;
+      expiresAt: string;
+      reportSnapshot: PartnershipShareReportSnapshot | null;
+    }
+  | {
+      valid: false;
+      reason: "invalid_format" | "not_found" | "expired" | "inactive" | "error";
+    }
+> {
+  const cleanToken = String(token || "").trim();
+  if (!isValidSecureToken(cleanToken)) {
+    return { valid: false, reason: "invalid_format" };
+  }
+
+  try {
+    const { data, error } = await sharedSupabaseClient
+      .from("partnership_share_tokens")
+      .select("token, tenant_slug, fiscal_year, report_snapshot, expires_at, is_active")
+      .eq("token", cleanToken)
+      .maybeSingle();
+
+    if (error || !data) {
+      return { valid: false, reason: error ? "error" : "not_found" };
+    }
+
+    if (!data.is_active) {
+      return { valid: false, reason: "inactive" };
+    }
+
+    if (new Date(String(data.expires_at)).getTime() <= Date.now()) {
+      return { valid: false, reason: "expired" };
+    }
+
+    return {
+      valid: true,
+      fiscalYear: Number(data.fiscal_year),
+      tenantSlug: String(data.tenant_slug),
+      expiresAt: String(data.expires_at),
+      reportSnapshot: (data.report_snapshot as PartnershipShareReportSnapshot) || null,
+    };
+  } catch {
+    return { valid: false, reason: "error" };
+  }
+}
+
 

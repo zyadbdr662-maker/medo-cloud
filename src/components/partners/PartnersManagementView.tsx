@@ -60,6 +60,7 @@ import { PartnershipAssemblyReportView } from "./v2/PartnershipAssemblyReportVie
 import { PartnershipLegalDocumentsView } from "./v2/PartnershipLegalDocumentsView";
 import { PartnershipPosition2022View } from "./v2/PartnershipPosition2022View";
 import { PartnershipPositionMultiYearView } from "./v2/PartnershipPositionMultiYearView";
+import { PartnershipReportsView } from "./v2/PartnershipReportsView";
 import { ModuleErrorBoundary } from "../common/ModuleErrorBoundary";
 import { BackButton } from "../common/BackButton";
 
@@ -79,6 +80,7 @@ interface PartnersManagementViewProps {
 type PartnersViewTab =
   | "V2_FINANCIAL"
   | "V2_POSITION_2022"
+  | "V2_REPORTS"
   | "V2_WITHDRAWALS"
   | "V2_PARTNERS"
   | "V2_ASSEMBLY"
@@ -93,6 +95,7 @@ type PartnersViewTab =
 const V2_TAB_IDS: PartnersViewTab[] = [
   "V2_FINANCIAL",
   "V2_POSITION_2022",
+  "V2_REPORTS",
   "V2_WITHDRAWALS",
   "V2_PARTNERS",
   "V2_ASSEMBLY",
@@ -780,6 +783,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
               {[
                 { id: "V2_FINANCIAL", label: "الموقف المالي (2022–2026)", icon: Scale },
                 { id: "V2_POSITION_2022", label: "الموقف المالي 2022", icon: BookOpen },
+                { id: "V2_REPORTS", label: "التقارير الختامية والمشاركة", icon: FileBarChart2 },
                 { id: "V2_WITHDRAWALS", label: "المسحوبات", icon: Wallet },
                 { id: "V2_PARTNERS", label: "أرصدة الشركاء", icon: Users },
                 { id: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", icon: FileBarChart2 },
@@ -893,6 +897,15 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
         {activeTab === "V2_POSITION_2022" && (
           <ModuleErrorBoundary moduleName="الموقف المالي الموحد (2022–2026)">
             <PartnershipPositionMultiYearView
+              activeSlug={activeSlug}
+              companyName={activeCompanyName}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
+        )}
+        {activeTab === "V2_REPORTS" && (
+          <ModuleErrorBoundary moduleName="التقارير الختامية والمشاركة الذكية">
+            <PartnershipReportsView
               activeSlug={activeSlug}
               companyName={activeCompanyName}
               currentUser={currentUser}

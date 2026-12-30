@@ -22,6 +22,7 @@ import "./index.css";
 
 import { DynamicManifestProvider } from "./components/DynamicManifestProvider";
 import { SecureGatewayView } from "./pages/SecureGatewayView";
+import { SharedPartnershipView } from "./pages/SharedPartnershipView";
 import { FilesVaultPage } from "./pages/FilesVaultPage";
 import { IsolatedStorefront } from "./components/store/IsolatedStorefront";
 import { StoreOwnerBackoffice } from "./components/store/StoreOwnerBackoffice";
@@ -394,6 +395,7 @@ root.render(
             <Route path="/" element={<RootRoute />} />
             <Route path="/gate" element={<SecureGatewayView />} />
             <Route path="/share" element={<SecureGatewayView />} />
+            <Route path="/shared/partnership/:token" element={<SharedPartnershipView />} />
             <Route path="/files-vault" element={<FilesVaultPage />} />
             <Route path="/files" element={<FilesVaultPage />} />
             <Route path="/shop/:tenantSlug" element={<IsolatedStorefront />} />
