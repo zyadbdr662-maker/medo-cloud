@@ -425,12 +425,12 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => void handleSyncToSupabase()}
               disabled={syncing}
-              className="min-h-[38px] px-3 rounded-xl text-xs font-black bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="min-h-[38px] min-w-[152px] px-3 rounded-xl text-xs font-black bg-[#C9A227] hover:bg-[#b59020] text-[#0A192F] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               <Database className="w-3.5 h-3.5 shrink-0" />
               <span>{syncing ? "جارٍ الترحيل..." : "ترحيل إلى Supabase"}</span>
@@ -439,9 +439,9 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
               type="button"
               onClick={() => void loadAccounts()}
               disabled={loading}
-              className="min-h-[38px] px-3 rounded-xl text-xs font-bold bg-[#172A45] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A]/60 text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[38px] min-w-[84px] px-3 rounded-xl text-xs font-bold bg-[#172A45] hover:bg-[#1E3A8A]/60 border border-[#1E3A8A]/60 text-slate-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-[#C9A227] ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-[#C9A227] shrink-0 ${loading ? "animate-spin" : ""}`} />
               <span>تحديث</span>
             </button>
           </div>
@@ -512,7 +512,7 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
               type="button"
               onClick={() => void handleDownloadPdf()}
               disabled={exportingPdf}
-              className="min-h-[38px] px-3 rounded-xl text-xs font-bold bg-[#172A45] hover:bg-[#1E3A8A]/60 border border-rose-500/40 text-rose-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="min-h-[38px] min-w-[104px] px-3 rounded-xl text-xs font-bold bg-[#172A45] hover:bg-[#1E3A8A]/60 border border-rose-500/40 text-rose-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               <Download className="w-3.5 h-3.5 text-rose-400 shrink-0" />
               <span>{exportingPdf ? "جارٍ التصدير..." : "PDF"}</span>
@@ -520,7 +520,7 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
             <button
               type="button"
               onClick={() => handlePrint()}
-              className="min-h-[38px] px-3 rounded-xl text-xs font-black bg-[#0A192F] hover:bg-[#172A45] border border-[#C9A227]/60 text-[#C9A227] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[38px] min-w-[82px] px-3 rounded-xl text-xs font-black bg-[#0A192F] hover:bg-[#172A45] border border-[#C9A227]/60 text-[#C9A227] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5 shrink-0" />
               <span>طباعة</span>

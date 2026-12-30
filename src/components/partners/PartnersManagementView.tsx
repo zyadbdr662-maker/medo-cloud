@@ -709,27 +709,29 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
                   · {activeCompanyName}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-2">
+              <p className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-2 min-h-[20px]">
                 <span>مصدر البيانات: Supabase مباشرةً ({activeSlug})</span>
-                {!loadingSupabase && (
-                  <span className="text-[#C9A227] font-mono font-bold">
-                    · {dbPartners.length} شريك · {totalShares} سهم · رأس المال{" "}
-                    {formatYER(totalEquityCapital)} ر.ي
-                    {totalPartnerLoans > 0
-                      ? ` + دين ${formatYER(totalPartnerLoans)} ر.ي`
-                      : ""}
-                  </span>
-                )}
+                <span
+                  className={`text-[#C9A227] font-mono font-bold transition-opacity ${
+                    loadingSupabase ? "opacity-50" : "opacity-100"
+                  }`}
+                >
+                  · {dbPartners.length} شريك · {totalShares} سهم · رأس المال{" "}
+                  {formatYER(totalEquityCapital)} ر.ي
+                  {totalPartnerLoans > 0
+                    ? ` + دين ${formatYER(totalPartnerLoans)} ر.ي`
+                    : ""}
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap justify-end">
+          <div className="flex items-center gap-2 flex-wrap justify-end shrink-0">
             <button
               type="button"
               onClick={() => void loadSupabaseSummary()}
               disabled={loadingSupabase}
-              className="min-h-[40px] px-3 rounded-lg text-xs font-bold text-slate-200 hover:text-white bg-[#0A192F] border border-[#1E3A8A]/50 hover:bg-[#1E3A8A]/60 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              className="min-h-[40px] min-w-[84px] px-3 rounded-lg text-xs font-bold text-slate-200 hover:text-white bg-[#0A192F] border border-[#1E3A8A]/50 hover:bg-[#1E3A8A]/60 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 text-[#C9A227] shrink-0 ${
