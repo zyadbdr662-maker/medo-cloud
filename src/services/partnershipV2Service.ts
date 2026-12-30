@@ -1898,7 +1898,7 @@ export const APPROVED_2022_PARTNERS: Approved2022PartnerSpec[] = [
   },
 ];
 
-function computePartnerCurrentTotals(
+export function computePartnerCurrentTotals(
   rawLines: Array<Omit<PartnerCurrentAccountLine, "running_balance">>
 ): {
   lines: PartnerCurrentAccountLine[];
@@ -2180,5 +2180,107 @@ export async function syncApproved2022PartnerCurrentAccounts(
     syncedAccounts: accountRows.length,
     syncedEntries: entryRows.length,
   };
+}
+
+export async function fetch2022PositionStatements(activeSlug: string): Promise<{
+  income: Record<string, any> | null;
+  balanceSheet: Record<string, any> | null;
+}> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_financial_statements")
+    .select("statement_type, data")
+    .eq("tenant_slug", cleanSlug)
+    .eq("fiscal_year", 2022)
+    .in("statement_type", ["income", "balance_sheet"]);
+
+  if (error) {
+    throw new Error(formatPartnershipError("تعذر جلب قوائم سنة 2022 المالية", error));
+  }
+
+  let income: Record<string, any> | null = null;
+  let balanceSheet: Record<string, any> | null = null;
+  (data || []).forEach((row: any) => {
+    if (row.statement_type === "income") income = row.data || null;
+    if (row.statement_type === "balance_sheet") balanceSheet = row.data || null;
+  });
+  return { income, balanceSheet };
+}
+
+export async function updatePartnerCurrentAccountEntry(
+  activeSlug: string,
+  entryId: string,
+  patch: Partial<{
+    entry_date: string;
+    entry_type: Exclude<PartnerCurrentEntryType, "OPENING_BALANCE">;
+    description: string;
+    counter_account: string;
+    debit: number;
+    credit: number;
+  }>
+): Promise<void> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { error } = await sharedSupabaseClient
+    .from("partner_current_account_entries")
+    .update(patch)
+    .eq("tenant_slug", cleanSlug)
+    .eq("id", entryId);
+
+  if (error) {
+    throw new Error(formatPartnershipError("تعذر تحديث قيد جاري الشريك", error));
+  }
+}
+
+export async function insertPartnerCurrentAccountEntry(
+  activeSlug: string,
+  payload: {
+    fiscal_year: number;
+    partner_name: string;
+    account_name: string;
+    entry_date: string;
+    entry_type: Exclude<PartnerCurrentEntryType, "OPENING_BALANCE">;
+    description: string;
+    counter_account: string;
+    debit: number;
+    credit: number;
+    created_by: string;
+  }
+): Promise<PartnerCurrentAccountLine> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { data, error } = await sharedSupabaseClient
+    .from("partner_current_account_entries")
+    .insert({ tenant_slug: cleanSlug, ...payload })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(formatPartnershipError("تعذر إضافة قيد جاري الشريك", error));
+  }
+  return {
+    id: String(data.id),
+    entry_date: String(data.entry_date),
+    entry_type: String(data.entry_type).toUpperCase() as PartnerCurrentEntryType,
+    description: String(data.description || ""),
+    counter_account: String(data.counter_account || ""),
+    debit: Number(data.debit || 0),
+    credit: Number(data.credit || 0),
+    running_balance: 0,
+  };
+}
+
+export async function deletePartnerCurrentAccountEntry(
+  activeSlug: string,
+  entryId: string
+): Promise<void> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { error } = await sharedSupabaseClient
+    .from("partner_current_account_entries")
+    .delete()
+    .eq("tenant_slug", cleanSlug)
+    .eq("id", entryId);
+
+  if (error) {
+    throw new Error(formatPartnershipError("تعذر حذف قيد جاري الشريك", error));
+  }
 }
 
