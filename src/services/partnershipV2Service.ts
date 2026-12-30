@@ -1889,7 +1889,7 @@ export const APPROVED_2022_PARTNERS: Approved2022PartnerSpec[] = [
   },
 ];
 
-function computePartnerCurrentTotals(
+export function computePartnerCurrentTotals(
   rawLines: Array<Omit<PartnerCurrentAccountLine, "running_balance">>
 ): {
   lines: PartnerCurrentAccountLine[];
@@ -2167,6 +2167,771 @@ export async function syncApproved2022PartnerCurrentAccounts(
   return {
     syncedAccounts: accountRows.length,
     syncedEntries: newRows.length,
+  };
+}
+
+export type PositionManagedYear = 2022 | 2023 | 2024 | 2025 | 2026;
+
+export interface PositionYearIncomeDefaults {
+  sales: number;
+  salesReturns: number;
+  purchases: number;
+  purchaseReturns: number;
+  openingInventory: number;
+  closingInventory: number;
+  opex: number;
+  badrSalary: number;
+  mgmtFeeOverride: number | null;
+}
+
+export interface PositionYearBalanceDefaults {
+  cash: number;
+  receivables: number;
+  inventory: number;
+  decor: number;
+  payables: number;
+  badrDebt: number;
+  capital: number;
+  retainedEarnings: number;
+}
+
+export interface PositionYearPartnerSpec {
+  name: string;
+  accountName: string;
+  accountCode: string;
+  shares: number;
+  capital: number;
+  note: string;
+}
+
+export interface PositionYearConfig {
+  fiscalYear: PositionManagedYear;
+  startDate: string;
+  endDate: string;
+  label: string;
+  isEstimated: boolean;
+  statusNote: string;
+  defaultIncome: PositionYearIncomeDefaults;
+  defaultBalance: PositionYearBalanceDefaults;
+  openingRetainedEarningsDefault: number;
+  partners: PositionYearPartnerSpec[];
+}
+
+const PARTNERS_2022: PositionYearPartnerSpec[] = [
+  {
+    name: "بدر عايض",
+    accountName: "بدر عايض - حساب جاري",
+    accountCode: "2201-01",
+    shares: 1,
+    capital: 1666666.67,
+    note: "شريك مؤسس (1/3)",
+  },
+  {
+    name: "صالح يحي",
+    accountName: "صالح يحي - حساب جاري",
+    accountCode: "2201-02",
+    shares: 1,
+    capital: 1666666.67,
+    note: "شريك مؤسس (1/3)",
+  },
+  {
+    name: "علي سعد",
+    accountName: "علي سعد - حساب جاري",
+    accountCode: "2201-03",
+    shares: 1,
+    capital: 1666666.66,
+    note: "شريك مؤسس (1/3)",
+  },
+];
+
+const PARTNERS_2023_2024: PositionYearPartnerSpec[] = [
+  {
+    name: "بدر عايض",
+    accountName: "بدر عايض - حساب جاري",
+    accountCode: "2201-01",
+    shares: 1,
+    capital: 1700000,
+    note: "شريك مؤسس",
+  },
+  {
+    name: "صالح يحي",
+    accountName: "صالح يحي - حساب جاري",
+    accountCode: "2201-02",
+    shares: 1,
+    capital: 1700000,
+    note: "شريك مؤسس",
+  },
+  {
+    name: "علي سعد",
+    accountName: "علي سعد - حساب جاري",
+    accountCode: "2201-03",
+    shares: 1,
+    capital: 1700000,
+    note: "شريك مؤسس",
+  },
+  {
+    name: "يونس",
+    accountName: "يونس - حساب جاري",
+    accountCode: "2201-04",
+    shares: 1,
+    capital: 4000000,
+    note: "الشريك الرابع — مساهمة نقدية 4,000,000 ر.ي",
+  },
+];
+
+const PARTNERS_2025_2026: PositionYearPartnerSpec[] = [
+  ...PARTNERS_2023_2024,
+  {
+    name: "بكر",
+    accountName: "بكر - حساب جاري",
+    accountCode: "2201-05",
+    shares: 0.5,
+    capital: 0,
+    note: "شريك جديد 2025 (0.5 سهم)",
+  },
+  {
+    name: "عثمان",
+    accountName: "عثمان - حساب جاري",
+    accountCode: "2201-06",
+    shares: 0.5,
+    capital: 0,
+    note: "شريك جديد 2025 (0.5 سهم)",
+  },
+  {
+    name: "زوجة مقبل",
+    accountName: "زوجة مقبل - حساب جاري",
+    accountCode: "2201-07",
+    shares: 0.5,
+    capital: 0,
+    note: "شريك جديد 2025 (0.5 سهم)",
+  },
+];
+
+export const YEAR_POSITION_CONFIGS: Record<PositionManagedYear, PositionYearConfig> = {
+  2022: {
+    fiscalYear: 2022,
+    startDate: "2022-02-01",
+    endDate: "2023-01-31",
+    label: "السنة المالية الأولى (01-02-2022 حتى 31-01-2023)",
+    isEstimated: false,
+    statusNote:
+      "الأرقام المعتمدة النهائية لسنة 2022 (رأس المال 5,000,000 ر.ي بالتساوي بين الشركاء الثلاثة، الميزانية متزنة 10,823,757.85 ر.ي).",
+    defaultIncome: {
+      sales: 19271937.44,
+      salesReturns: 74400.0,
+      purchases: 20012177.06,
+      purchaseReturns: 3297960.0,
+      openingInventory: 2100000.0,
+      closingInventory: 5319855.2,
+      opex: 2553700.0,
+      badrSalary: 1100000.0,
+      mgmtFeeOverride: null,
+    },
+    defaultBalance: {
+      cash: 42481.85,
+      receivables: 2661420.8,
+      inventory: 5319855.2,
+      decor: 2800000.0,
+      payables: 2975254.0,
+      badrDebt: 450000.0,
+      capital: 5000000.0,
+      retainedEarnings: 2398503.85,
+    },
+    openingRetainedEarningsDefault: 0,
+    partners: PARTNERS_2022,
+  },
+  2023: {
+    fiscalYear: 2023,
+    startDate: "2023-02-01",
+    endDate: "2024-01-31",
+    label: "السنة المالية الثانية (01-02-2023 حتى 31-01-2024)",
+    isEstimated: false,
+    statusNote:
+      "بيانات 2023/2024 (دخول الشريك الرابع يونس بمبلغ 4,000,000 ر.ي — بضاعة أول المدة مُرحّلة من مخزون آخر 2022، الميزانية متزنة 17,448,140.91 ر.ي).",
+    defaultIncome: {
+      sales: 27710300.15,
+      salesReturns: 0,
+      purchases: 5555826.0,
+      purchaseReturns: 0,
+      openingInventory: 5319855.2,
+      closingInventory: 4983152.39,
+      opex: 300000.0,
+      badrSalary: 1800000.0,
+      mgmtFeeOverride: null,
+    },
+    defaultBalance: {
+      cash: 4000000.0,
+      receivables: 5664988.52,
+      inventory: 4983152.39,
+      decor: 2800000.0,
+      payables: 4597499.0,
+      badrDebt: 450000.0,
+      capital: 9100000.0,
+      retainedEarnings: 3300641.91,
+    },
+    openingRetainedEarningsDefault: 2398503.85,
+    partners: PARTNERS_2023_2024,
+  },
+  2024: {
+    fiscalYear: 2024,
+    startDate: "2024-02-01",
+    endDate: "2025-01-31",
+    label: "السنة المالية الثالثة (01-02-2024 حتى 31-01-2025)",
+    isEstimated: true,
+    statusNote:
+      "تقديري — بضاعة أول المدة مُرحّلة من مخزون آخر 2023 (4,983,152.39 ر.ي)، راتب بدر 2,400,000 ر.ي، إيجار 300,000 ر.ي.",
+    defaultIncome: {
+      sales: 0,
+      salesReturns: 0,
+      purchases: 0,
+      purchaseReturns: 0,
+      openingInventory: 4983152.39,
+      closingInventory: 4983152.39,
+      opex: 300000.0,
+      badrSalary: 2400000.0,
+      mgmtFeeOverride: null,
+    },
+    defaultBalance: {
+      cash: 4000000.0,
+      receivables: 5664988.52,
+      inventory: 4983152.39,
+      decor: 2800000.0,
+      payables: 4597499.0,
+      badrDebt: 450000.0,
+      capital: 9100000.0,
+      retainedEarnings: 3300641.91,
+    },
+    openingRetainedEarningsDefault: 3300641.91,
+    partners: PARTNERS_2023_2024,
+  },
+  2025: {
+    fiscalYear: 2025,
+    startDate: "2025-02-01",
+    endDate: "2026-01-31",
+    label: "السنة المالية الرابعة (01-02-2025 حتى 31-01-2026)",
+    isEstimated: true,
+    statusNote:
+      "تقديري — دخول شركاء جدد (بكر، عثمان، زوجة مقبل — 0.5 سهم لكل منهم = 1.5 سهم)، راتب بدر 3,000,000 ر.ي، إيجار 300,000 ر.ي.",
+    defaultIncome: {
+      sales: 0,
+      salesReturns: 0,
+      purchases: 0,
+      purchaseReturns: 0,
+      openingInventory: 4983152.39,
+      closingInventory: 4983152.39,
+      opex: 300000.0,
+      badrSalary: 3000000.0,
+      mgmtFeeOverride: null,
+    },
+    defaultBalance: {
+      cash: 4000000.0,
+      receivables: 5664988.52,
+      inventory: 4983152.39,
+      decor: 2800000.0,
+      payables: 4597499.0,
+      badrDebt: 450000.0,
+      capital: 9100000.0,
+      retainedEarnings: 3300641.91,
+    },
+    openingRetainedEarningsDefault: 3300641.91,
+    partners: PARTNERS_2025_2026,
+  },
+  2026: {
+    fiscalYear: 2026,
+    startDate: "2026-02-01",
+    endDate: "2027-01-31",
+    label: "السنة المالية الخامسة (01-02-2026 حتى 31-01-2027)",
+    isEstimated: true,
+    statusNote:
+      "تقديري — استمرار رأس المال الأساسي (9,100,000 ر.ي)، راتب بدر 3,600,000 ر.ي، إيجار 300,000 ر.ي.",
+    defaultIncome: {
+      sales: 0,
+      salesReturns: 0,
+      purchases: 0,
+      purchaseReturns: 0,
+      openingInventory: 4983152.39,
+      closingInventory: 4983152.39,
+      opex: 300000.0,
+      badrSalary: 3600000.0,
+      mgmtFeeOverride: null,
+    },
+    defaultBalance: {
+      cash: 4000000.0,
+      receivables: 5664988.52,
+      inventory: 4983152.39,
+      decor: 2800000.0,
+      payables: 4597499.0,
+      badrDebt: 450000.0,
+      capital: 9100000.0,
+      retainedEarnings: 3300641.91,
+    },
+    openingRetainedEarningsDefault: 3300641.91,
+    partners: PARTNERS_2025_2026,
+  },
+};
+
+export async function fetchPositionStatementsByYear(
+  activeSlug: string,
+  fiscalYear: number
+): Promise<{
+  income: Record<string, any> | null;
+  balanceSheet: Record<string, any> | null;
+  trading: Record<string, any> | null;
+  fiscalYearRecord: PartnershipFiscalYear | null;
+}> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const [stmtRes, fyRes] = await Promise.all([
+    sharedSupabaseClient
+      .from("partnership_financial_statements")
+      .select("statement_type, data")
+      .eq("tenant_slug", cleanSlug)
+      .eq("fiscal_year", fiscalYear)
+      .in("statement_type", ["income", "balance_sheet", "trading"]),
+    sharedSupabaseClient
+      .from("partnership_fiscal_years")
+      .select("*")
+      .eq("tenant_slug", cleanSlug)
+      .eq("fiscal_year", fiscalYear)
+      .maybeSingle(),
+  ]);
+
+  if (stmtRes.error) {
+    throw new Error(
+      formatPartnershipError(`تعذر جلب قوائم سنة ${fiscalYear} المالية`, stmtRes.error)
+    );
+  }
+
+  let income: Record<string, any> | null = null;
+  let balanceSheet: Record<string, any> | null = null;
+  let trading: Record<string, any> | null = null;
+  (stmtRes.data || []).forEach((row: any) => {
+    if (row.statement_type === "income") income = row.data || null;
+    if (row.statement_type === "balance_sheet") balanceSheet = row.data || null;
+    if (row.statement_type === "trading") trading = row.data || null;
+  });
+
+  return {
+    income,
+    balanceSheet,
+    trading,
+    fiscalYearRecord: (fyRes.data as PartnershipFiscalYear | null) || null,
+  };
+}
+
+export async function updatePartnerCurrentAccountEntry(
+  activeSlug: string,
+  entryId: string,
+  patch: Partial<{
+    entry_date: string;
+    entry_type: Exclude<PartnerCurrentEntryType, "OPENING_BALANCE">;
+    description: string;
+    counter_account: string;
+    debit: number;
+    credit: number;
+  }>
+): Promise<void> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { error } = await sharedSupabaseClient
+    .from("partner_current_account_entries")
+    .update(patch)
+    .eq("tenant_slug", cleanSlug)
+    .eq("id", entryId);
+
+  if (error) {
+    throw new Error(formatPartnershipError("تعذر تحديث قيد جاري الشريك", error));
+  }
+}
+
+export async function insertPartnerCurrentAccountEntry(
+  activeSlug: string,
+  payload: {
+    fiscal_year: number;
+    partner_name: string;
+    account_name: string;
+    entry_date: string;
+    entry_type: Exclude<PartnerCurrentEntryType, "OPENING_BALANCE">;
+    description: string;
+    counter_account: string;
+    debit: number;
+    credit: number;
+    created_by: string;
+  }
+): Promise<PartnerCurrentAccountLine> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { data, error } = await sharedSupabaseClient
+    .from("partner_current_account_entries")
+    .insert({ tenant_slug: cleanSlug, ...payload })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(formatPartnershipError("تعذر إضافة قيد جاري الشريك", error));
+  }
+  return {
+    id: String(data.id),
+    entry_date: String(data.entry_date),
+    entry_type: String(data.entry_type).toUpperCase() as PartnerCurrentEntryType,
+    description: String(data.description || ""),
+    counter_account: String(data.counter_account || ""),
+    debit: Number(data.debit || 0),
+    credit: Number(data.credit || 0),
+    running_balance: 0,
+  };
+}
+
+export async function deletePartnerCurrentAccountEntry(
+  activeSlug: string,
+  entryId: string
+): Promise<void> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { error } = await sharedSupabaseClient
+    .from("partner_current_account_entries")
+    .delete()
+    .eq("tenant_slug", cleanSlug)
+    .eq("id", entryId);
+
+  if (error) {
+    throw new Error(formatPartnershipError("تعذر حذف قيد جاري الشريك", error));
+  }
+}
+
+export async function syncYearPartnerCurrentAccounts(
+  activeSlug: string,
+  fiscalYear: PositionManagedYear,
+  actorName: string
+): Promise<{ syncedAccounts: number; syncedEntries: number }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  if (!cleanSlug) throw new Error("معرف المنشأة (tenant_slug) غير متوفر.");
+  const cfg = YEAR_POSITION_CONFIGS[fiscalYear];
+
+  const accountRows = cfg.partners.map((p) => ({
+    tenant_slug: cleanSlug,
+    partner_name: p.name,
+    account_name: p.accountName,
+    account_code: p.accountCode,
+    is_active: true,
+  }));
+
+  const { error: accErr } = await sharedSupabaseClient
+    .from("partner_current_accounts")
+    .upsert(accountRows, { onConflict: "tenant_slug,partner_name" });
+
+  if (accErr) {
+    throw new Error(formatPartnershipError("تعذر حفظ حسابات جاري الشركاء", accErr));
+  }
+
+  const entryRows =
+    fiscalYear === 2022
+      ? APPROVED_2022_PARTNERS.flatMap((p) =>
+          p.entries.map((e) => ({
+            tenant_slug: cleanSlug,
+            fiscal_year: 2022,
+            entry_date: e.entry_date,
+            partner_name: p.name,
+            account_name: p.accountName,
+            entry_type:
+              e.entry_type === "OPENING_BALANCE" ? ("PROFIT" as const) : e.entry_type,
+            description: e.description,
+            counter_account: e.counter_account,
+            debit: e.debit,
+            credit: e.credit,
+            reference_id: e.id,
+            created_by: actorName || "approved_2022",
+          }))
+        )
+      : cfg.partners
+          .filter((p) => p.capital > 0)
+          .map((p) => ({
+            tenant_slug: cleanSlug,
+            fiscal_year: fiscalYear,
+            entry_date: cfg.startDate,
+            partner_name: p.name,
+            account_name: p.accountName,
+            entry_type: "CAPITAL" as const,
+            description: `رأس مال الشريك الافتتاحي لسنة ${fiscalYear} (${p.note})`,
+            counter_account: "الصندوق / الأصول التأسيسية",
+            debit: 0,
+            credit: p.capital,
+            reference_id: `FY${fiscalYear}-CAP-${p.accountCode}`,
+            created_by: actorName || `approved_${fiscalYear}`,
+          }));
+
+  // حذف القيود القديمة لنفس (tenant_slug + fiscal_year + partner_name) قبل الإدراج لمنع التكرار
+  for (const partner of cfg.partners) {
+    const { error: delErr } = await sharedSupabaseClient
+      .from("partner_current_account_entries")
+      .delete()
+      .eq("tenant_slug", cleanSlug)
+      .eq("fiscal_year", fiscalYear)
+      .eq("partner_name", partner.name);
+
+    if (delErr) {
+      throw new Error(
+        formatPartnershipError(
+          `تعذر حذف القيود القديمة للشريك (${partner.name}) لسنة ${fiscalYear}`,
+          delErr
+        )
+      );
+    }
+  }
+
+  if (entryRows.length > 0) {
+    const { error: insErr } = await sharedSupabaseClient
+      .from("partner_current_account_entries")
+      .insert(entryRows);
+
+    if (insErr) {
+      throw new Error(
+        formatPartnershipError(`تعذر ترحيل قيود جاري الشركاء لسنة ${fiscalYear}`, insErr)
+      );
+    }
+  }
+
+  return {
+    syncedAccounts: accountRows.length,
+    syncedEntries: entryRows.length,
+  };
+}
+
+/**
+ * الربط المحاسبي بين السنوات (Year Rollover):
+ * إغلاق السنة المالية الحالية (status = 'closed') وإنشاء/تحديث السنة التالية (status = 'open')
+ * مع ترحيل closing_retained_earnings وبضاعة أول المدة = مخزون آخر المدة وأرصدة الميزانية الافتتاحية.
+ */
+export async function closeYearAndOpenNext(
+  activeSlug: string,
+  closingYear: number,
+  options?: {
+    actorName?: string;
+    openingRetainedEarnings?: number;
+    netProfit?: number;
+    mgmtFeeAmount?: number;
+    salaryExpense?: number;
+    closingBalance?: PositionYearBalanceDefaults;
+    closingInventory?: number;
+  }
+): Promise<{
+  closedYear: number;
+  nextYear: number;
+  closingRetainedEarnings: number;
+  rolledBalance: PositionYearBalanceDefaults;
+}> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  if (!cleanSlug) throw new Error("معرف المنشأة (tenant_slug) غير متوفر.");
+
+  const actor = options?.actorName || "الإدارة المعتمدة";
+  const currentData = await fetchPositionStatementsByYear(cleanSlug, closingYear);
+  const cfg = YEAR_POSITION_CONFIGS[closingYear as PositionManagedYear];
+  const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+  const openingRetained = r2(
+    options?.openingRetainedEarnings ??
+      currentData.fiscalYearRecord?.opening_retained_earnings ??
+      cfg?.openingRetainedEarningsDefault ??
+      0
+  );
+
+  const netProfit = r2(
+    options?.netProfit ??
+      Number(currentData.income?.netProfit ?? currentData.fiscalYearRecord?.net_profit ?? 0)
+  );
+
+  const closingRetainedEarnings = r2(openingRetained + netProfit);
+
+  const baseBalance: PositionYearBalanceDefaults = options?.closingBalance
+    ? { ...options.closingBalance }
+    : {
+        cash: Number(currentData.balanceSheet?.cash ?? cfg?.defaultBalance.cash ?? 0),
+        receivables: Number(
+          currentData.balanceSheet?.receivables ?? cfg?.defaultBalance.receivables ?? 0
+        ),
+        inventory: Number(
+          currentData.balanceSheet?.inventory ?? cfg?.defaultBalance.inventory ?? 0
+        ),
+        decor: Number(currentData.balanceSheet?.decor ?? cfg?.defaultBalance.decor ?? 0),
+        payables: Number(
+          currentData.balanceSheet?.payables ?? cfg?.defaultBalance.payables ?? 0
+        ),
+        badrDebt: Number(
+          currentData.balanceSheet?.badrDebt ?? cfg?.defaultBalance.badrDebt ?? 0
+        ),
+        capital: Number(currentData.balanceSheet?.capital ?? cfg?.defaultBalance.capital ?? 0),
+        retainedEarnings: closingRetainedEarnings,
+      };
+
+  const rolledBalance: PositionYearBalanceDefaults = {
+    ...baseBalance,
+    retainedEarnings: closingRetainedEarnings,
+  };
+
+  const totalAssets = r2(
+    rolledBalance.cash +
+      rolledBalance.receivables +
+      rolledBalance.inventory +
+      rolledBalance.decor
+  );
+  const totalLiabEq = r2(
+    rolledBalance.payables +
+      rolledBalance.badrDebt +
+      rolledBalance.capital +
+      rolledBalance.retainedEarnings
+  );
+
+  const closingInventory = r2(
+    options?.closingInventory ??
+      currentData.income?.closingInventory ??
+      rolledBalance.inventory
+  );
+
+  const closedAt = new Date().toISOString();
+
+  await upsertPartnershipFiscalYear(cleanSlug, {
+    fiscal_year: closingYear,
+    status: "closed",
+    closed_at: closedAt,
+    share_value: DEFAULT_SHARE_VALUES[closingYear] ?? 4_000_000,
+    salary_expense:
+      options?.salaryExpense ??
+      DEFAULT_SALARY_EXPENSES[closingYear] ??
+      currentData.fiscalYearRecord?.salary_expense ??
+      0,
+    rent_expense: currentData.fiscalYearRecord?.rent_expense ?? DEFAULT_RENT_EXPENSE,
+    management_fee_percent:
+      currentData.fiscalYearRecord?.management_fee_percent ?? DEFAULT_MANAGEMENT_FEE_PERCENT,
+    management_fee_amount:
+      options?.mgmtFeeAmount ?? currentData.fiscalYearRecord?.management_fee_amount ?? 0,
+    opening_retained_earnings: openingRetained,
+    net_profit: netProfit,
+    closing_retained_earnings: closingRetainedEarnings,
+    notes: `تم إغلاق سنة ${closingYear} وترحيل الأرصدة الافتتاحية إلى سنة ${closingYear + 1}`,
+  });
+
+  const nextYear = closingYear + 1;
+  const nextYearData = await fetchPositionStatementsByYear(cleanSlug, nextYear);
+
+  await upsertPartnershipFiscalYear(cleanSlug, {
+    fiscal_year: nextYear,
+    status: nextYearData.fiscalYearRecord?.status === "closed" ? "closed" : "open",
+    share_value:
+      nextYearData.fiscalYearRecord?.share_value ?? DEFAULT_SHARE_VALUES[nextYear] ?? 4_000_000,
+    salary_expense:
+      nextYearData.fiscalYearRecord?.salary_expense ?? DEFAULT_SALARY_EXPENSES[nextYear] ?? 0,
+    rent_expense: nextYearData.fiscalYearRecord?.rent_expense ?? DEFAULT_RENT_EXPENSE,
+    management_fee_percent:
+      nextYearData.fiscalYearRecord?.management_fee_percent ?? DEFAULT_MANAGEMENT_FEE_PERCENT,
+    management_fee_amount: nextYearData.fiscalYearRecord?.management_fee_amount ?? 0,
+    opening_retained_earnings: closingRetainedEarnings,
+    net_profit: nextYearData.fiscalYearRecord?.net_profit ?? 0,
+    closing_retained_earnings: r2(
+      closingRetainedEarnings + Number(nextYearData.fiscalYearRecord?.net_profit ?? 0)
+    ),
+    notes: `أرصدة افتتاحية مُرحّلة من إقفال سنة ${closingYear}`,
+  });
+
+  await upsertPartnershipFinancialStatement(
+    cleanSlug,
+    {
+      fiscal_year: nextYear,
+      statement_type: "balance_sheet",
+      data: {
+        ...rolledBalance,
+        totalAssets,
+        totalLiabilitiesAndEquity: totalLiabEq,
+        balanceDiff: r2(totalAssets - totalLiabEq),
+        openingRolledFrom: closingYear,
+      },
+      total_debit: totalAssets,
+      total_credit: totalLiabEq,
+      is_balanced: Math.abs(totalAssets - totalLiabEq) < 0.01,
+    },
+    actor
+  );
+
+  const nextIncomeCfg = YEAR_POSITION_CONFIGS[nextYear as PositionManagedYear]?.defaultIncome;
+  const existingNextIncome = nextYearData.income || {};
+  const nextIncomeData = {
+    sales: Number(existingNextIncome.sales ?? nextIncomeCfg?.sales ?? 0),
+    salesReturns: Number(
+      existingNextIncome.salesReturns ?? nextIncomeCfg?.salesReturns ?? 0
+    ),
+    purchases: Number(existingNextIncome.purchases ?? nextIncomeCfg?.purchases ?? 0),
+    purchaseReturns: Number(
+      existingNextIncome.purchaseReturns ?? nextIncomeCfg?.purchaseReturns ?? 0
+    ),
+    openingInventory: closingInventory,
+    closingInventory: Number(
+      existingNextIncome.closingInventory ?? nextIncomeCfg?.closingInventory ?? closingInventory
+    ),
+    opex: Number(existingNextIncome.opex ?? nextIncomeCfg?.opex ?? DEFAULT_RENT_EXPENSE),
+    badrSalary: Number(
+      existingNextIncome.badrSalary ??
+        nextIncomeCfg?.badrSalary ??
+        DEFAULT_SALARY_EXPENSES[nextYear] ??
+        0
+    ),
+    mgmtFeeOverride: existingNextIncome.mgmtFeeOverride ?? null,
+    openingRolledFrom: closingYear,
+  };
+
+  await upsertPartnershipFinancialStatement(
+    cleanSlug,
+    {
+      fiscal_year: nextYear,
+      statement_type: "income",
+      data: nextIncomeData,
+      total_debit: 0,
+      total_credit: nextIncomeData.sales,
+      is_balanced: true,
+    },
+    actor
+  );
+
+  await upsertPartnershipFinancialStatement(
+    cleanSlug,
+    {
+      fiscal_year: nextYear,
+      statement_type: "trading",
+      data: {
+        openingInventory: closingInventory,
+        purchases: nextIncomeData.purchases,
+        purchaseReturns: nextIncomeData.purchaseReturns,
+        closingInventory: nextIncomeData.closingInventory,
+        sales: nextIncomeData.sales,
+        salesReturns: nextIncomeData.salesReturns,
+        openingRolledFrom: closingYear,
+      },
+      total_debit: r2(
+        closingInventory + nextIncomeData.purchases - nextIncomeData.purchaseReturns
+      ),
+      total_credit: r2(
+        nextIncomeData.sales - nextIncomeData.salesReturns + nextIncomeData.closingInventory
+      ),
+      is_balanced: true,
+    },
+    actor
+  );
+
+  await logPartnershipAudit(cleanSlug, {
+    fiscal_year: closingYear,
+    action: "CLOSE_AND_ROLLOVER_YEAR",
+    actor,
+    details: {
+      closingYear,
+      nextYear,
+      openingRetainedEarnings: openingRetained,
+      netProfit,
+      closingRetainedEarnings,
+      closingInventory,
+      rolledBalance,
+      closedAt,
+    },
+  });
+
+  return {
+    closedYear: closingYear,
+    nextYear,
+    closingRetainedEarnings,
+    rolledBalance,
   };
 }
 

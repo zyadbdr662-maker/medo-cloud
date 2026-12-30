@@ -59,6 +59,7 @@ import { PartnershipPartnersSummaryView } from "./v2/PartnershipPartnersSummaryV
 import { PartnershipAssemblyReportView } from "./v2/PartnershipAssemblyReportView";
 import { PartnershipLegalDocumentsView } from "./v2/PartnershipLegalDocumentsView";
 import { PartnershipPosition2022View } from "./v2/PartnershipPosition2022View";
+import { PartnershipPositionMultiYearView } from "./v2/PartnershipPositionMultiYearView";
 import { ModuleErrorBoundary } from "../common/ModuleErrorBoundary";
 import { BackButton } from "../common/BackButton";
 
@@ -890,8 +891,8 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           </ModuleErrorBoundary>
         )}
         {activeTab === "V2_POSITION_2022" && (
-          <ModuleErrorBoundary moduleName="الموقف المالي للشركاء 2022">
-            <PartnershipPosition2022View
+          <ModuleErrorBoundary moduleName="الموقف المالي الموحد (2022–2026)">
+            <PartnershipPositionMultiYearView
               activeSlug={activeSlug}
               companyName={activeCompanyName}
               currentUser={currentUser}
