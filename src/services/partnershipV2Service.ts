@@ -1,7 +1,5 @@
 import { sharedSupabaseClient } from "../lib/supabaseClient";
 import { TenantIsolationService } from "./tenantIsolationService";
-import { generateSecureToken, isValidSecureToken } from "../utils/secureToken";
-import { OFFICIAL_APP_DOMAIN } from "../config/appConfig";
 
 /**
  * ============================================================
@@ -43,8 +41,7 @@ export type StatementType =
   | "income"
   | "balance_sheet"
   | "cash_flow"
-  | "financial_analysis"
-  | "expenses";
+  | "financial_analysis";
 
 export interface PartnershipFiscalYear {
   id?: string;
@@ -2939,310 +2936,913 @@ export async function closeYearAndOpenNext(
 }
 
 // ============================================================
-// كشف المصروفات التفصيلي + الروابط المشفرة لمشاركة التقارير الختامية
+// إدارة رأس المال والشركاء + الشهرة التلقائية + تقارير الأداء (AI)
 // ============================================================
 
-export const EXPENSE_CATEGORIES = [
-  "يومية",
-  "بترول",
-  "إيجار",
-  "رواتب",
-  "صيانة",
-  "كهرباء ومياه",
-  "اتصالات وإنترنت",
-  "نقل ومشوار",
-  "أخرى",
-] as const;
+export type PartnershipEventType =
+  | "ADD"
+  | "SEPARATION"
+  | "DEATH"
+  | "SALE"
+  | "CAPITAL_INCREASE";
 
-export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number] | string;
-
-export interface ExpenseDetailItem {
-  id: string;
-  date: string;
-  description: string;
-  category: ExpenseCategory;
-  amount: number;
+export interface CapitalJournalLine {
+  account: string;
+  debit: number;
+  credit: number;
 }
 
-export interface PartnershipShareReportSnapshot {
-  companyName: string;
-  fiscalYear: number;
-  periodStart: string;
-  periodEnd: string;
-  generatedAt: string;
-  income: {
-    sales: number;
-    salesReturns: number;
-    netSales: number;
-    openingInventory: number;
-    purchases: number;
-    purchaseReturns: number;
-    closingInventory: number;
-    cogs: number;
-    grossProfit: number;
-    opex: number;
-    fuelExpense: number;
-    rentExpense: number;
-    badrSalary: number;
-    mgmtFee: number;
-    netProfit: number;
-    totalDebit: number;
-    totalCredit: number;
-    isBalanced: boolean;
-  };
-  balanceSheet: {
-    cash: number;
-    receivables: number;
-    inventory: number;
-    decor: number;
-    totalAssets: number;
-    payables: number;
-    badrDebt: number;
-    capital: number;
-    retainedEarnings: number;
-    totalLiabEquity: number;
-    diff: number;
-    isBalanced: boolean;
-  };
-  expenses: {
-    items: ExpenseDetailItem[];
-    total: number;
-  };
-  partners: Array<{
-    name: string;
-    accountName: string;
-    shares: number;
-    capital: number;
-    withdrawals: number;
-    repayments: number;
-    profitsAndSalary: number;
-    netCurrentBalance: number;
-  }>;
+export interface GoodwillCalculationResult {
+  fairValue: number;
+  bookEquity: number;
+  goodwill: number;
+  newPartnerPaid: number;
+  newPartnerBookShare: number;
+  sharePremium: number;
+  managementBonusPercent: number;
+  managementBonus: number;
+  entries: CapitalJournalLine[];
+  totalDebit: number;
+  totalCredit: number;
+  isBalanced: boolean;
 }
 
-export async function fetchExpenseItemsByYear(
+const r2Money = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+
+export function calculateGoodwill(params: {
+  fairValue: number;
+  bookEquity: number;
+  newPartnerPaid?: number;
+  newPartnerBookShare?: number;
+  managementBonusOverride?: number | null;
+}): GoodwillCalculationResult {
+  const fairValue = r2Money(params.fairValue);
+  const bookEquity = r2Money(params.bookEquity);
+  const goodwill = r2Money(fairValue - bookEquity);
+  const newPartnerPaid = r2Money(params.newPartnerPaid || 0);
+  const newPartnerBookShare = r2Money(params.newPartnerBookShare || 0);
+  const sharePremium =
+    newPartnerPaid > 0 || newPartnerBookShare > 0
+      ? r2Money(newPartnerPaid - newPartnerBookShare)
+      : 0;
+  const managementBonusPercent = 40;
+  const autoBonus = goodwill > 0 ? r2Money(goodwill * 0.4) : 0;
+  const managementBonus =
+    params.managementBonusOverride !== undefined &&
+    params.managementBonusOverride !== null
+      ? r2Money(params.managementBonusOverride)
+      : autoBonus;
+
+  const entries: CapitalJournalLine[] = [];
+  if (goodwill > 0) {
+    entries.push(
+      { account: "الشهرة (Goodwill)", debit: goodwill, credit: 0 },
+      { account: "احتياطي إعادة تقييم", debit: 0, credit: goodwill }
+    );
+  } else if (goodwill < 0) {
+    const abs = Math.abs(goodwill);
+    entries.push(
+      { account: "احتياطي إعادة تقييم", debit: abs, credit: 0 },
+      { account: "الشهرة / تعديل قيمة عادلة", debit: 0, credit: abs }
+    );
+  }
+  if (managementBonus > 0) {
+    entries.push(
+      { account: "أرباح محتجزة (توزيع مكافأة إدارة 40%)", debit: managementBonus, credit: 0 },
+      { account: "جاري الشريك المدير", debit: 0, credit: managementBonus }
+    );
+  }
+
+  const totalDebit = r2Money(entries.reduce((s, e) => s + e.debit, 0));
+  const totalCredit = r2Money(entries.reduce((s, e) => s + e.credit, 0));
+
+  return {
+    fairValue,
+    bookEquity,
+    goodwill,
+    newPartnerPaid,
+    newPartnerBookShare,
+    sharePremium,
+    managementBonusPercent,
+    managementBonus,
+    entries,
+    totalDebit,
+    totalCredit,
+    isBalanced: Math.abs(totalDebit - totalCredit) <= 0.05,
+  };
+}
+
+async function recordPartnerLifecycleEvent(
   activeSlug: string,
-  fiscalYear: number
-): Promise<ExpenseDetailItem[]> {
+  payload: {
+    event_type: PartnershipEventType;
+    partner_name?: string | null;
+    event_date: string;
+    details: Record<string, any>;
+    created_by: string;
+  }
+): Promise<boolean> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  try {
+    const { error } = await sharedSupabaseClient
+      .from("partnership_partner_events")
+      .insert({
+        tenant_slug: cleanSlug,
+        event_type: payload.event_type,
+        partner_name: payload.partner_name || null,
+        event_date: payload.event_date,
+        details: payload.details,
+        created_by: payload.created_by,
+      });
+    if (error) {
+      console.warn("partnership_partner_events insert warning:", error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn("partnership_partner_events insert error:", err);
+    return false;
+  }
+}
+
+export async function fetchPartnerLifecycleEvents(
+  activeSlug: string
+): Promise<Array<Record<string, any>>> {
   const cleanSlug = String(activeSlug || "").trim().toLowerCase();
   const { data, error } = await sharedSupabaseClient
+    .from("partnership_partner_events")
+    .select("*")
+    .eq("tenant_slug", cleanSlug)
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (error) {
+    console.warn("fetchPartnerLifecycleEvents fallback:", error.message);
+    return [];
+  }
+  return (data || []) as Array<Record<string, any>>;
+}
+
+export async function increaseCapital(
+  activeSlug: string,
+  params: {
+    fiscalYear: number;
+    amount: number;
+    source: "cash" | "in_kind" | "reserves";
+    fairValue: number;
+    bookEquity: number;
+    managementBonusOverride?: number | null;
+    entryDate: string;
+    partnerName?: string;
+    notes?: string;
+    actorName: string;
+  }
+): Promise<{
+  entries: CapitalJournalLine[];
+  goodwill: GoodwillCalculationResult;
+  eventRecorded: boolean;
+}> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const amount = r2Money(params.amount);
+  if (amount <= 0) {
+    throw new Error("يجب إدخال مبلغ زيادة رأس مال أكبر من الصفر");
+  }
+
+  const debitAccount =
+    params.source === "cash"
+      ? "النقدية / الصندوق"
+      : params.source === "in_kind"
+        ? "الأصول العينية"
+        : "الاحتياطيات / الأرباح المحتجزة";
+
+  const entries: CapitalJournalLine[] = [
+    { account: debitAccount, debit: amount, credit: 0 },
+    { account: "رأس المال", debit: 0, credit: amount },
+  ];
+
+  const goodwill = calculateGoodwill({
+    fairValue: params.fairValue,
+    bookEquity: params.bookEquity,
+    managementBonusOverride: params.managementBonusOverride,
+  });
+
+  const { error: capError } = await sharedSupabaseClient
+    .from("partnership_capital_entries")
+    .insert({
+      tenant_slug: cleanSlug,
+      fiscal_year: params.fiscalYear,
+      partner_name: params.partnerName || "الشراكة — زيادة رأس مال",
+      entry_type: "capital_increase",
+      shares: 0,
+      share_value: DEFAULT_SHARE_VALUES[params.fiscalYear] || 4_000_000,
+      amount,
+      entry_date: params.entryDate,
+      description: `زيادة رأس مال (${params.source === "cash" ? "نقدي" : params.source === "in_kind" ? "عيني" : "احتياطيات"})`,
+      notes: params.notes || null,
+    });
+
+  if (capError) {
+    console.warn("partnership_capital_entries insert warning:", capError.message);
+  }
+
+  // Update balance sheet capital smoothly if exists
+  const { data: bsRow } = await sharedSupabaseClient
     .from("partnership_financial_statements")
     .select("data")
     .eq("tenant_slug", cleanSlug)
-    .eq("fiscal_year", fiscalYear)
-    .eq("statement_type", "expenses")
+    .eq("fiscal_year", params.fiscalYear)
+    .eq("statement_type", "balance_sheet")
     .maybeSingle();
 
+  const prevBs = (bsRow?.data as Record<string, any>) || {};
+  const baseCfg = YEAR_POSITION_CONFIGS[params.fiscalYear as PositionManagedYear]?.defaultBalance;
+  const nextCapital = r2Money(Number(prevBs.capital ?? baseCfg?.capital ?? 0) + amount);
+  const nextCash =
+    params.source === "cash"
+      ? r2Money(Number(prevBs.cash ?? baseCfg?.cash ?? 0) + amount)
+      : Number(prevBs.cash ?? baseCfg?.cash ?? 0);
+  const nextDecor =
+    params.source === "in_kind"
+      ? r2Money(Number(prevBs.decor ?? baseCfg?.decor ?? 0) + amount)
+      : Number(prevBs.decor ?? baseCfg?.decor ?? 0);
+  const nextRetained =
+    params.source === "reserves"
+      ? r2Money(Number(prevBs.retainedEarnings ?? baseCfg?.retainedEarnings ?? 0) - amount)
+      : Number(prevBs.retainedEarnings ?? baseCfg?.retainedEarnings ?? 0);
+
+  const nextAssets = r2Money(
+    nextCash +
+      Number(prevBs.receivables ?? baseCfg?.receivables ?? 0) +
+      Number(prevBs.inventory ?? baseCfg?.inventory ?? 0) +
+      nextDecor
+  );
+  const nextLiabEq = r2Money(
+    Number(prevBs.payables ?? baseCfg?.payables ?? 0) +
+      Number(prevBs.badrDebt ?? baseCfg?.badrDebt ?? 0) +
+      nextCapital +
+      nextRetained
+  );
+
+  await upsertPartnershipFinancialStatement(
+    cleanSlug,
+    {
+      fiscal_year: params.fiscalYear,
+      statement_type: "balance_sheet",
+      data: {
+        ...prevBs,
+        cash: nextCash,
+        receivables: Number(prevBs.receivables ?? baseCfg?.receivables ?? 0),
+        inventory: Number(prevBs.inventory ?? baseCfg?.inventory ?? 0),
+        decor: nextDecor,
+        payables: Number(prevBs.payables ?? baseCfg?.payables ?? 0),
+        badrDebt: Number(prevBs.badrDebt ?? baseCfg?.badrDebt ?? 0),
+        capital: nextCapital,
+        retainedEarnings: nextRetained,
+        goodwill: goodwill.goodwill,
+        managementBonus: goodwill.managementBonus,
+      },
+      total_debit: nextAssets,
+      total_credit: nextLiabEq,
+      is_balanced: Math.abs(nextAssets - nextLiabEq) <= 0.05,
+    },
+    params.actorName
+  );
+
+  const eventRecorded = await recordPartnerLifecycleEvent(cleanSlug, {
+    event_type: "CAPITAL_INCREASE",
+    partner_name: params.partnerName || "الشراكة",
+    event_date: params.entryDate,
+    details: {
+      fiscalYear: params.fiscalYear,
+      amount,
+      source: params.source,
+      goodwill,
+      entries,
+      notes: params.notes || "",
+    },
+    created_by: params.actorName,
+  });
+
+  await logPartnershipAudit(cleanSlug, {
+    fiscal_year: params.fiscalYear,
+    action: "CAPITAL_INCREASE",
+    actor: params.actorName,
+    details: { amount, source: params.source, goodwill: goodwill.goodwill },
+  });
+
+  return { entries, goodwill, eventRecorded };
+}
+
+export async function approveGoodwillRevaluation(
+  activeSlug: string,
+  params: {
+    fiscalYear: number;
+    fairValue: number;
+    bookEquity: number;
+    newPartnerPaid?: number;
+    newPartnerBookShare?: number;
+    managementBonusOverride?: number | null;
+    managerPartnerName: string;
+    entryDate: string;
+    actorName: string;
+  }
+): Promise<{ result: GoodwillCalculationResult; eventRecorded: boolean }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const result = calculateGoodwill({
+    fairValue: params.fairValue,
+    bookEquity: params.bookEquity,
+    newPartnerPaid: params.newPartnerPaid,
+    newPartnerBookShare: params.newPartnerBookShare,
+    managementBonusOverride: params.managementBonusOverride,
+  });
+
+  if (result.managementBonus > 0) {
+    await insertPartnerCurrentAccountEntry(cleanSlug, {
+      fiscal_year: params.fiscalYear,
+      partner_name: params.managerPartnerName,
+      account_name: `جاري ${params.managerPartnerName}`,
+      entry_date: params.entryDate,
+      entry_type: "PROFIT",
+      description: `مكافأة إدارة 40% من الشهرة (${r2Money(result.goodwill).toLocaleString("en-US")})`,
+      counter_account: "أرباح محتجزة",
+      debit: 0,
+      credit: result.managementBonus,
+      created_by: params.actorName,
+    });
+  }
+
+  const eventRecorded = await recordPartnerLifecycleEvent(cleanSlug, {
+    event_type: "CAPITAL_INCREASE",
+    partner_name: params.managerPartnerName,
+    event_date: params.entryDate,
+    details: {
+      kind: "GOODWILL_APPROVAL",
+      fiscalYear: params.fiscalYear,
+      ...result,
+    },
+    created_by: params.actorName,
+  });
+
+  return { result, eventRecorded };
+}
+
+export async function addPartner(
+  activeSlug: string,
+  params: {
+    fiscalYear: number;
+    name: string;
+    shares: number;
+    agreedAmount: number;
+    paidAmount: number;
+    remainingAmount: number;
+    entryDate: string;
+    phone?: string;
+    email?: string;
+    notes?: string;
+    actorName: string;
+  }
+): Promise<{ eventRecorded: boolean }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const cleanName = params.name.trim();
+  if (!cleanName) throw new Error("اسم الشريك مطلوب");
+
+  const paid = r2Money(params.paidAmount);
+  const agreed = r2Money(params.agreedAmount);
+  const shares = Number(params.shares || 0);
+  if (shares <= 0 || agreed <= 0) {
+    throw new Error("أدخل عدد الأسهم وقيمة الحصة بشكل صحيح");
+  }
+
+  const { error: pErr } = await sharedSupabaseClient
+    .from("partnership_partners")
+    .insert({
+      tenant_slug: cleanSlug,
+      name: cleanName,
+      shares,
+      join_year: params.fiscalYear,
+      is_active: true,
+      phone: params.phone?.trim() || null,
+      email: params.email?.trim() || null,
+      notes: params.notes?.trim() || null,
+    });
+
+  if (pErr) {
+    throw new Error(formatPartnershipError("تعذر إضافة الشريك في جدول الشركاء", pErr));
+  }
+
+  const { error: cErr } = await sharedSupabaseClient
+    .from("partnership_capital_entries")
+    .insert({
+      tenant_slug: cleanSlug,
+      fiscal_year: params.fiscalYear,
+      partner_name: cleanName,
+      entry_type: "new_partner",
+      shares,
+      share_value: r2Money(agreed / shares),
+      amount: agreed,
+      entry_date: params.entryDate,
+      description: `دخول شريك جديد (${cleanName}) — مدفوع ${paid} / متبقي ${r2Money(params.remainingAmount)}`,
+      notes: params.notes?.trim() || null,
+    });
+
+  if (cErr) {
+    console.warn("partnership_capital_entries new_partner warning:", cErr.message);
+  }
+
+  if (paid > 0) {
+    await insertPartnerCurrentAccountEntry(cleanSlug, {
+      fiscal_year: params.fiscalYear,
+      partner_name: cleanName,
+      account_name: `جاري ${cleanName}`,
+      entry_date: params.entryDate,
+      entry_type: "CAPITAL",
+      description: `سداد حصة دخول الشريك الجديد ${cleanName}`,
+      counter_account: "النقدية / الصندوق",
+      debit: 0,
+      credit: paid,
+      created_by: params.actorName,
+    });
+  }
+
+  const eventRecorded = await recordPartnerLifecycleEvent(cleanSlug, {
+    event_type: "ADD",
+    partner_name: cleanName,
+    event_date: params.entryDate,
+    details: {
+      fiscalYear: params.fiscalYear,
+      shares,
+      agreedAmount: agreed,
+      paidAmount: paid,
+      remainingAmount: r2Money(params.remainingAmount),
+      notes: params.notes || "",
+    },
+    created_by: params.actorName,
+  });
+
+  await logPartnershipAudit(cleanSlug, {
+    fiscal_year: params.fiscalYear,
+    action: "ADD_PARTNER",
+    actor: params.actorName,
+    details: { partnerName: cleanName, shares, agreedAmount: agreed, paidAmount: paid },
+  });
+
+  return { eventRecorded };
+}
+
+export async function separatePartner(
+  activeSlug: string,
+  params: {
+    fiscalYear: number;
+    partnerName: string;
+    eventDate: string;
+    reason: string;
+    settlementAmount: number;
+    actorName: string;
+  }
+): Promise<{ eventRecorded: boolean }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const cleanName = params.partnerName.trim();
+  const settlement = r2Money(Math.abs(params.settlementAmount));
+
+  const { error: uErr } = await sharedSupabaseClient
+    .from("partnership_partners")
+    .update({ is_active: false, notes: `انفصال بتاريخ ${params.eventDate}: ${params.reason}` })
+    .eq("tenant_slug", cleanSlug)
+    .eq("name", cleanName);
+
+  if (uErr) {
+    throw new Error(formatPartnershipError("تعذر تحديث حالة الشريك عند الانفصال", uErr));
+  }
+
+  if (settlement > 0) {
+    // Uses 'TRANSFER' (allowed by DB CHECK constraint instead of 'EXIT')
+    await insertPartnerCurrentAccountEntry(cleanSlug, {
+      fiscal_year: params.fiscalYear,
+      partner_name: cleanName,
+      account_name: `جاري ${cleanName}`,
+      entry_date: params.eventDate,
+      entry_type: "TRANSFER",
+      description: `EXIT — تسوية انفصال الشريك ${cleanName}: ${params.reason}`,
+      counter_account: "النقدية / الصندوق",
+      debit: settlement,
+      credit: 0,
+      created_by: params.actorName,
+    });
+  }
+
+  const eventRecorded = await recordPartnerLifecycleEvent(cleanSlug, {
+    event_type: "SEPARATION",
+    partner_name: cleanName,
+    event_date: params.eventDate,
+    details: {
+      fiscalYear: params.fiscalYear,
+      reason: params.reason,
+      settlementAmount: settlement,
+      entryCode: "EXIT",
+      journal: [
+        { account: `جاري ${cleanName}`, debit: settlement, credit: 0 },
+        { account: "النقدية / الصندوق", debit: 0, credit: settlement },
+      ],
+    },
+    created_by: params.actorName,
+  });
+
+  await logPartnershipAudit(cleanSlug, {
+    fiscal_year: params.fiscalYear,
+    action: "SEPARATE_PARTNER",
+    actor: params.actorName,
+    details: { partnerName: cleanName, settlement, reason: params.reason },
+  });
+
+  return { eventRecorded };
+}
+
+export async function deathOfPartner(
+  activeSlug: string,
+  params: {
+    fiscalYear: number;
+    partnerName: string;
+    eventDate: string;
+    shareValueAmount: number;
+    heirs: Array<{ name: string; percent: number }>;
+    actorName: string;
+  }
+): Promise<{ eventRecorded: boolean; totalPercent: number }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const cleanName = params.partnerName.trim();
+  const shareValueAmount = r2Money(Math.abs(params.shareValueAmount));
+  const totalPercent = r2Money(params.heirs.reduce((s, h) => s + (Number(h.percent) || 0), 0));
+  if (Math.abs(totalPercent - 100) > 0.01) {
+    throw new Error(`مجموع نسب الورثة يجب أن يساوي 100% (الحالي: ${totalPercent}%)`);
+  }
+
+  const { error: uErr } = await sharedSupabaseClient
+    .from("partnership_partners")
+    .update({ is_active: false, notes: `وفاة بتاريخ ${params.eventDate} — توزيع على ${params.heirs.length} ورثة` })
+    .eq("tenant_slug", cleanSlug)
+    .eq("name", cleanName);
+
+  if (uErr) {
+    throw new Error(formatPartnershipError("تعذر تحديث حالة الشريك المتوفى", uErr));
+  }
+
+  if (shareValueAmount > 0) {
+    await insertPartnerCurrentAccountEntry(cleanSlug, {
+      fiscal_year: params.fiscalYear,
+      partner_name: cleanName,
+      account_name: `جاري ${cleanName}`,
+      entry_date: params.eventDate,
+      entry_type: "TRANSFER",
+      description: `EXIT — قفل حصة الشريك المتوفى ${cleanName} وتوزيعها على الورثة`,
+      counter_account: "حسابات الورثة",
+      debit: shareValueAmount,
+      credit: 0,
+      created_by: params.actorName,
+    });
+
+    for (const heir of params.heirs) {
+      const heirName = heir.name.trim();
+      const heirAmount = r2Money((shareValueAmount * Number(heir.percent)) / 100);
+      if (heirName && heirAmount > 0) {
+        await insertPartnerCurrentAccountEntry(cleanSlug, {
+          fiscal_year: params.fiscalYear,
+          partner_name: heirName,
+          account_name: `جاري الوريث — ${heirName}`,
+          entry_date: params.eventDate,
+          entry_type: "TRANSFER",
+          description: `نصيب الوريث ${heirName} (${heir.percent}%) من حصة ${cleanName}`,
+          counter_account: `رأس مال ${cleanName}`,
+          debit: 0,
+          credit: heirAmount,
+          created_by: params.actorName,
+        });
+      }
+    }
+  }
+
+  const eventRecorded = await recordPartnerLifecycleEvent(cleanSlug, {
+    event_type: "DEATH",
+    partner_name: cleanName,
+    event_date: params.eventDate,
+    details: {
+      fiscalYear: params.fiscalYear,
+      shareValueAmount,
+      heirs: params.heirs,
+      entryCode: "EXIT",
+    },
+    created_by: params.actorName,
+  });
+
+  await logPartnershipAudit(cleanSlug, {
+    fiscal_year: params.fiscalYear,
+    action: "DEATH_OF_PARTNER",
+    actor: params.actorName,
+    details: { partnerName: cleanName, shareValueAmount, heirsCount: params.heirs.length },
+  });
+
+  return { eventRecorded, totalPercent };
+}
+
+export async function sellPartnerShares(
+  activeSlug: string,
+  params: {
+    fiscalYear: number;
+    sellerName: string;
+    buyerName: string;
+    sharesSold: number;
+    salePrice: number;
+    bookValue: number;
+    eventDate: string;
+    actorName: string;
+  }
+): Promise<{ diff: number; eventRecorded: boolean }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const sharesSold = Number(params.sharesSold || 0);
+  const salePrice = r2Money(params.salePrice);
+  const bookValue = r2Money(params.bookValue);
+  const diff = r2Money(salePrice - bookValue);
+
+  if (sharesSold <= 0 || salePrice <= 0) {
+    throw new Error("أدخل عدد الأسهم وسعر البيع بشكل صحيح");
+  }
+  if (params.sellerName.trim() === params.buyerName.trim()) {
+    throw new Error("يجب أن يكون المشتري مختلفاً عن البائع");
+  }
+
+  // Update shares on partnership_partners
+  const { data: sellerRow } = await sharedSupabaseClient
+    .from("partnership_partners")
+    .select("shares")
+    .eq("tenant_slug", cleanSlug)
+    .eq("name", params.sellerName.trim())
+    .maybeSingle();
+
+  const { data: buyerRow } = await sharedSupabaseClient
+    .from("partnership_partners")
+    .select("shares")
+    .eq("tenant_slug", cleanSlug)
+    .eq("name", params.buyerName.trim())
+    .maybeSingle();
+
+  if (sellerRow) {
+    const nextSellerShares = Math.max(0, r2Money(Number(sellerRow.shares || 0) - sharesSold));
+    await sharedSupabaseClient
+      .from("partnership_partners")
+      .update({ shares: nextSellerShares })
+      .eq("tenant_slug", cleanSlug)
+      .eq("name", params.sellerName.trim());
+  }
+  if (buyerRow) {
+    const nextBuyerShares = r2Money(Number(buyerRow.shares || 0) + sharesSold);
+    await sharedSupabaseClient
+      .from("partnership_partners")
+      .update({ shares: nextBuyerShares })
+      .eq("tenant_slug", cleanSlug)
+      .eq("name", params.buyerName.trim());
+  }
+
+  // Double-entry TRANSFER in partner_current_account_entries
+  await insertPartnerCurrentAccountEntry(cleanSlug, {
+    fiscal_year: params.fiscalYear,
+    partner_name: params.sellerName.trim(),
+    account_name: `جاري ${params.sellerName.trim()}`,
+    entry_date: params.eventDate,
+    entry_type: "TRANSFER",
+    description: `TRANSFER — بيع ${sharesSold} سهم إلى ${params.buyerName.trim()}`,
+    counter_account: `جاري ${params.buyerName.trim()}`,
+    debit: salePrice,
+    credit: 0,
+    created_by: params.actorName,
+  });
+
+  await insertPartnerCurrentAccountEntry(cleanSlug, {
+    fiscal_year: params.fiscalYear,
+    partner_name: params.buyerName.trim(),
+    account_name: `جاري ${params.buyerName.trim()}`,
+    entry_date: params.eventDate,
+    entry_type: "TRANSFER",
+    description: `TRANSFER — شراء ${sharesSold} سهم من ${params.sellerName.trim()}`,
+    counter_account: `جاري ${params.sellerName.trim()}`,
+    debit: 0,
+    credit: salePrice,
+    created_by: params.actorName,
+  });
+
+  const eventRecorded = await recordPartnerLifecycleEvent(cleanSlug, {
+    event_type: "SALE",
+    partner_name: params.sellerName.trim(),
+    event_date: params.eventDate,
+    details: {
+      fiscalYear: params.fiscalYear,
+      sellerName: params.sellerName.trim(),
+      buyerName: params.buyerName.trim(),
+      sharesSold,
+      salePrice,
+      bookValue,
+      diff,
+      entryCode: "TRANSFER",
+    },
+    created_by: params.actorName,
+  });
+
+  await logPartnershipAudit(cleanSlug, {
+    fiscal_year: params.fiscalYear,
+    action: "SELL_PARTNER_SHARES",
+    actor: params.actorName,
+    details: { seller: params.sellerName, buyer: params.buyerName, sharesSold, salePrice, diff },
+  });
+
+  return { diff, eventRecorded };
+}
+
+export interface PerformanceReportMetrics {
+  netSales: number;
+  cogs: number;
+  grossProfit: number;
+  netProfit: number;
+  totalAssets: number;
+  totalLiabilities: number;
+  totalEquity: number;
+  currentAssets: number;
+  currentLiabilities: number;
+  inventory: number;
+  receivables: number;
+  netMarginPercent: number;
+  roePercent: number;
+  roaPercent: number;
+  currentRatio: number;
+  debtToEquity: number;
+  inventoryTurnover: number;
+  receivablesTurnover: number;
+}
+
+export interface GeneratedPerformanceReport {
+  fiscalYear: number;
+  period: string;
+  reportType: string;
+  metrics: PerformanceReportMetrics;
+  aiSummary: string;
+  aiAvailable: boolean;
+  generatedAt: string;
+}
+
+export async function generatePerformanceReport(
+  activeSlug: string,
+  params: {
+    fiscalYear: number;
+    period: string;
+    reportType: string;
+    companyName: string;
+  }
+): Promise<GeneratedPerformanceReport> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const year = params.fiscalYear as PositionManagedYear;
+  const statements = await fetchPositionStatementsByYear(cleanSlug, year);
+  const cfg = YEAR_POSITION_CONFIGS[year];
+
+  const inc: any = statements.income || cfg.defaultIncome;
+  const bal: any = statements.balanceSheet || cfg.defaultBalance;
+
+  const sales = Number(inc.sales ?? cfg.defaultIncome.sales);
+  const salesReturns = Number(inc.salesReturns ?? cfg.defaultIncome.salesReturns);
+  const openInv = Number(inc.openingInventory ?? cfg.defaultIncome.openingInventory);
+  const purchases = Number(inc.purchases ?? cfg.defaultIncome.purchases);
+  const purchRet = Number(inc.purchaseReturns ?? cfg.defaultIncome.purchaseReturns);
+  const closeInv = Number(inc.closingInventory ?? cfg.defaultIncome.closingInventory);
+  const opex = Number(inc.opex ?? cfg.defaultIncome.opex);
+  const badrSalary = Number(inc.badrSalary ?? cfg.defaultIncome.badrSalary);
+
+  const netSales = r2Money(sales - salesReturns);
+  const cogs = r2Money(openInv + purchases - purchRet - closeInv);
+  const grossProfit = r2Money(netSales - cogs);
+  const beforeMgmt = r2Money(grossProfit - opex - badrSalary);
+  const mgmtFee = r2Money(beforeMgmt > 0 ? beforeMgmt * 0.1 : 0);
+  const netProfit = r2Money(
+    inc.netProfit !== undefined ? Number(inc.netProfit) : beforeMgmt - mgmtFee
+  );
+
+  const cash = Number(bal.cash ?? cfg.defaultBalance.cash);
+  const receivables = Number(bal.receivables ?? cfg.defaultBalance.receivables);
+  const inventory = Number(bal.inventory ?? cfg.defaultBalance.inventory);
+  const decor = Number(bal.decor ?? cfg.defaultBalance.decor);
+  const payables = Number(bal.payables ?? cfg.defaultBalance.payables);
+  const badrDebt = Number(bal.badrDebt ?? cfg.defaultBalance.badrDebt);
+  const capital = Number(bal.capital ?? cfg.defaultBalance.capital);
+  const retainedEarnings = Number(bal.retainedEarnings ?? cfg.defaultBalance.retainedEarnings);
+
+  const currentAssets = r2Money(cash + receivables + inventory);
+  const totalAssets = r2Money(currentAssets + decor);
+  const currentLiabilities = r2Money(payables + badrDebt);
+  const totalLiabilities = currentLiabilities;
+  const totalEquity = r2Money(capital + retainedEarnings);
+
+  const metrics: PerformanceReportMetrics = {
+    netSales,
+    cogs,
+    grossProfit,
+    netProfit,
+    totalAssets,
+    totalLiabilities,
+    totalEquity,
+    currentAssets,
+    currentLiabilities,
+    inventory,
+    receivables,
+    netMarginPercent: netSales > 0 ? r2Money((netProfit / netSales) * 100) : 0,
+    roePercent: totalEquity > 0 ? r2Money((netProfit / totalEquity) * 100) : 0,
+    roaPercent: totalAssets > 0 ? r2Money((netProfit / totalAssets) * 100) : 0,
+    currentRatio: currentLiabilities > 0 ? r2Money(currentAssets / currentLiabilities) : 0,
+    debtToEquity: totalEquity > 0 ? r2Money(totalLiabilities / totalEquity) : 0,
+    inventoryTurnover: inventory > 0 ? r2Money(cogs / inventory) : 0,
+    receivablesTurnover: receivables > 0 ? r2Money(netSales / receivables) : 0,
+  };
+
+  const prompt = `محلل مالي خبير — أمامك بيانات قائمة الدخل والميزانية والنسب المالية لمنشأة "${params.companyName}" للسنة المالية ${params.fiscalYear} (${params.period} — ${params.reportType}). اكتب تقريراً مؤسسياً احترافياً باللغة العربية يشمل: ملخص تنفيذي، تحليل نقاط القوة والضعف، توصيات عملية، وأهم المخاطر. لا تتجاوز 400 كلمة.`;
+
+  let aiSummary = "";
+  let aiAvailable = false;
+
+  try {
+    const res = await fetch("/api/gemini/advisor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt,
+        context: {
+          companyName: params.companyName,
+          fiscalYear: params.fiscalYear,
+          period: params.period,
+          reportType: params.reportType,
+          metrics,
+        },
+        conversationHistory: [],
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (res.ok && typeof payload?.reply === "string" && payload.reply.trim()) {
+      aiSummary = payload.reply.trim();
+      aiAvailable = true;
+    } else {
+      aiSummary =
+        payload?.reply ||
+        "خدمة التحليل بالذكاء الاصطناعي غير متاحة حالياً (تأكد من ضبط GEMINI_API_KEY على الخادم). تم احتساب جميع النسب المالية برمجياً بدقة.";
+    }
+  } catch {
+    aiSummary =
+      "تعذر الاتصال بخدمة التحليل الذكي حالياً (/api/gemini/advisor). تم عرض النسب المالية المحسوبة برمجياً.";
+  }
+
+  return {
+    fiscalYear: params.fiscalYear,
+    period: params.period,
+    reportType: params.reportType,
+    metrics,
+    aiSummary,
+    aiAvailable,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function savePerformanceReportToDB(
+  activeSlug: string,
+  report: GeneratedPerformanceReport,
+  actorName: string
+): Promise<{ saved: boolean; error?: string }> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { error } = await sharedSupabaseClient
+    .from("partnership_performance_reports")
+    .insert({
+      tenant_slug: cleanSlug,
+      fiscal_year: report.fiscalYear,
+      period: report.period,
+      report_type: report.reportType,
+      data: report.metrics,
+      ai_summary: report.aiSummary,
+      created_by: actorName,
+    });
+
   if (error) {
-    console.warn("fetchExpenseItemsByYear fallback:", error.message);
+    return { saved: false, error: formatPartnershipError("تعذر حفظ تقرير الأداء", error) };
+  }
+  return { saved: true };
+}
+
+export async function fetchPerformanceReportsFromDB(
+  activeSlug: string
+): Promise<Array<Record<string, any>>> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { data, error } = await sharedSupabaseClient
+    .from("partnership_performance_reports")
+    .select("*")
+    .eq("tenant_slug", cleanSlug)
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  if (error) {
+    console.warn("fetchPerformanceReportsFromDB fallback:", error.message);
     return [];
   }
-
-  const rawItems = (data?.data as { items?: unknown[] } | null)?.items;
-  if (!Array.isArray(rawItems)) return [];
-
-  return rawItems.map((item: any, idx) => ({
-    id: String(item?.id || `exp-${fiscalYear}-${idx + 1}`),
-    date: String(item?.date || `${fiscalYear}-12-31`),
-    description: String(item?.description || ""),
-    category: String(item?.category || "يومية"),
-    amount: Math.round((Number(item?.amount) || 0) * 100) / 100,
-  }));
-}
-
-export async function saveExpenseItemsByYear(
-  activeSlug: string,
-  fiscalYear: number,
-  items: ExpenseDetailItem[],
-  actorName: string
-): Promise<{ total: number; count: number; savedTo: "expenses" | "income_fallback" }> {
-  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
-  const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
-  const sanitized = items.map((item, idx) => ({
-    id: String(item.id || `exp-${fiscalYear}-${idx + 1}`),
-    date: String(item.date || `${fiscalYear}-12-31`),
-    description: String(item.description || "").trim(),
-    category: String(item.category || "يومية").trim(),
-    amount: r2(item.amount),
-  }));
-  const total = r2(sanitized.reduce((acc, row) => acc + row.amount, 0));
-
-  try {
-    await upsertPartnershipFinancialStatement(
-      cleanSlug,
-      {
-        fiscal_year: fiscalYear,
-        statement_type: "expenses",
-        data: { items: sanitized, total, updatedAt: new Date().toISOString() },
-        total_debit: total,
-        total_credit: total,
-        is_balanced: true,
-      },
-      actorName
-    );
-    return { total, count: sanitized.length, savedTo: "expenses" };
-  } catch (err) {
-    // Fallback if DB CHECK constraint doesn't yet include 'expenses'
-    const existing = await sharedSupabaseClient
-      .from("partnership_financial_statements")
-      .select("data, total_debit, total_credit, is_balanced")
-      .eq("tenant_slug", cleanSlug)
-      .eq("fiscal_year", fiscalYear)
-      .eq("statement_type", "income")
-      .maybeSingle();
-
-    const prevData = (existing.data?.data as Record<string, any>) || {};
-    await upsertPartnershipFinancialStatement(
-      cleanSlug,
-      {
-        fiscal_year: fiscalYear,
-        statement_type: "income",
-        data: {
-          ...prevData,
-          detailedExpenses: sanitized,
-          detailedExpensesTotal: total,
-        },
-        total_debit: Number(existing.data?.total_debit || 0),
-        total_credit: Number(existing.data?.total_credit || 0),
-        is_balanced: Boolean(existing.data?.is_balanced ?? true),
-      },
-      actorName
-    );
-    console.warn("Saved expenses inside income.detailedExpenses fallback:", err);
-    return { total, count: sanitized.length, savedTo: "income_fallback" };
-  }
-}
-
-export async function generateShareToken(
-  activeSlug: string,
-  fiscalYear: number,
-  reportSnapshot?: PartnershipShareReportSnapshot | null
-): Promise<{ token: string; url: string; expiresAt: string; cloudSaved: boolean }> {
-  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
-  const token = generateSecureToken(32);
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-  const baseDomain = (OFFICIAL_APP_DOMAIN || "https://medo-erp-cloud.vercel.app").replace(/\/+$/, "");
-  const url = `${baseDomain}/shared/partnership/${token}`;
-
-  let cloudSaved = false;
-  try {
-    const { error } = await sharedSupabaseClient
-      .from("partnership_share_tokens")
-      .insert({
-        token,
-        tenant_slug: cleanSlug,
-        fiscal_year: fiscalYear,
-        report_snapshot: reportSnapshot || null,
-        expires_at: expiresAt,
-        is_active: true,
-      });
-
-    if (!error) {
-      cloudSaved = true;
-    } else {
-      console.warn("generateShareToken Supabase error:", error.message);
-    }
-  } catch (err) {
-    console.warn("generateShareToken network error:", err);
-  }
-
-  return { token, url, expiresAt, cloudSaved };
-}
-
-export async function saveShareReportToDB(
-  activeSlug: string,
-  fiscalYear: number,
-  reportData: PartnershipShareReportSnapshot,
-  token?: string
-): Promise<{ saved: boolean; target: "partnership_share_tokens" | "financial_analysis" | "none" }> {
-  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
-
-  if (token && isValidSecureToken(token)) {
-    try {
-      const { error } = await sharedSupabaseClient
-        .from("partnership_share_tokens")
-        .update({ report_snapshot: reportData })
-        .eq("tenant_slug", cleanSlug)
-        .eq("token", token.trim());
-
-      if (!error) {
-        return { saved: true, target: "partnership_share_tokens" };
-      }
-    } catch {
-      // fall through to financial_analysis snapshot
-    }
-  }
-
-  try {
-    await upsertPartnershipFinancialStatement(
-      cleanSlug,
-      {
-        fiscal_year: fiscalYear,
-        statement_type: "financial_analysis",
-        data: {
-          ...reportData,
-          snapshotKind: "comprehensive_share_report",
-        },
-        total_debit: reportData.income.totalDebit,
-        total_credit: reportData.income.totalCredit,
-        is_balanced: reportData.income.isBalanced && reportData.balanceSheet.isBalanced,
-      },
-      "مشاركة التقارير الختامية"
-    );
-    return { saved: true, target: "financial_analysis" };
-  } catch (err) {
-    console.warn("saveShareReportToDB failed:", err);
-    return { saved: false, target: "none" };
-  }
-}
-
-export async function verifyShareToken(token: string): Promise<
-  | {
-      valid: true;
-      fiscalYear: number;
-      tenantSlug: string;
-      expiresAt: string;
-      reportSnapshot: PartnershipShareReportSnapshot | null;
-    }
-  | {
-      valid: false;
-      reason: "invalid_format" | "not_found" | "expired" | "inactive" | "error";
-    }
-> {
-  const cleanToken = String(token || "").trim();
-  if (!isValidSecureToken(cleanToken)) {
-    return { valid: false, reason: "invalid_format" };
-  }
-
-  try {
-    const { data, error } = await sharedSupabaseClient
-      .from("partnership_share_tokens")
-      .select("token, tenant_slug, fiscal_year, report_snapshot, expires_at, is_active")
-      .eq("token", cleanToken)
-      .maybeSingle();
-
-    if (error || !data) {
-      return { valid: false, reason: error ? "error" : "not_found" };
-    }
-
-    if (!data.is_active) {
-      return { valid: false, reason: "inactive" };
-    }
-
-    if (new Date(String(data.expires_at)).getTime() <= Date.now()) {
-      return { valid: false, reason: "expired" };
-    }
-
-    return {
-      valid: true,
-      fiscalYear: Number(data.fiscal_year),
-      tenantSlug: String(data.tenant_slug),
-      expiresAt: String(data.expires_at),
-      reportSnapshot: (data.report_snapshot as PartnershipShareReportSnapshot) || null,
-    };
-  } catch {
-    return { valid: false, reason: "error" };
-  }
+  return (data || []) as Array<Record<string, any>>;
 }
 
 
