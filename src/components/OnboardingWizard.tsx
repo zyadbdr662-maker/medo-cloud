@@ -19,7 +19,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { MeDoLogo } from "./MeDoLogo";
-import { supabase } from "../lib/supabaseClient";
+import { supabase, sharedSupabaseClient } from "../lib/supabaseClient";
 import { TenantIsolationService } from "../services/tenantIsolationService";
 import {
   DEFAULT_SYSTEM_SETTINGS,
@@ -155,7 +155,77 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   onComplete,
 }) => {
   const [step, setStep] = useState(1);
+  const [annualGate, setAnnualGate] = useState<"checking" | "show" | "suppress">("checking");
   const currentYear = new Date().getFullYear();
+
+  // بوابة الظهور السنوي (مرة كل 365 يوماً) عبر tenant_welcome_state مع عزل tenant_slug
+  useEffect(() => {
+    if (!isOpen) {
+      setAnnualGate("checking");
+      return;
+    }
+
+    let cancelled = false;
+    const checkAnnualWelcomeGate = async () => {
+      const activeSlug = resolveActiveTenantSlug();
+      if (!activeSlug) {
+        if (!cancelled) setAnnualGate("show");
+        return;
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const nextDueIso = new Date(nowMs + 365 * 24 * 60 * 60 * 1000).toISOString();
+
+      try {
+        const { data: row, error } = await sharedSupabaseClient
+          .from("tenant_welcome_state")
+          .select("last_shown_at, next_due_at")
+          .eq("tenant_slug", activeSlug)
+          .maybeSingle();
+
+        if (cancelled) return;
+
+        if (!error && row?.next_due_at) {
+          const dueMs = new Date(row.next_due_at).getTime();
+          if (Number.isFinite(dueMs) && dueMs > nowMs) {
+            try {
+              localStorage.removeItem("medo_is_new_user");
+              localStorage.setItem("medo_first_login_welcome", "done");
+            } catch {
+              // ignore storage errors
+            }
+            setAnnualGate("suppress");
+            return;
+          }
+        }
+
+        if (!error) {
+          const payload: Record<string, any> = {
+            tenant_slug: activeSlug,
+            last_shown_at: nowIso,
+            next_due_at: nextDueIso,
+          };
+          if (!row) {
+            payload.first_activated_at = nowIso;
+          }
+          await sharedSupabaseClient
+            .from("tenant_welcome_state")
+            .upsert(payload, { onConflict: "tenant_slug" });
+        }
+
+        if (!cancelled) setAnnualGate("show");
+      } catch {
+        if (!cancelled) setAnnualGate("show");
+      }
+    };
+
+    void checkAnnualWelcomeGate();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   const [formData, setFormData] = useState({
     companyNameAr:
@@ -391,7 +461,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  if (!isOpen) return null;
+  if (!isOpen || annualGate !== "show") return null;
 
   const progressPercent = Math.round((step / 4) * 100);
 
@@ -693,6 +763,38 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             return;
           }
         }
+        // حفظ حالة الإعداد السنوي (setup_completed = true + next_due_at = now + 365 days)
+        const nowDoneMs = Date.now();
+        const nowDoneIso = new Date(nowDoneMs).toISOString();
+        const nextDueDoneIso = new Date(nowDoneMs + 365 * 24 * 60 * 60 * 1000).toISOString();
+        try {
+          await sharedSupabaseClient
+            .from("tenant_setup_data")
+            .upsert(
+              {
+                tenant_slug: activeSlug,
+                setup_completed: true,
+                updated_at: nowDoneIso,
+              },
+              { onConflict: "tenant_slug" }
+            );
+        } catch {
+          // ignore if table/column differs
+        }
+        try {
+          await sharedSupabaseClient
+            .from("tenant_welcome_state")
+            .upsert(
+              {
+                tenant_slug: activeSlug,
+                last_shown_at: nowDoneIso,
+                next_due_at: nextDueDoneIso,
+              },
+              { onConflict: "tenant_slug" }
+            );
+        } catch {
+          // ignore if table/column differs
+        }
       } catch (err: any) {
         console.warn("[OnboardingWizard] Supabase sync error:", err);
         if (!isNetworkOrPlaceholderError(err)) {
@@ -703,6 +805,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           return;
         }
       }
+    }
+
+    try {
+      localStorage.removeItem("medo_is_new_user");
+      localStorage.setItem("medo_first_login_welcome", "done");
+    } catch {
+      // ignore storage errors
     }
 
     onUpdateSystemSettings?.(mergedSystemSettings as unknown as SystemSettings);

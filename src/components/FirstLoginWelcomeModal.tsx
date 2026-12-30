@@ -13,6 +13,8 @@ import {
   Info
 } from "lucide-react";
 import { soundService } from "../services/notificationSoundService";
+import { sharedSupabaseClient } from "../lib/supabaseClient";
+import { TenantIsolationService } from "../services/tenantIsolationService";
 
 interface FirstLoginWelcomeModalProps {
   isOpen: boolean;
@@ -27,15 +29,93 @@ export const FirstLoginWelcomeModal: React.FC<FirstLoginWelcomeModalProps> = ({
 }) => {
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [annualGate, setAnnualGate] = useState<"checking" | "show" | "suppress">("checking");
 
-  // Trigger Royal Bank Chime sound once when welcome modal opens
+  // فحص بوابة الترحيب السنوي (365 يوماً) من Supabase مع مزامنة localStorage
   useEffect(() => {
-    if (isOpen) {
-      soundService.playSound("ROYAL_BANK_CHIME");
+    if (!isOpen) {
+      setAnnualGate("checking");
+      return;
     }
+
+    let cancelled = false;
+    const checkGate = async () => {
+      try {
+        const activeSlug = (TenantIsolationService.getActiveTenant() || "").trim().toLowerCase();
+        if (!activeSlug) {
+          if (!cancelled) setAnnualGate("show");
+          return;
+        }
+
+        const nowMs = Date.now();
+        const { data: row, error } = await sharedSupabaseClient
+          .from("tenant_welcome_state")
+          .select("next_due_at")
+          .eq("tenant_slug", activeSlug)
+          .maybeSingle();
+
+        if (cancelled) return;
+
+        if (!error && row?.next_due_at) {
+          const dueMs = new Date(row.next_due_at).getTime();
+          if (Number.isFinite(dueMs) && dueMs > nowMs) {
+            try {
+              localStorage.setItem("medo_first_login_welcome", "done");
+            } catch {
+              // ignore storage errors
+            }
+            setAnnualGate("suppress");
+            return;
+          }
+        }
+
+        setAnnualGate("show");
+      } catch {
+        if (!cancelled) setAnnualGate("show");
+      }
+    };
+
+    void checkGate();
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  const handleClose = () => {
+    try {
+      localStorage.setItem("medo_first_login_welcome", "done");
+    } catch {
+      // ignore storage errors
+    }
+
+    const activeSlug = (TenantIsolationService.getActiveTenant() || "").trim().toLowerCase();
+    if (activeSlug) {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const nextDueIso = new Date(nowMs + 365 * 24 * 60 * 60 * 1000).toISOString();
+      void sharedSupabaseClient
+        .from("tenant_welcome_state")
+        .upsert(
+          {
+            tenant_slug: activeSlug,
+            last_shown_at: nowIso,
+            next_due_at: nextDueIso,
+          },
+          { onConflict: "tenant_slug" }
+        );
+    }
+
+    onClose();
+  };
+
+  // Trigger Royal Bank Chime sound once when welcome modal actually opens
+  useEffect(() => {
+    if (isOpen && annualGate === "show") {
+      soundService.playSound("ROYAL_BANK_CHIME");
+    }
+  }, [isOpen, annualGate]);
+
+  if (!isOpen || annualGate !== "show") return null;
 
   const handleDownloadAPK = () => {
     setDownloadProgress(0);
@@ -83,7 +163,8 @@ export const FirstLoginWelcomeModal: React.FC<FirstLoginWelcomeModalProps> = ({
               </div>
             </div>
             <button
-              onClick={onClose}
+              type="button"
+              onClick={() => handleClose()}
               className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
               title="إغلاق الترحيب"
             >
@@ -194,7 +275,8 @@ export const FirstLoginWelcomeModal: React.FC<FirstLoginWelcomeModalProps> = ({
             <span>نظام معتمد ومحمي بالكامل 256-bit AES</span>
           </div>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={() => handleClose()}
             className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm transition-all shadow-md cursor-pointer flex items-center gap-1"
           >
             <span>بدء العمل بالمنظومة السحابية &larr;</span>
