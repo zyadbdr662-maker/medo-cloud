@@ -1804,7 +1804,7 @@ export const APPROVED_2022_PARTNERS: Approved2022PartnerSpec[] = [
       {
         id: "FY2022-BAL-BADR",
         entry_date: "2023-01-31",
-        entry_type: "PROFIT",
+        entry_type: "OPENING_BALANCE",
         description: "رصيد عند المحل (مستحقات لبدر)",
         counter_account: "جاري المحل / الأرصدة الدائنة",
         debit: 0,
@@ -1850,13 +1850,13 @@ export const APPROVED_2022_PARTNERS: Approved2022PartnerSpec[] = [
     accountName: "علي سعد - حساب جاري",
     accountCode: "2201-03",
     capital: 1666666.66,
-    withdrawals: 362999.0,
-    withdrawalsNote: "مسحوبات 2022",
-    repayments: 309000.0,
-    repaymentsNote: "سداد علي للمحل",
-    openingShopBalance: 420000.0,
-    approvedNetBalance: 1978669.0,
-    approvedNetNote: "له (شامل راتب 420,000)",
+    withdrawals: 328966.0,
+    withdrawalsNote: "بضاعة",
+    repayments: 1975667.0,
+    repaymentsNote: "سدده علي للمحل (يزيد مستحقاته)",
+    openingShopBalance: 0,
+    approvedNetBalance: 3313367.66,
+    approvedNetNote: "له",
     entries: [
       {
         id: "FY2022-CAP-ALI",
@@ -1871,34 +1871,25 @@ export const APPROVED_2022_PARTNERS: Approved2022PartnerSpec[] = [
         id: "FY2022-WD-ALI",
         entry_date: "2022-10-15",
         entry_type: "WITHDRAWAL",
-        description: "مسحوبات علي سعد خلال سنة 2022",
-        counter_account: "المخزون / الصندوق",
-        debit: 362999.0,
+        description: "مسحوبات عينية (بضاعة) خلال سنة 2022",
+        counter_account: "المخزون",
+        debit: 328966.0,
         credit: 0,
       },
       {
         id: "FY2022-REP-ALI",
         entry_date: "2022-12-31",
         entry_type: "REPAYMENT",
-        description: "سداد دفعات للمحل من علي سعد",
+        description: "سداد دفعات للمحل من علي سعد (دائن لعلي — يزيد مستحقاته)",
         counter_account: "الصندوق / البنك",
         debit: 0,
-        credit: 309000.0,
-      },
-      {
-        id: "FY2022-SAL-ALI",
-        entry_date: "2023-01-31",
-        entry_type: "PROFIT",
-        description: "راتب / مستحقات علي سعد لسنة 2022",
-        counter_account: "مصروف الرواتب / الأرباح",
-        debit: 0,
-        credit: 420000.0,
+        credit: 1975667.0,
       },
     ],
   },
 ];
 
-export function computePartnerCurrentTotals(
+function computePartnerCurrentTotals(
   rawLines: Array<Omit<PartnerCurrentAccountLine, "running_balance">>
 ): {
   lines: PartnerCurrentAccountLine[];
@@ -2147,29 +2138,26 @@ export async function syncApproved2022PartnerCurrentAccounts(
     }))
   );
 
-  // منع التكرار: حذف القيود القديمة لكل شريك (tenant_slug + fiscal_year + partner_name) قبل الإدراج
-  for (const partner of APPROVED_2022_PARTNERS) {
-    const { error: delErr } = await sharedSupabaseClient
-      .from("partner_current_account_entries")
-      .delete()
-      .eq("tenant_slug", cleanSlug)
-      .eq("fiscal_year", 2022)
-      .eq("partner_name", partner.name);
+  // منع التكرار: فحص المراجع الموجودة لهذه المنشأة وسنة 2022 قبل الإدراج
+  const { data: existingRows, error: exErr } = await sharedSupabaseClient
+    .from("partner_current_account_entries")
+    .select("reference_id")
+    .eq("tenant_slug", cleanSlug)
+    .eq("fiscal_year", 2022);
 
-    if (delErr) {
-      throw new Error(
-        formatPartnershipError(
-          `تعذر حذف القيود القديمة للشريك (${partner.name}) قبل الترحيل`,
-          delErr
-        )
-      );
-    }
+  if (exErr) {
+    throw new Error(formatPartnershipError("تعذر قراءة قيود جاري الشركاء", exErr));
   }
 
-  if (entryRows.length > 0) {
+  const existingRefs = new Set(
+    (existingRows || []).map((r: any) => String(r.reference_id || ""))
+  );
+  const newRows = entryRows.filter((row) => !existingRefs.has(row.reference_id));
+
+  if (newRows.length > 0) {
     const { error: insErr } = await sharedSupabaseClient
       .from("partner_current_account_entries")
-      .insert(entryRows);
+      .insert(newRows);
 
     if (insErr) {
       throw new Error(formatPartnershipError("تعذر ترحيل قيود جاري الشركاء", insErr));
@@ -2178,109 +2166,7 @@ export async function syncApproved2022PartnerCurrentAccounts(
 
   return {
     syncedAccounts: accountRows.length,
-    syncedEntries: entryRows.length,
+    syncedEntries: newRows.length,
   };
-}
-
-export async function fetch2022PositionStatements(activeSlug: string): Promise<{
-  income: Record<string, any> | null;
-  balanceSheet: Record<string, any> | null;
-}> {
-  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
-  const { data, error } = await sharedSupabaseClient
-    .from("partnership_financial_statements")
-    .select("statement_type, data")
-    .eq("tenant_slug", cleanSlug)
-    .eq("fiscal_year", 2022)
-    .in("statement_type", ["income", "balance_sheet"]);
-
-  if (error) {
-    throw new Error(formatPartnershipError("تعذر جلب قوائم سنة 2022 المالية", error));
-  }
-
-  let income: Record<string, any> | null = null;
-  let balanceSheet: Record<string, any> | null = null;
-  (data || []).forEach((row: any) => {
-    if (row.statement_type === "income") income = row.data || null;
-    if (row.statement_type === "balance_sheet") balanceSheet = row.data || null;
-  });
-  return { income, balanceSheet };
-}
-
-export async function updatePartnerCurrentAccountEntry(
-  activeSlug: string,
-  entryId: string,
-  patch: Partial<{
-    entry_date: string;
-    entry_type: Exclude<PartnerCurrentEntryType, "OPENING_BALANCE">;
-    description: string;
-    counter_account: string;
-    debit: number;
-    credit: number;
-  }>
-): Promise<void> {
-  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
-  const { error } = await sharedSupabaseClient
-    .from("partner_current_account_entries")
-    .update(patch)
-    .eq("tenant_slug", cleanSlug)
-    .eq("id", entryId);
-
-  if (error) {
-    throw new Error(formatPartnershipError("تعذر تحديث قيد جاري الشريك", error));
-  }
-}
-
-export async function insertPartnerCurrentAccountEntry(
-  activeSlug: string,
-  payload: {
-    fiscal_year: number;
-    partner_name: string;
-    account_name: string;
-    entry_date: string;
-    entry_type: Exclude<PartnerCurrentEntryType, "OPENING_BALANCE">;
-    description: string;
-    counter_account: string;
-    debit: number;
-    credit: number;
-    created_by: string;
-  }
-): Promise<PartnerCurrentAccountLine> {
-  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
-  const { data, error } = await sharedSupabaseClient
-    .from("partner_current_account_entries")
-    .insert({ tenant_slug: cleanSlug, ...payload })
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    throw new Error(formatPartnershipError("تعذر إضافة قيد جاري الشريك", error));
-  }
-  return {
-    id: String(data.id),
-    entry_date: String(data.entry_date),
-    entry_type: String(data.entry_type).toUpperCase() as PartnerCurrentEntryType,
-    description: String(data.description || ""),
-    counter_account: String(data.counter_account || ""),
-    debit: Number(data.debit || 0),
-    credit: Number(data.credit || 0),
-    running_balance: 0,
-  };
-}
-
-export async function deletePartnerCurrentAccountEntry(
-  activeSlug: string,
-  entryId: string
-): Promise<void> {
-  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
-  const { error } = await sharedSupabaseClient
-    .from("partner_current_account_entries")
-    .delete()
-    .eq("tenant_slug", cleanSlug)
-    .eq("id", entryId);
-
-  if (error) {
-    throw new Error(formatPartnershipError("تعذر حذف قيد جاري الشريك", error));
-  }
 }
 
