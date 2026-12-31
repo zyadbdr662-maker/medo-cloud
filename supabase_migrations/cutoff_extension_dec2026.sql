@@ -66,26 +66,17 @@ WHERE tenant_slug = 'bdrzyad-wshrkah-almthdh-40'
   AND fiscal_year = 2026;
 
 
--- 3) تسجيل القرار في audit_logs (وضمان وجود عمود description إن لزم)
-ALTER TABLE IF EXISTS public.audit_logs
-  ADD COLUMN IF NOT EXISTS description TEXT;
-
+-- 3) تسجيل القرار في audit_logs (متوافق مع أعمدة الجدول الفعلية: tenant_slug, action, details, created_at)
 INSERT INTO public.audit_logs (
   tenant_slug,
   action,
-  provider,
-  status,
-  description,
   details,
   created_at
 )
 SELECT
   'bdrzyad-wshrkah-almthdh-40',
   'CUTOFF_EXTENSION',
-  'OWNER_DECISION',
-  'SUCCESS',
-  'تمديد فترة الإقفال الميلادي — 01-10 يناير 2027 = 21-31 ديسمبر 2026',
-  'قرار المالك (بدر عايض محمد زياد) بتاريخ 2027-01-01: اعتماد 01-10 يناير 2027 امتداداً لـ 21-31 ديسمبر 2026 بأثر رجعي.',
+  'تمديد فترة الإقفال الميلادي — 01-10 يناير 2027 = 21-31 ديسمبر 2026 | قرار المالك (بدر عايض محمد زياد) بتاريخ 2027-01-01',
   '2027-01-01T00:00:00Z'::timestamptz
 WHERE NOT EXISTS (
   SELECT 1
@@ -96,7 +87,7 @@ WHERE NOT EXISTS (
 );
 
 -- SELECT تحقق بعد الخطوة 3
-SELECT id, tenant_slug, action, description, details, status, created_at
+SELECT id, tenant_slug, action, details, created_at
 FROM public.audit_logs
 WHERE tenant_slug = 'bdrzyad-wshrkah-almthdh-40'
   AND action = 'CUTOFF_EXTENSION'
