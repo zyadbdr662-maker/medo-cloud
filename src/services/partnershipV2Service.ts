@@ -3845,4 +3845,144 @@ export async function fetchPerformanceReportsFromDB(
   return (data || []) as Array<Record<string, any>>;
 }
 
+// ============================================================
+// السياسة المحاسبية لتمديد فترة الإقفال الميلادي (ديسمبر 2026) بأثر رجعي
+// المنشأة: bdrzyad-wshrkah-almthdh-40 | تاريخ القرار: 2027-01-01
+// ============================================================
+
+export const DECEMBER_2026_CUTOFF_EXTENSION_POLICY = {
+  tenantSlug: "bdrzyad-wshrkah-almthdh-40",
+  decisionDate: "2027-01-01",
+  ownerName: "بدر عايض محمد زياد",
+  windowStart: "2027-01-01",
+  windowEnd: "2027-01-10",
+  targetFiscalYear: 2026,
+  effectiveAccountingDate: "2026-12-31",
+  fiscalYearNote:
+    "قرار المالك (2027-01-01): اعتماد 01-10 يناير 2027 امتداداً لـ 21-31 ديسمبر 2026 — بأثر رجعي — لأغراض الإقفال الميلادي والجرد الفعلي وتصحيح الحسابات.",
+  auditAction: "CUTOFF_EXTENSION",
+  auditDescription:
+    "تمديد فترة الإقفال الميلادي — 01-10 يناير 2027 = 21-31 ديسمبر 2026",
+  inventoryCountNote:
+    "جرد فعلي بتاريخ العدّ 01-10 يناير 2027 — يُعتمد كجرد ختامي لتاريخ 31-12-2026 (قرار المالك 2027-01-01)",
+} as const;
+
+export function resolveCutoffFiscalYear(params: {
+  tenantSlug: string;
+  transactionDate: string;
+  belongsToDecember2026Cutoff?: boolean;
+}): { fiscalYear: number; effectiveAccountingDate: string; isCutoffExtended: boolean } {
+  const cleanSlug = String(params.tenantSlug || "").trim().toLowerCase();
+  const dateStr = String(params.transactionDate || "").slice(0, 10);
+  const parsedYear = Number(dateStr.slice(0, 4)) || new Date().getFullYear();
+
+  const inExtendedWindow =
+    cleanSlug === DECEMBER_2026_CUTOFF_EXTENSION_POLICY.tenantSlug &&
+    dateStr >= DECEMBER_2026_CUTOFF_EXTENSION_POLICY.windowStart &&
+    dateStr <= DECEMBER_2026_CUTOFF_EXTENSION_POLICY.windowEnd &&
+    Boolean(params.belongsToDecember2026Cutoff);
+
+  if (inExtendedWindow) {
+    return {
+      fiscalYear: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.targetFiscalYear,
+      effectiveAccountingDate:
+        DECEMBER_2026_CUTOFF_EXTENSION_POLICY.effectiveAccountingDate,
+      isCutoffExtended: true,
+    };
+  }
+
+  return {
+    fiscalYear: parsedYear,
+    effectiveAccountingDate: dateStr || `${parsedYear}-12-31`,
+    isCutoffExtended: false,
+  };
+}
+
+export function formatDecemberCutoffInventoryNote(
+  existingNote?: string | null
+): string {
+  const clean = String(existingNote || "").trim();
+  const tag = DECEMBER_2026_CUTOFF_EXTENSION_POLICY.inventoryCountNote;
+  if (!clean) return tag;
+  if (clean.includes("31-12-2026")) return clean;
+  return `${clean} | ${tag}`;
+}
+
+export async function applyDecember2026CutoffExtensionToSupabase(
+  activeSlug: string
+): Promise<{
+  fiscalYearUpdated: boolean;
+  auditLogged: boolean;
+}> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+
+  const existingFy = await sharedSupabaseClient
+    .from("partnership_fiscal_years")
+    .select("id, status")
+    .eq("tenant_slug", cleanSlug)
+    .eq("fiscal_year", 2026)
+    .maybeSingle();
+
+  let fiscalYearUpdated = false;
+  if (existingFy.data?.id) {
+    const upd = await sharedSupabaseClient
+      .from("partnership_fiscal_years")
+      .update({
+        status: "open",
+        notes: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.fiscalYearNote,
+      })
+      .eq("tenant_slug", cleanSlug)
+      .eq("fiscal_year", 2026);
+    fiscalYearUpdated = !upd.error;
+  } else {
+    const ins = await sharedSupabaseClient
+      .from("partnership_fiscal_years")
+      .insert({
+        tenant_slug: cleanSlug,
+        fiscal_year: 2026,
+        status: "open",
+        share_value: DEFAULT_SHARE_VALUES[2026] || 5_000_000,
+        salary_expense: DEFAULT_SALARY_EXPENSES[2026] || 3_600_000,
+        rent_expense: DEFAULT_RENT_EXPENSE,
+        management_fee_percent: DEFAULT_MANAGEMENT_FEE_PERCENT,
+        management_fee_amount: 0,
+        opening_retained_earnings: 0,
+        net_profit: 0,
+        closing_retained_earnings: 0,
+        notes: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.fiscalYearNote,
+      });
+    fiscalYearUpdated = !ins.error;
+  }
+
+  let auditLogged = false;
+  try {
+    const auditRes = await sharedSupabaseClient.from("audit_logs").insert({
+      tenant_slug: cleanSlug,
+      action: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.auditAction,
+      provider: "OWNER_DECISION",
+      status: "SUCCESS",
+      description: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.auditDescription,
+      details: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.fiscalYearNote,
+      created_at: "2027-01-01T00:00:00Z",
+    });
+    auditLogged = !auditRes.error;
+  } catch {
+    auditLogged = false;
+  }
+
+  await logPartnershipAudit(cleanSlug, {
+    fiscal_year: 2026,
+    action: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.auditAction,
+    actor: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.ownerName,
+    details: {
+      decisionDate: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.decisionDate,
+      window: "2027-01-01..2027-01-10",
+      description: DECEMBER_2026_CUTOFF_EXTENSION_POLICY.auditDescription,
+    },
+  });
+
+  return { fiscalYearUpdated, auditLogged };
+}
+
+
 
