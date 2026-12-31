@@ -397,7 +397,7 @@ export const PartnershipCapitalManagementView: React.FC<
         if (!active) return;
         setSepBreakdown({
           capital: r2(capital),
-          current: r2(computed.closingBalance),
+          current: r2(computed.totals.netBalance),
           profits: r2(profits),
           withdrawals: r2(withdrawals),
         });
