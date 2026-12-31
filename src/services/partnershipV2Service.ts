@@ -230,9 +230,14 @@ export interface PartnershipProfitShare {
 export interface PartnershipAuditLogEntry {
   id?: string;
   tenant_slug: string;
+  table_name?: string | null;
+  record_id?: string | null;
   fiscal_year?: number | null;
   action: string;
   actor?: string | null;
+  user_email?: string | null;
+  old_data?: Record<string, any> | null;
+  new_data?: Record<string, any> | null;
   details?: string | Record<string, any> | null;
   created_at?: string | null;
 }
@@ -297,6 +302,149 @@ export function formatPercent(value: number | null | undefined): string {
   const num = Number(value ?? 0);
   if (!Number.isFinite(num)) return "0.00%";
   return `${num.toFixed(2)}%`;
+}
+
+// ============================================================================
+// Exact Fixed-Point Decimal Helpers (BigInt) — Money (2 dp) & Shares (4 dp)
+// ============================================================================
+export const MONEY_SCALE = 2;
+export const SHARE_SCALE = 4;
+
+function normalizeDecimalString(raw: unknown): string {
+  if (raw === null || raw === undefined) return "";
+  return String(raw)
+    .trim()
+    .replace(/,/g, "")
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+export function parseStrictDecimalToScaledInt(
+  raw: unknown,
+  scale: number,
+  fieldLabel = "القيمة"
+): bigint {
+  const cleaned = normalizeDecimalString(raw);
+  if (!cleaned) {
+    throw new Error(`${fieldLabel} مطلوبة.`);
+  }
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(cleaned);
+  if (!match) {
+    throw new Error(`${fieldLabel} غير صالحة (يجب إدخال رقم عشري صحيح).`);
+  }
+  const sign = match[1] === "-" ? -1n : 1n;
+  const intPart = match[2];
+  const fracPart = match[3] || "";
+  if (fracPart.length > scale) {
+    throw new Error(
+      `${fieldLabel} تسمح بحد أقصى ${scale} منازل عشرية فقط.`
+    );
+  }
+  const paddedFrac = fracPart.padEnd(scale, "0");
+  const absScaled = BigInt(intPart + paddedFrac);
+  return sign * absScaled;
+}
+
+export function toScaledIntRounded(value: number | string | null | undefined, scale: number): bigint {
+  if (value === null || value === undefined || value === "") return 0n;
+  if (typeof value === "string") {
+    const cleaned = normalizeDecimalString(value);
+    const m = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(cleaned);
+    if (m) {
+      const sign = m[1] === "-" ? -1n : 1n;
+      const intPart = m[2];
+      const fracPart = m[3] || "";
+      if (fracPart.length <= scale) {
+        return sign * BigInt(intPart + fracPart.padEnd(scale, "0"));
+      }
+      const keep = fracPart.slice(0, scale);
+      const nextDigit = Number(fracPart[scale] || "0");
+      let absScaled = BigInt(intPart + keep);
+      if (nextDigit >= 5) absScaled += 1n;
+      return sign * absScaled;
+    }
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0n;
+  if (num === 0) return 0n;
+  const sign = num < 0 ? -1n : 1n;
+  // Use fixed string with extra precision to avoid IEEE-754 binary half-way drift (e.g. 1.005)
+  const absStr = Math.abs(num).toFixed(scale + 6);
+  const [intPart, fracRaw = ""] = absStr.split(".");
+  const keep = fracRaw.slice(0, scale).padEnd(scale, "0");
+  const nextDigit = Number(fracRaw[scale] || "0");
+  let absScaled = BigInt(intPart + keep);
+  if (nextDigit >= 5) absScaled += 1n;
+  return sign * absScaled;
+}
+
+export function formatScaledInt(scaled: bigint, scale: number): string {
+  const neg = scaled < 0n;
+  const abs = neg ? -scaled : scaled;
+  const str = abs.toString().padStart(scale + 1, "0");
+  if (scale === 0) return `${neg ? "-" : ""}${str}`;
+  const intPart = str.slice(0, str.length - scale);
+  const fracPart = str.slice(str.length - scale);
+  return `${neg ? "-" : ""}${intPart}.${fracPart}`;
+}
+
+export function scaledIntToNumber(scaled: bigint, scale: number): number {
+  return Number(formatScaledInt(scaled, scale));
+}
+
+export function r2Money(value: number | string | null | undefined): number {
+  return scaledIntToNumber(toScaledIntRounded(value, MONEY_SCALE), MONEY_SCALE);
+}
+
+export function r4Shares(value: number | string | null | undefined): number {
+  return scaledIntToNumber(toScaledIntRounded(value, SHARE_SCALE), SHARE_SCALE);
+}
+
+/**
+ * توزيع نسبي دقيق باستخدام طريقة البواقي الكبرى (Largest Remainder Method)
+ * يضمن أن مجموع الحصص يساوي الإجمالي الموزّع تماماً بدون فروقات تقريب.
+ */
+export function allocateProportionalScaledInt(
+  totalScaled: bigint,
+  weights: bigint[]
+): bigint[] {
+  if (weights.length === 0) return [];
+  if (weights.some((w) => w < 0n)) {
+    throw new Error("أوزان التوزيع يجب أن تكون غير سالبة.");
+  }
+  const totalWeight = weights.reduce((s, w) => s + w, 0n);
+  if (totalWeight <= 0n) {
+    return weights.map(() => 0n);
+  }
+  const sign = totalScaled < 0n ? -1n : 1n;
+  const absTotal = sign * totalScaled;
+
+  const base = weights.map((w, index) => {
+    const numerator = absTotal * w;
+    const quotient = numerator / totalWeight;
+    const remainder = numerator % totalWeight;
+    return { index, quotient, remainder };
+  });
+
+  const sumQuotient = base.reduce((s, b) => s + b.quotient, 0n);
+  let leftover = absTotal - sumQuotient;
+
+  const sortedByRem = [...base].sort((a, b) => {
+    if (b.remainder > a.remainder) return 1;
+    if (b.remainder < a.remainder) return -1;
+    return a.index - b.index;
+  });
+
+  const result = base.map((b) => b.quotient);
+  let cursor = 0;
+  while (leftover > 0n && sortedByRem.length > 0) {
+    const target = sortedByRem[cursor % sortedByRem.length];
+    result[target.index] += 1n;
+    leftover -= 1n;
+    cursor += 1;
+  }
+
+  return result.map((v) => sign * v);
 }
 
 export function isBadrPartnerName(name: string): boolean {
@@ -1072,25 +1220,61 @@ export async function fetchPartnershipAuditLog(
   activeSlug: string,
   fiscalYear?: number
 ): Promise<PartnershipAuditLogEntry[]> {
-  let query = sharedSupabaseClient
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const { data, error } = await sharedSupabaseClient
     .from("partnership_audit_log")
-    .select("*")
-    .eq("tenant_slug", activeSlug);
-
-  if (fiscalYear) {
-    query = query.eq("fiscal_year", fiscalYear);
-  }
-
-  const { data, error } = await query
+    .select(
+      "id, tenant_slug, table_name, record_id, action, old_data, new_data, user_email, created_at"
+    )
+    .eq("tenant_slug", cleanSlug)
     .order("created_at", { ascending: false })
-    .limit(50);
+    .limit(200);
 
   if (error) {
     throw new Error(
       formatPartnershipError("تعذر جلب سجل تدقيق الشراكة", error)
     );
   }
-  return (data || []) as PartnershipAuditLogEntry[];
+
+  const mapped: PartnershipAuditLogEntry[] = (data || []).map((row: any) => {
+    const newDataObj =
+      row?.new_data && typeof row.new_data === "object" && !Array.isArray(row.new_data)
+        ? (row.new_data as Record<string, any>)
+        : null;
+    const rawFy = newDataObj?.fiscal_year;
+    const parsedFy =
+      rawFy !== undefined && rawFy !== null && Number.isFinite(Number(rawFy))
+        ? Number(rawFy)
+        : null;
+    const detailsValue =
+      newDataObj && "details" in newDataObj
+        ? newDataObj.details
+        : newDataObj ?? row?.old_data ?? null;
+    const actorValue =
+      (typeof newDataObj?.actor === "string" && newDataObj.actor.trim()) ||
+      (typeof row?.user_email === "string" && row.user_email.trim()) ||
+      "النظام";
+
+    return {
+      id: row?.id ? String(row.id) : undefined,
+      tenant_slug: String(row?.tenant_slug || cleanSlug),
+      table_name: row?.table_name ?? null,
+      record_id: row?.record_id ?? null,
+      fiscal_year: parsedFy,
+      action: String(row?.action || ""),
+      actor: actorValue,
+      user_email: row?.user_email ?? null,
+      old_data: row?.old_data ?? null,
+      new_data: newDataObj,
+      details: detailsValue,
+      created_at: row?.created_at ?? null,
+    };
+  });
+
+  if (fiscalYear !== undefined && fiscalYear !== null) {
+    return mapped.filter((entry) => Number(entry.fiscal_year) === Number(fiscalYear));
+  }
+  return mapped.slice(0, 50);
 }
 
 export async function logPartnershipAudit(
@@ -1100,16 +1284,38 @@ export async function logPartnershipAudit(
     action: string;
     actor?: string | null;
     details?: Record<string, any> | string | null;
+    table_name?: string | null;
+    record_id?: string | null;
+    old_data?: Record<string, any> | null;
+    new_data?: Record<string, any> | null;
   }
 ): Promise<void> {
+  const cleanSlug = String(activeSlug || "").trim().toLowerCase();
+  const actor = String(entry.actor || "النظام").trim() || "النظام";
+  const resolvedTable = String(entry.table_name || "partnership").trim() || "partnership";
+  const resolvedRecordId = entry.record_id
+    ? String(entry.record_id)
+    : entry.fiscal_year !== undefined && entry.fiscal_year !== null
+      ? `fy-${entry.fiscal_year}`
+      : null;
+
+  const newDataPayload: Record<string, any> = {
+    ...(entry.new_data && typeof entry.new_data === "object" ? entry.new_data : {}),
+    fiscal_year: entry.fiscal_year ?? null,
+    actor,
+    details: entry.details ?? null,
+  };
+
   const { error } = await sharedSupabaseClient
     .from("partnership_audit_log")
     .insert({
-      tenant_slug: activeSlug,
-      fiscal_year: entry.fiscal_year ?? null,
+      tenant_slug: cleanSlug,
+      table_name: resolvedTable,
+      record_id: resolvedRecordId,
       action: entry.action,
-      actor: entry.actor || "النظام",
-      details: entry.details ?? null,
+      old_data: entry.old_data ?? null,
+      new_data: newDataPayload,
+      user_email: actor,
     });
 
   if (error) {
@@ -1323,38 +1529,46 @@ export async function recalculateProfitDistributions(
 
   for (const fy of yearsToProcess) {
     const year = fy.fiscal_year;
-    const netProfit = Number(fy.net_profit || 0);
+    const netProfitScaled = toScaledIntRounded(fy.net_profit ?? 0, MONEY_SCALE);
     const sharesMap = getEffectiveSharesMapForYear(year, capitalEntries, partners);
-    const totalYearShares = Array.from(sharesMap.values()).reduce(
-      (sum, v) => sum + v,
-      0
-    );
 
-    if (totalYearShares <= 0) continue;
+    const activeEntries = Array.from(sharesMap.entries())
+      .map(([partnerName, rawShares]) => ({
+        partnerName,
+        sharesScaled: toScaledIntRounded(rawShares, SHARE_SCALE),
+      }))
+      .filter((e) => e.sharesScaled > 0n);
+
+    const totalSharesScaled = activeEntries.reduce((s, e) => s + e.sharesScaled, 0n);
+    if (totalSharesScaled <= 0n) continue;
     yearsProcessed.push(year);
 
-    for (const [partnerName, partnerShares] of sharesMap.entries()) {
-      if (partnerShares <= 0) continue;
-      const sharePercent = Number(((partnerShares / totalYearShares) * 100).toFixed(4));
-      const grossShare = Math.round((netProfit * partnerShares) / totalYearShares);
-      const withdrawalsOffset = withdrawals
-        .filter((w) => w.fiscal_year === year && w.partner_name === partnerName)
-        .reduce((sum, w) => sum + Number(w.amount || 0), 0);
-      const netShare = grossShare - withdrawalsOffset;
-      const prevPaid = paidMap.get(`${year}__${partnerName}`);
+    const weights = activeEntries.map((e) => e.sharesScaled);
+    const allocatedGrossScaled = allocateProportionalScaledInt(netProfitScaled, weights);
+    // Distribute 100.0000% (1_000_000n basis points) accurately across partners
+    const allocatedPctScaled = allocateProportionalScaledInt(1_000_000n, weights);
+
+    activeEntries.forEach((entry, idx) => {
+      const sharePercent = scaledIntToNumber(allocatedPctScaled[idx], 4);
+      const grossScaled = allocatedGrossScaled[idx];
+      const withdrawalsOffsetScaled = withdrawals
+        .filter((w) => w.fiscal_year === year && w.partner_name === entry.partnerName)
+        .reduce((sum, w) => sum + toScaledIntRounded(w.amount ?? 0, MONEY_SCALE), 0n);
+      const netScaled = grossScaled - withdrawalsOffsetScaled;
+      const prevPaid = paidMap.get(`${year}__${entry.partnerName}`);
 
       upsertRows.push({
         tenant_slug: activeSlug,
         fiscal_year: year,
-        partner_name: partnerName,
+        partner_name: entry.partnerName,
         share_percent: sharePercent,
-        gross_share: grossShare,
-        withdrawals_offset: withdrawalsOffset,
-        net_share: netShare,
+        gross_share: scaledIntToNumber(grossScaled, MONEY_SCALE),
+        withdrawals_offset: scaledIntToNumber(withdrawalsOffsetScaled, MONEY_SCALE),
+        net_share: scaledIntToNumber(netScaled, MONEY_SCALE),
         paid: prevPaid?.paid ?? false,
         paid_at: prevPaid?.paid_at ?? null,
       });
-    }
+    });
   }
 
   if (upsertRows.length === 0) {
@@ -1896,56 +2110,64 @@ export function computePartnerCurrentTotals(
   totals: PartnerCurrentAccountResult["totals"];
 } {
   const sorted = [...rawLines].sort((a, b) => a.entry_date.localeCompare(b.entry_date));
-  let running = 0;
-  const totals: PartnerCurrentAccountResult["totals"] = {
-    capital: 0,
-    withdrawals: 0,
-    transfers: 0,
-    repayments: 0,
-    profits: 0,
-    openingBalance: 0,
-    totalDebit: 0,
-    totalCredit: 0,
-    netBalance: 0,
-  };
+  let runningScaled = 0n;
+  let capitalScaled = 0n;
+  let withdrawalsScaled = 0n;
+  let transfersScaled = 0n;
+  let repaymentsScaled = 0n;
+  let profitsScaled = 0n;
+  let openingScaled = 0n;
+  let totalDebitScaled = 0n;
+  let totalCreditScaled = 0n;
 
   const lines: PartnerCurrentAccountLine[] = sorted.map((line) => {
-    const debit = Number(line.debit || 0);
-    const credit = Number(line.credit || 0);
-    running = +(running + credit - debit).toFixed(2);
-    totals.totalDebit = +(totals.totalDebit + debit).toFixed(2);
-    totals.totalCredit = +(totals.totalCredit + credit).toFixed(2);
+    const debitScaled = toScaledIntRounded(line.debit ?? 0, MONEY_SCALE);
+    const creditScaled = toScaledIntRounded(line.credit ?? 0, MONEY_SCALE);
+    runningScaled += creditScaled - debitScaled;
+    totalDebitScaled += debitScaled;
+    totalCreditScaled += creditScaled;
 
     switch (line.entry_type) {
       case "CAPITAL":
-        totals.capital = +(totals.capital + credit - debit).toFixed(2);
+        capitalScaled += creditScaled - debitScaled;
         break;
       case "WITHDRAWAL":
-        totals.withdrawals = +(totals.withdrawals + debit - credit).toFixed(2);
+        withdrawalsScaled += debitScaled - creditScaled;
         break;
       case "TRANSFER":
-        totals.transfers = +(totals.transfers + credit - debit).toFixed(2);
+        transfersScaled += creditScaled - debitScaled;
         break;
       case "REPAYMENT":
-        totals.repayments = +(totals.repayments + credit - debit).toFixed(2);
+        repaymentsScaled += creditScaled - debitScaled;
         break;
       case "PROFIT":
-        totals.profits = +(totals.profits + credit - debit).toFixed(2);
+        profitsScaled += creditScaled - debitScaled;
         break;
       case "OPENING_BALANCE":
-        totals.openingBalance = +(totals.openingBalance + credit - debit).toFixed(2);
+        openingScaled += creditScaled - debitScaled;
         break;
     }
 
     return {
       ...line,
-      debit,
-      credit,
-      running_balance: running,
+      debit: scaledIntToNumber(debitScaled, MONEY_SCALE),
+      credit: scaledIntToNumber(creditScaled, MONEY_SCALE),
+      running_balance: scaledIntToNumber(runningScaled, MONEY_SCALE),
     };
   });
 
-  totals.netBalance = running;
+  const totals: PartnerCurrentAccountResult["totals"] = {
+    capital: scaledIntToNumber(capitalScaled, MONEY_SCALE),
+    withdrawals: scaledIntToNumber(withdrawalsScaled, MONEY_SCALE),
+    transfers: scaledIntToNumber(transfersScaled, MONEY_SCALE),
+    repayments: scaledIntToNumber(repaymentsScaled, MONEY_SCALE),
+    profits: scaledIntToNumber(profitsScaled, MONEY_SCALE),
+    openingBalance: scaledIntToNumber(openingScaled, MONEY_SCALE),
+    totalDebit: scaledIntToNumber(totalDebitScaled, MONEY_SCALE),
+    totalCredit: scaledIntToNumber(totalCreditScaled, MONEY_SCALE),
+    netBalance: scaledIntToNumber(runningScaled, MONEY_SCALE),
+  };
+
   return { lines, totals };
 }
 
@@ -2967,7 +3189,7 @@ export interface GoodwillCalculationResult {
   isBalanced: boolean;
 }
 
-const r2Money = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+// r2Money & r4Shares are exported at the top using BigInt fixed-point arithmetic
 
 export function calculateGoodwill(params: {
   fairValue: number;
@@ -3103,10 +3325,18 @@ export async function increaseCapital(
   eventRecorded: boolean;
 }> {
   const cleanSlug = String(activeSlug || "").trim().toLowerCase();
-  const amount = r2Money(params.amount);
-  if (amount <= 0) {
+  if (!Number.isFinite(Number(params.amount))) {
+    throw new Error("قيمة زيادة رأس المال غير صالحة");
+  }
+  const amountScaled = parseStrictDecimalToScaledInt(
+    params.amount,
+    MONEY_SCALE,
+    "مبلغ زيادة رأس المال"
+  );
+  if (amountScaled <= 0n) {
     throw new Error("يجب إدخال مبلغ زيادة رأس مال أكبر من الصفر");
   }
+  const amount = scaledIntToNumber(amountScaled, MONEY_SCALE);
 
   const debitAccount =
     params.source === "cash"
@@ -3126,7 +3356,7 @@ export async function increaseCapital(
     managementBonusOverride: params.managementBonusOverride,
   });
 
-  const { error: capError } = await sharedSupabaseClient
+  const { data: insertedCap, error: capError } = await sharedSupabaseClient
     .from("partnership_capital_entries")
     .insert({
       tenant_slug: cleanSlug,
@@ -3139,11 +3369,19 @@ export async function increaseCapital(
       entry_date: params.entryDate,
       description: `زيادة رأس مال (${params.source === "cash" ? "نقدي" : params.source === "in_kind" ? "عيني" : "احتياطيات"})`,
       notes: params.notes || null,
-    });
+    })
+    .select("id")
+    .single();
 
-  if (capError) {
-    console.warn("partnership_capital_entries insert warning:", capError.message);
+  if (capError || !insertedCap?.id) {
+    throw new Error(
+      formatPartnershipError(
+        "تعذر تسجيل قيد زيادة رأس المال — لم يتم اعتماد العملية",
+        capError || new Error("لم يتم إرجاع معرف القيد")
+      )
+    );
   }
+  const insertedCapId = String(insertedCap.id);
 
   // Update balance sheet capital smoothly if exists
   const { data: bsRow } = await sharedSupabaseClient
@@ -3183,30 +3421,48 @@ export async function increaseCapital(
       nextRetained
   );
 
-  await upsertPartnershipFinancialStatement(
-    cleanSlug,
-    {
-      fiscal_year: params.fiscalYear,
-      statement_type: "balance_sheet",
-      data: {
-        ...prevBs,
-        cash: nextCash,
-        receivables: Number(prevBs.receivables ?? baseCfg?.receivables ?? 0),
-        inventory: Number(prevBs.inventory ?? baseCfg?.inventory ?? 0),
-        decor: nextDecor,
-        payables: Number(prevBs.payables ?? baseCfg?.payables ?? 0),
-        badrDebt: Number(prevBs.badrDebt ?? baseCfg?.badrDebt ?? 0),
-        capital: nextCapital,
-        retainedEarnings: nextRetained,
-        goodwill: goodwill.goodwill,
-        managementBonus: goodwill.managementBonus,
+  try {
+    await upsertPartnershipFinancialStatement(
+      cleanSlug,
+      {
+        fiscal_year: params.fiscalYear,
+        statement_type: "balance_sheet",
+        data: {
+          ...prevBs,
+          cash: nextCash,
+          receivables: Number(prevBs.receivables ?? baseCfg?.receivables ?? 0),
+          inventory: Number(prevBs.inventory ?? baseCfg?.inventory ?? 0),
+          decor: nextDecor,
+          payables: Number(prevBs.payables ?? baseCfg?.payables ?? 0),
+          badrDebt: Number(prevBs.badrDebt ?? baseCfg?.badrDebt ?? 0),
+          capital: nextCapital,
+          retainedEarnings: nextRetained,
+          goodwill: goodwill.goodwill,
+          managementBonus: goodwill.managementBonus,
+        },
+        total_debit: nextAssets,
+        total_credit: nextLiabEq,
+        is_balanced: Math.abs(nextAssets - nextLiabEq) <= 0.05,
       },
-      total_debit: nextAssets,
-      total_credit: nextLiabEq,
-      is_balanced: Math.abs(nextAssets - nextLiabEq) <= 0.05,
-    },
-    params.actorName
-  );
+      params.actorName
+    );
+  } catch (bsErr) {
+    // Roll back capital entry to keep ledger consistent
+    const { error: rbErr } = await sharedSupabaseClient
+      .from("partnership_capital_entries")
+      .delete()
+      .eq("tenant_slug", cleanSlug)
+      .eq("id", insertedCapId);
+    if (rbErr) {
+      console.error("Rollback failed for capital entry", insertedCapId, rbErr.message);
+      throw new Error(
+        `فشل تحديث الميزانية وتعذر التراجع التلقائي عن قيد رأس المال (${insertedCapId}): ${
+          (bsErr as Error)?.message || String(bsErr)
+        }`
+      );
+    }
+    throw bsErr;
+  }
 
   const eventRecorded = await recordPartnerLifecycleEvent(cleanSlug, {
     event_type: "CAPITAL_INCREASE",
@@ -3306,14 +3562,40 @@ export async function addPartner(
   const cleanName = params.name.trim();
   if (!cleanName) throw new Error("اسم الشريك مطلوب");
 
-  const paid = r2Money(params.paidAmount);
-  const agreed = r2Money(params.agreedAmount);
-  const shares = Number(params.shares || 0);
-  if (shares <= 0 || agreed <= 0) {
-    throw new Error("أدخل عدد الأسهم وقيمة الحصة بشكل صحيح");
+  const sharesScaled = parseStrictDecimalToScaledInt(
+    params.shares,
+    SHARE_SCALE,
+    "عدد الأسهم"
+  );
+  if (sharesScaled <= 0n) {
+    throw new Error("أدخل عدد أسهم أكبر من الصفر");
+  }
+  const agreedScaled = parseStrictDecimalToScaledInt(
+    params.agreedAmount,
+    MONEY_SCALE,
+    "قيمة الحصة المتفق عليها"
+  );
+  if (agreedScaled <= 0n) {
+    throw new Error("أدخل قيمة حصة متفق عليها أكبر من الصفر");
+  }
+  const paidScaled = parseStrictDecimalToScaledInt(
+    params.paidAmount,
+    MONEY_SCALE,
+    "المبلغ المدفوع"
+  );
+  if (paidScaled < 0n) {
+    throw new Error("المبلغ المدفوع لا يمكن أن يكون سالباً");
+  }
+  if (paidScaled > agreedScaled) {
+    throw new Error("المبلغ المدفوع لا يمكن أن يتجاوز قيمة الحصة المتفق عليها");
   }
 
-  const { error: pErr } = await sharedSupabaseClient
+  const shares = scaledIntToNumber(sharesScaled, SHARE_SCALE);
+  const agreed = scaledIntToNumber(agreedScaled, MONEY_SCALE);
+  const paid = scaledIntToNumber(paidScaled, MONEY_SCALE);
+  const remaining = scaledIntToNumber(agreedScaled - paidScaled, MONEY_SCALE);
+
+  const { data: insertedPartner, error: pErr } = await sharedSupabaseClient
     .from("partnership_partners")
     .insert({
       tenant_slug: cleanSlug,
@@ -3324,13 +3606,21 @@ export async function addPartner(
       phone: params.phone?.trim() || null,
       email: params.email?.trim() || null,
       notes: params.notes?.trim() || null,
-    });
+    })
+    .select("id")
+    .single();
 
-  if (pErr) {
-    throw new Error(formatPartnershipError("تعذر إضافة الشريك في جدول الشركاء", pErr));
+  if (pErr || !insertedPartner?.id) {
+    throw new Error(
+      formatPartnershipError(
+        "تعذر إضافة الشريك في جدول الشركاء",
+        pErr || new Error("لم يتم إرجاع معرف الشريك")
+      )
+    );
   }
+  const partnerId = String(insertedPartner.id);
 
-  const { error: cErr } = await sharedSupabaseClient
+  const { data: insertedCap, error: cErr } = await sharedSupabaseClient
     .from("partnership_capital_entries")
     .insert({
       tenant_slug: cleanSlug,
@@ -3341,27 +3631,68 @@ export async function addPartner(
       share_value: r2Money(agreed / shares),
       amount: agreed,
       entry_date: params.entryDate,
-      description: `دخول شريك جديد (${cleanName}) — مدفوع ${paid} / متبقي ${r2Money(params.remainingAmount)}`,
+      description: `دخول شريك جديد (${cleanName}) — مدفوع ${paid} / متبقي ${remaining}`,
       notes: params.notes?.trim() || null,
-    });
+    })
+    .select("id")
+    .single();
 
-  if (cErr) {
-    console.warn("partnership_capital_entries new_partner warning:", cErr.message);
+  if (cErr || !insertedCap?.id) {
+    // Roll back partner insert so no orphan partner record remains
+    const { error: rbPartnerErr } = await sharedSupabaseClient
+      .from("partnership_partners")
+      .delete()
+      .eq("tenant_slug", cleanSlug)
+      .eq("id", partnerId);
+    if (rbPartnerErr) {
+      console.error("Rollback failed for partner", partnerId, rbPartnerErr.message);
+      throw new Error(
+        `فشل تسجيل قيد رأس المال وتعذر التراجع عن الشريك (${cleanName}): ${
+          cErr?.message || "خطأ غير معروف"
+        }`
+      );
+    }
+    throw new Error(
+      formatPartnershipError(
+        "تعذر تسجيل قيد رأس المال للشريك الجديد — تم التراجع عن إضافة الشريك",
+        cErr || new Error("لم يتم إرجاع معرف قيد رأس المال")
+      )
+    );
   }
+  const capId = String(insertedCap.id);
 
   if (paid > 0) {
-    await insertPartnerCurrentAccountEntry(cleanSlug, {
-      fiscal_year: params.fiscalYear,
-      partner_name: cleanName,
-      account_name: `جاري ${cleanName}`,
-      entry_date: params.entryDate,
-      entry_type: "CAPITAL",
-      description: `سداد حصة دخول الشريك الجديد ${cleanName}`,
-      counter_account: "النقدية / الصندوق",
-      debit: 0,
-      credit: paid,
-      created_by: params.actorName,
-    });
+    try {
+      await insertPartnerCurrentAccountEntry(cleanSlug, {
+        fiscal_year: params.fiscalYear,
+        partner_name: cleanName,
+        account_name: `جاري ${cleanName}`,
+        entry_date: params.entryDate,
+        entry_type: "CAPITAL",
+        description: `سداد حصة دخول الشريك الجديد ${cleanName}`,
+        counter_account: "النقدية / الصندوق",
+        debit: 0,
+        credit: paid,
+        created_by: params.actorName,
+      });
+    } catch (caErr) {
+      // Roll back both capital entry and partner row
+      await sharedSupabaseClient
+        .from("partnership_capital_entries")
+        .delete()
+        .eq("tenant_slug", cleanSlug)
+        .eq("id", capId);
+      await sharedSupabaseClient
+        .from("partnership_partners")
+        .delete()
+        .eq("tenant_slug", cleanSlug)
+        .eq("id", partnerId);
+      throw new Error(
+        `تعذر تسجيل قيد جاري الشريك وتم التراجع عن إضافة الشريك (${cleanName}): ${
+          (caErr as Error)?.message || String(caErr)
+        }`
+      );
+    }
   }
 
   const eventRecorded = await recordPartnerLifecycleEvent(cleanSlug, {
@@ -3373,7 +3704,7 @@ export async function addPartner(
       shares,
       agreedAmount: agreed,
       paidAmount: paid,
-      remainingAmount: r2Money(params.remainingAmount),
+      remainingAmount: remaining,
       notes: params.notes || "",
     },
     created_by: params.actorName,
@@ -3381,6 +3712,8 @@ export async function addPartner(
 
   await logPartnershipAudit(cleanSlug, {
     fiscal_year: params.fiscalYear,
+    table_name: "partnership_partners",
+    record_id: partnerId,
     action: "ADD_PARTNER",
     actor: params.actorName,
     details: { partnerName: cleanName, shares, agreedAmount: agreed, paidAmount: paid },
@@ -3470,23 +3803,58 @@ export async function deathOfPartner(
 ): Promise<{ eventRecorded: boolean; totalPercent: number }> {
   const cleanSlug = String(activeSlug || "").trim().toLowerCase();
   const cleanName = params.partnerName.trim();
-  const shareValueAmount = r2Money(Math.abs(params.shareValueAmount));
-  const totalPercent = r2Money(params.heirs.reduce((s, h) => s + (Number(h.percent) || 0), 0));
-  if (Math.abs(totalPercent - 100) > 0.01) {
+  if (!cleanName) throw new Error("اسم الشريك المتوفى مطلوب");
+  if (!Array.isArray(params.heirs) || params.heirs.length === 0) {
+    throw new Error("يجب إدخال وريث واحد على الأقل");
+  }
+
+  const shareValueScaled = parseStrictDecimalToScaledInt(
+    Math.abs(params.shareValueAmount),
+    MONEY_SCALE,
+    "قيمة حصة الشريك المتوفى"
+  );
+  const shareValueAmount = scaledIntToNumber(shareValueScaled, MONEY_SCALE);
+
+  const normalizedHeirs = params.heirs.map((h) => {
+    const heirName = String(h.name || "").trim();
+    if (!heirName) {
+      throw new Error("اسم كل وريث مطلوب");
+    }
+    const pctScaled = parseStrictDecimalToScaledInt(
+      h.percent,
+      SHARE_SCALE,
+      `نسبة الوريث (${heirName})`
+    );
+    if (pctScaled <= 0n) {
+      throw new Error(`نسبة الوريث (${heirName}) يجب أن تكون أكبر من الصفر`);
+    }
+    return { name: heirName, percentScaled: pctScaled, percent: scaledIntToNumber(pctScaled, SHARE_SCALE) };
+  });
+
+  const totalPercentScaled = normalizedHeirs.reduce((s, h) => s + h.percentScaled, 0n);
+  const expectedHundredScaled = 100n * (10n ** BigInt(SHARE_SCALE));
+  const totalPercent = scaledIntToNumber(totalPercentScaled, SHARE_SCALE);
+  // Allow 0.01% (100n at SHARE_SCALE=4) tolerance only for human entry like 33.33+33.33+33.34
+  const diffHundred = totalPercentScaled - expectedHundredScaled;
+  if ((diffHundred < 0n ? -diffHundred : diffHundred) > 100n) {
     throw new Error(`مجموع نسب الورثة يجب أن يساوي 100% (الحالي: ${totalPercent}%)`);
   }
 
-  const { error: uErr } = await sharedSupabaseClient
+  const { data: updatedPartner, error: uErr } = await sharedSupabaseClient
     .from("partnership_partners")
-    .update({ is_active: false, notes: `وفاة بتاريخ ${params.eventDate} — توزيع على ${params.heirs.length} ورثة` })
+    .update({ is_active: false, notes: `وفاة بتاريخ ${params.eventDate} — توزيع على ${normalizedHeirs.length} ورثة` })
     .eq("tenant_slug", cleanSlug)
-    .eq("name", cleanName);
+    .eq("name", cleanName)
+    .select("id");
 
   if (uErr) {
     throw new Error(formatPartnershipError("تعذر تحديث حالة الشريك المتوفى", uErr));
   }
+  if (!updatedPartner || updatedPartner.length === 0) {
+    throw new Error(`لم يتم العثور على الشريك (${cleanName}) لتسجيل الوفاة`);
+  }
 
-  if (shareValueAmount > 0) {
+  if (shareValueScaled > 0n) {
     await insertPartnerCurrentAccountEntry(cleanSlug, {
       fiscal_year: params.fiscalYear,
       partner_name: cleanName,
@@ -3500,17 +3868,23 @@ export async function deathOfPartner(
       created_by: params.actorName,
     });
 
-    for (const heir of params.heirs) {
-      const heirName = heir.name.trim();
-      const heirAmount = r2Money((shareValueAmount * Number(heir.percent)) / 100);
-      if (heirName && heirAmount > 0) {
+    const allocatedHeirAmounts = allocateProportionalScaledInt(
+      shareValueScaled,
+      normalizedHeirs.map((h) => h.percentScaled)
+    );
+
+    for (let i = 0; i < normalizedHeirs.length; i++) {
+      const heir = normalizedHeirs[i];
+      const heirAmountScaled = allocatedHeirAmounts[i];
+      if (heirAmountScaled > 0n) {
+        const heirAmount = scaledIntToNumber(heirAmountScaled, MONEY_SCALE);
         await insertPartnerCurrentAccountEntry(cleanSlug, {
           fiscal_year: params.fiscalYear,
-          partner_name: heirName,
-          account_name: `جاري الوريث — ${heirName}`,
+          partner_name: heir.name,
+          account_name: `جاري الوريث — ${heir.name}`,
           entry_date: params.eventDate,
           entry_type: "TRANSFER",
-          description: `نصيب الوريث ${heirName} (${heir.percent}%) من حصة ${cleanName}`,
+          description: `نصيب الوريث ${heir.name} (${heir.percent}%) من حصة ${cleanName}`,
           counter_account: `رأس مال ${cleanName}`,
           debit: 0,
           credit: heirAmount,
@@ -3527,7 +3901,7 @@ export async function deathOfPartner(
     details: {
       fiscalYear: params.fiscalYear,
       shareValueAmount,
-      heirs: params.heirs,
+      heirs: normalizedHeirs.map((h) => ({ name: h.name, percent: h.percent })),
       entryCode: "EXIT",
     },
     created_by: params.actorName,
@@ -3535,9 +3909,11 @@ export async function deathOfPartner(
 
   await logPartnershipAudit(cleanSlug, {
     fiscal_year: params.fiscalYear,
+    table_name: "partnership_partners",
+    record_id: String(updatedPartner[0]?.id || cleanName),
     action: "DEATH_OF_PARTNER",
     actor: params.actorName,
-    details: { partnerName: cleanName, shareValueAmount, heirsCount: params.heirs.length },
+    details: { partnerName: cleanName, shareValueAmount, heirsCount: normalizedHeirs.length },
   });
 
   return { eventRecorded, totalPercent };
@@ -3699,18 +4075,39 @@ export async function generatePerformanceReport(
   const year = params.fiscalYear as PositionManagedYear;
   const statements = await fetchPositionStatementsByYear(cleanSlug, year);
   const cfg = YEAR_POSITION_CONFIGS[year];
+  const fallbackIncome: PositionYearIncomeDefaults = cfg?.defaultIncome ?? {
+    sales: 0,
+    salesReturns: 0,
+    openingInventory: 0,
+    purchases: 0,
+    purchaseReturns: 0,
+    closingInventory: 0,
+    opex: 0,
+    badrSalary: 0,
+    netProfit: 0,
+  };
+  const fallbackBalance: PositionYearBalanceDefaults = cfg?.defaultBalance ?? {
+    cash: 0,
+    receivables: 0,
+    inventory: 0,
+    decor: 0,
+    payables: 0,
+    badrDebt: 0,
+    capital: 0,
+    retainedEarnings: 0,
+  };
 
-  const inc: any = statements.income || cfg.defaultIncome;
-  const bal: any = statements.balanceSheet || cfg.defaultBalance;
+  const inc: any = statements.income || fallbackIncome;
+  const bal: any = statements.balanceSheet || fallbackBalance;
 
-  const sales = Number(inc.sales ?? cfg.defaultIncome.sales);
-  const salesReturns = Number(inc.salesReturns ?? cfg.defaultIncome.salesReturns);
-  const openInv = Number(inc.openingInventory ?? cfg.defaultIncome.openingInventory);
-  const purchases = Number(inc.purchases ?? cfg.defaultIncome.purchases);
-  const purchRet = Number(inc.purchaseReturns ?? cfg.defaultIncome.purchaseReturns);
-  const closeInv = Number(inc.closingInventory ?? cfg.defaultIncome.closingInventory);
-  const opex = Number(inc.opex ?? cfg.defaultIncome.opex);
-  const badrSalary = Number(inc.badrSalary ?? cfg.defaultIncome.badrSalary);
+  const sales = Number(inc.sales ?? fallbackIncome.sales);
+  const salesReturns = Number(inc.salesReturns ?? fallbackIncome.salesReturns);
+  const openInv = Number(inc.openingInventory ?? fallbackIncome.openingInventory);
+  const purchases = Number(inc.purchases ?? fallbackIncome.purchases);
+  const purchRet = Number(inc.purchaseReturns ?? fallbackIncome.purchaseReturns);
+  const closeInv = Number(inc.closingInventory ?? fallbackIncome.closingInventory);
+  const opex = Number(inc.opex ?? fallbackIncome.opex);
+  const badrSalary = Number(inc.badrSalary ?? fallbackIncome.badrSalary);
 
   const netSales = r2Money(sales - salesReturns);
   const cogs = r2Money(openInv + purchases - purchRet - closeInv);
@@ -3721,14 +4118,14 @@ export async function generatePerformanceReport(
     inc.netProfit !== undefined ? Number(inc.netProfit) : beforeMgmt - mgmtFee
   );
 
-  const cash = Number(bal.cash ?? cfg.defaultBalance.cash);
-  const receivables = Number(bal.receivables ?? cfg.defaultBalance.receivables);
-  const inventory = Number(bal.inventory ?? cfg.defaultBalance.inventory);
-  const decor = Number(bal.decor ?? cfg.defaultBalance.decor);
-  const payables = Number(bal.payables ?? cfg.defaultBalance.payables);
-  const badrDebt = Number(bal.badrDebt ?? cfg.defaultBalance.badrDebt);
-  const capital = Number(bal.capital ?? cfg.defaultBalance.capital);
-  const retainedEarnings = Number(bal.retainedEarnings ?? cfg.defaultBalance.retainedEarnings);
+  const cash = Number(bal.cash ?? fallbackBalance.cash);
+  const receivables = Number(bal.receivables ?? fallbackBalance.receivables);
+  const inventory = Number(bal.inventory ?? fallbackBalance.inventory);
+  const decor = Number(bal.decor ?? fallbackBalance.decor);
+  const payables = Number(bal.payables ?? fallbackBalance.payables);
+  const badrDebt = Number(bal.badrDebt ?? fallbackBalance.badrDebt);
+  const capital = Number(bal.capital ?? fallbackBalance.capital);
+  const retainedEarnings = Number(bal.retainedEarnings ?? fallbackBalance.retainedEarnings);
 
   const currentAssets = r2Money(cash + receivables + inventory);
   const totalAssets = r2Money(currentAssets + decor);

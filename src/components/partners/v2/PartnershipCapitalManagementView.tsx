@@ -626,6 +626,14 @@ export const PartnershipCapitalManagementView: React.FC<
     }
   };
 
+  const escapeHtml = (value: unknown): string =>
+    String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
   const handleDownloadReferencePdf = async () => {
     try {
       const html2pdfMod = await import("html2pdf.js");
@@ -636,7 +644,7 @@ export const PartnershipCapitalManagementView: React.FC<
       node.style.fontFamily = "sans-serif";
       node.style.color = "#0f172a";
       node.innerHTML = `
-        <h2 style="color:#0A192F;margin-bottom:8px;">مرجع المعالجات المحاسبية للشراكة — ${companyName}</h2>
+        <h2 style="color:#0A192F;margin-bottom:8px;">مرجع المعالجات المحاسبية للشراكة — ${escapeHtml(companyName)}</h2>
         <p style="font-size:11px;color:#475569;margin-bottom:14px;">مرجع تعليمي للقراءة فقط — IFRS / قانون الشركات اليمني 22/1997</p>
         <table style="width:100%;border-collapse:collapse;font-size:11px;">
           <thead>
@@ -652,10 +660,10 @@ export const PartnershipCapitalManagementView: React.FC<
               .map(
                 (t) => `
                 <tr>
-                  <td style="border:1px solid #cbd5e1;padding:5px;text-align:center;">${t.id}</td>
-                  <td style="border:1px solid #cbd5e1;padding:5px;">${t.title}</td>
-                  <td style="border:1px solid #cbd5e1;padding:5px;">${t.entry}</td>
-                  <td style="border:1px solid #cbd5e1;padding:5px;text-align:center;">${t.standard}</td>
+                  <td style="border:1px solid #cbd5e1;padding:5px;text-align:center;">${escapeHtml(t.id)}</td>
+                  <td style="border:1px solid #cbd5e1;padding:5px;">${escapeHtml(t.title)}</td>
+                  <td style="border:1px solid #cbd5e1;padding:5px;">${escapeHtml(t.entry)}</td>
+                  <td style="border:1px solid #cbd5e1;padding:5px;text-align:center;">${escapeHtml(t.standard)}</td>
                 </tr>`
               )
               .join("")}

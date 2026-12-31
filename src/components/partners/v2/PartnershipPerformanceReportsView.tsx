@@ -110,6 +110,14 @@ export const PartnershipPerformanceReportsView: React.FC<
     }
   };
 
+  const escapeHtml = (value: unknown): string =>
+    String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
   const handleExportPdf = async () => {
     if (!report) return;
     try {
@@ -122,18 +130,18 @@ export const PartnershipPerformanceReportsView: React.FC<
       node.style.fontFamily = "sans-serif";
       node.style.color = "#0f172a";
       node.innerHTML = `
-        <h2 style="color:#0A192F;margin-bottom:4px;">${report.reportType} — ${companyName}</h2>
-        <p style="font-size:11px;color:#475569;margin-bottom:14px;">السنة المالية: ${report.fiscalYear} • الفترة: ${report.period}</p>
+        <h2 style="color:#0A192F;margin-bottom:4px;">${escapeHtml(report.reportType)} — ${escapeHtml(companyName)}</h2>
+        <p style="font-size:11px;color:#475569;margin-bottom:14px;">السنة المالية: ${escapeHtml(report.fiscalYear)} • الفترة: ${escapeHtml(report.period)}</p>
         <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:16px;">
-          <tr><td style="border:1px solid #cbd5e1;padding:6px;">هامش صافي الربح</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${m.netMarginPercent}%</td></tr>
-          <tr><td style="border:1px solid #cbd5e1;padding:6px;">العائد على حقوق الملكية (ROE)</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${m.roePercent}%</td></tr>
-          <tr><td style="border:1px solid #cbd5e1;padding:6px;">العائد على الأصول (ROA)</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${m.roaPercent}%</td></tr>
-          <tr><td style="border:1px solid #cbd5e1;padding:6px;">النسبة الجارية</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${m.currentRatio}</td></tr>
-          <tr><td style="border:1px solid #cbd5e1;padding:6px;">الدين إلى حقوق الملكية (D/E)</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${m.debtToEquity}</td></tr>
-          <tr><td style="border:1px solid #cbd5e1;padding:6px;">دوران المخزون</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${m.inventoryTurnover}x</td></tr>
-          <tr><td style="border:1px solid #cbd5e1;padding:6px;">دوران المدينين</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${m.receivablesTurnover}x</td></tr>
+          <tr><td style="border:1px solid #cbd5e1;padding:6px;">هامش صافي الربح</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${escapeHtml(m.netMarginPercent)}%</td></tr>
+          <tr><td style="border:1px solid #cbd5e1;padding:6px;">العائد على حقوق الملكية (ROE)</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${escapeHtml(m.roePercent)}%</td></tr>
+          <tr><td style="border:1px solid #cbd5e1;padding:6px;">العائد على الأصول (ROA)</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${escapeHtml(m.roaPercent)}%</td></tr>
+          <tr><td style="border:1px solid #cbd5e1;padding:6px;">النسبة الجارية</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${escapeHtml(m.currentRatio)}</td></tr>
+          <tr><td style="border:1px solid #cbd5e1;padding:6px;">الدين إلى حقوق الملكية (D/E)</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${escapeHtml(m.debtToEquity)}</td></tr>
+          <tr><td style="border:1px solid #cbd5e1;padding:6px;">دوران المخزون</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${escapeHtml(m.inventoryTurnover)}x</td></tr>
+          <tr><td style="border:1px solid #cbd5e1;padding:6px;">دوران المدينين</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:left;">${escapeHtml(m.receivablesTurnover)}x</td></tr>
         </table>
-        <div style="font-size:12px;line-height:1.8;white-space:pre-wrap;border-top:2px solid #C9A227;padding-top:10px;">${report.aiSummary.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>
+        <div style="font-size:12px;line-height:1.8;white-space:pre-wrap;border-top:2px solid #C9A227;padding-top:10px;">${escapeHtml(report.aiSummary)}</div>
       `;
       await html2pdf()
         .set({
