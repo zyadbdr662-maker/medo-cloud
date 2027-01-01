@@ -191,7 +191,17 @@ function buildShopAdvancesMarkdown(
 }
 
 type BadrRightsLoadStatus = "idle" | "loading" | "ready" | "error";
-type RightFieldSource = "both_match" | "fiscal_years" | "income_statement" | "conflict" | "missing";
+type RightFieldSource =
+  | "both_match"
+  | "fiscal_years"
+  | "income_salary_expense"
+  | "income_badr_salary"
+  | "income_mgmt_amount"
+  | "income_mgmt_fee"
+  | "income_mgmt_fee_override"
+  | "conflict"
+  | "internal_conflict"
+  | "missing";
 
 interface BadrFiscalYearRow {
   id?: string | null;
@@ -216,6 +226,7 @@ interface BadrIncomeStatementRow {
 interface BadrCurrentAccountRightRow {
   id?: string | null;
   tenant_slug: string;
+  partner_name?: string | null;
   fiscal_year: number;
   entry_date?: string | null;
   entry_type?: string | null;
@@ -233,8 +244,10 @@ interface BadrAnnualRightsRow {
   salaryValue: number | null;
   fySalary: number | null;
   incSalary: number | null;
+  incSalaryDetail: string;
   salarySource: RightFieldSource;
   salaryConflict: boolean;
+  salaryInternalConflict: boolean;
   mgmtFeePercent: number | null;
   fyMgmtPercent: number | null;
   incMgmtPercent: number | null;
@@ -242,8 +255,10 @@ interface BadrAnnualRightsRow {
   mgmtFeeAmount: number | null;
   fyMgmtAmount: number | null;
   incMgmtAmount: number | null;
+  incMgmtDetail: string;
   mgmtFeeSource: RightFieldSource;
   mgmtFeeConflict: boolean;
+  mgmtFeeInternalConflict: boolean;
   incUpdatedAt: string | null;
 }
 
@@ -261,18 +276,103 @@ function parseStoredFiniteNumber(raw: unknown): number | null {
   return null;
 }
 
+function extractIncomeStatementRights(incMap: Record<string, unknown>): {
+  salaryValue: number | null;
+  salaryKey: RightFieldSource;
+  salaryInternalConflict: boolean;
+  salaryDetail: string;
+  mgmtPercentValue: number | null;
+  mgmtAmountValue: number | null;
+  mgmtAmountKey: RightFieldSource;
+  mgmtInternalConflict: boolean;
+  mgmtDetail: string;
+} {
+  // Salary keys: PartnershipFinancialPositionView saves `salary_expense`; PartnershipPositionMultiYearView saves `badrSalary`.
+  const snakeSalary = parseStoredFiniteNumber(incMap.salary_expense);
+  const camelSalary = parseStoredFiniteNumber(incMap.badrSalary);
+  let salaryValue: number | null = null;
+  let salaryKey: RightFieldSource = "missing";
+  let salaryInternalConflict = false;
+  let salaryDetail = "";
+
+  if (snakeSalary !== null && camelSalary !== null) {
+    if (Math.abs(snakeSalary - camelSalary) > 0.01) {
+      salaryInternalConflict = true;
+      salaryKey = "internal_conflict";
+      salaryDetail = `salary_expense=${formatYER(snakeSalary)} | badrSalary=${formatYER(camelSalary)}`;
+    } else {
+      salaryValue = snakeSalary;
+      salaryKey = "income_salary_expense";
+      salaryDetail = `salary_expense & badrSalary`;
+    }
+  } else if (snakeSalary !== null) {
+    salaryValue = snakeSalary;
+    salaryKey = "income_salary_expense";
+    salaryDetail = "salary_expense";
+  } else if (camelSalary !== null) {
+    salaryValue = camelSalary;
+    salaryKey = "income_badr_salary";
+    salaryDetail = "badrSalary";
+  }
+
+  // Management fee keys: `management_fee_amount` (V2) vs `mgmtFee` / `mgmtFeeOverride` (MultiYear).
+  const snakeAmt = parseStoredFiniteNumber(incMap.management_fee_amount);
+  const camelFee = parseStoredFiniteNumber(incMap.mgmtFee);
+  const camelOverride = parseStoredFiniteNumber(incMap.mgmtFeeOverride);
+  const mgmtEntries: Array<{ key: RightFieldSource; label: string; val: number }> = [];
+  if (snakeAmt !== null) mgmtEntries.push({ key: "income_mgmt_amount", label: "management_fee_amount", val: snakeAmt });
+  if (camelOverride !== null) mgmtEntries.push({ key: "income_mgmt_fee_override", label: "mgmtFeeOverride", val: camelOverride });
+  if (camelFee !== null) mgmtEntries.push({ key: "income_mgmt_fee", label: "mgmtFee", val: camelFee });
+
+  let mgmtAmountValue: number | null = null;
+  let mgmtAmountKey: RightFieldSource = "missing";
+  let mgmtInternalConflict = false;
+  let mgmtDetail = "";
+
+  if (mgmtEntries.length > 0) {
+    const first = mgmtEntries[0];
+    const hasDiff = mgmtEntries.some((item) => Math.abs(item.val - first.val) > 0.01);
+    if (hasDiff) {
+      mgmtInternalConflict = true;
+      mgmtAmountKey = "internal_conflict";
+      mgmtDetail = mgmtEntries.map((item) => `${item.label}=${formatYER(item.val)}`).join(" | ");
+    } else {
+      mgmtAmountValue = first.val;
+      mgmtAmountKey = first.key;
+      mgmtDetail = mgmtEntries.map((item) => item.label).join(" & ");
+    }
+  }
+
+  return {
+    salaryValue,
+    salaryKey,
+    salaryInternalConflict,
+    salaryDetail,
+    mgmtPercentValue: parseStoredFiniteNumber(incMap.management_fee_percent),
+    mgmtAmountValue,
+    mgmtAmountKey,
+    mgmtInternalConflict,
+    mgmtDetail,
+  };
+}
+
 function resolveRightField(
   fyVal: number | null,
-  incVal: number | null
+  incVal: number | null,
+  incSourceKey: RightFieldSource = "income_salary_expense",
+  incInternalConflict = false
 ): { value: number | null; source: RightFieldSource; conflict: boolean } {
+  if (incInternalConflict) {
+    return { value: null, source: "internal_conflict", conflict: true };
+  }
   if (fyVal !== null && incVal !== null) {
     if (Math.abs(fyVal - incVal) > 0.01) {
-      return { value: fyVal, source: "conflict", conflict: true };
+      return { value: null, source: "conflict", conflict: true };
     }
     return { value: fyVal, source: "both_match", conflict: false };
   }
   if (fyVal !== null) return { value: fyVal, source: "fiscal_years", conflict: false };
-  if (incVal !== null) return { value: incVal, source: "income_statement", conflict: false };
+  if (incVal !== null) return { value: incVal, source: incSourceKey, conflict: false };
   return { value: null, source: "missing", conflict: false };
 }
 
@@ -282,10 +382,20 @@ function getRightSourceLabel(source: RightFieldSource): string {
       return "السنوات المالية وقائمة الدخل (متطابق)";
     case "fiscal_years":
       return "partnership_fiscal_years";
-    case "income_statement":
-      return "قائمة الدخل (partnership_financial_statements)";
+    case "income_salary_expense":
+      return "قائمة الدخل (salary_expense)";
+    case "income_badr_salary":
+      return "قائمة الدخل (badrSalary)";
+    case "income_mgmt_amount":
+      return "قائمة الدخل (management_fee_amount)";
+    case "income_mgmt_fee":
+      return "قائمة الدخل (mgmtFee)";
+    case "income_mgmt_fee_override":
+      return "قائمة الدخل (mgmtFeeOverride)";
+    case "internal_conflict":
+      return "تعارض داخل قائمة الدخل — لم يُجمع";
     case "conflict":
-      return "تعارض بين الجدولين — يلزم المراجعة";
+      return "تعارض بين الجدولين — لم يُجمع";
     default:
       return "غير مسجّل";
   }
@@ -779,7 +889,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         .order("fiscal_year", { ascending: true }),
       sharedSupabaseClient
         .from("partner_current_account_entries")
-        .select("id, tenant_slug, fiscal_year, entry_date, entry_type, description, counter_account, debit, credit")
+        .select("id, tenant_slug, partner_name, fiscal_year, entry_date, entry_type, description, counter_account, debit, credit")
         .eq("tenant_slug", targetSlug)
         .eq("partner_name", targetPartnerName)
         .order("entry_date", { ascending: true }),
@@ -827,8 +937,13 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     } else if (!Array.isArray(pcaeSettled.value.data)) {
       pcaeErrMsg = "استجابة غير متوقعة عند قراءة partner_current_account_entries.";
     } else {
+      const targetNameTrimmed = targetPartnerName.trim();
       nextPcae = (pcaeSettled.value.data as BadrCurrentAccountRightRow[]).filter(
-        (r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === targetSlug
+        (r) =>
+          Boolean(r.tenant_slug) &&
+          String(r.tenant_slug).trim().toLowerCase() === targetSlug &&
+          Boolean(r.partner_name) &&
+          String(r.partner_name).trim() === targetNameTrimmed
       );
     }
 
@@ -934,31 +1049,44 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       const inc = incList.length === 1 ? incList[0] : null;
       const incExtracted = extractRawFieldsMap(inc?.data);
       const incMap = incExtracted.isValidObject ? incExtracted.map : {};
+      const incRights = extractIncomeStatementRights(incMap);
 
       const fySalary = fy ? parseStoredFiniteNumber(fy.salary_expense) : null;
-      const incSalary = inc ? parseStoredFiniteNumber(incMap.salary_expense) : null;
-      const salaryResolved = resolveRightField(fySalary, incSalary);
+      const incSalary = inc ? incRights.salaryValue : null;
+      const salaryResolved = resolveRightField(
+        fySalary,
+        incSalary,
+        incRights.salaryKey,
+        Boolean(inc && incRights.salaryInternalConflict)
+      );
 
       const fyMgmtPercent = fy ? parseStoredFiniteNumber(fy.management_fee_percent) : null;
-      const incMgmtPercent = inc ? parseStoredFiniteNumber(incMap.management_fee_percent) : null;
-      const pctResolved = resolveRightField(fyMgmtPercent, incMgmtPercent);
+      const incMgmtPercent = inc ? incRights.mgmtPercentValue : null;
+      const pctResolved = resolveRightField(fyMgmtPercent, incMgmtPercent, "income_mgmt_amount", false);
 
       const fyMgmtAmount = fy ? parseStoredFiniteNumber(fy.management_fee_amount) : null;
-      const incMgmtAmount = inc ? parseStoredFiniteNumber(incMap.management_fee_amount) : null;
-      const mgmtResolved = resolveRightField(fyMgmtAmount, incMgmtAmount);
+      const incMgmtAmount = inc ? incRights.mgmtAmountValue : null;
+      const mgmtResolved = resolveRightField(
+        fyMgmtAmount,
+        incMgmtAmount,
+        incRights.mgmtAmountKey,
+        Boolean(inc && incRights.mgmtInternalConflict)
+      );
 
       if (!hasDuplicateFy && !hasDuplicateInc) {
-        if (salaryResolved.value !== null) {
+        if (salaryResolved.conflict) {
+          salaryConflictCount += 1;
+        } else if (salaryResolved.value !== null) {
           recordedSalaryYears += 1;
           totalRecordedSalaries += salaryResolved.value;
         }
-        if (salaryResolved.conflict) salaryConflictCount += 1;
 
-        if (mgmtResolved.value !== null) {
+        if (mgmtResolved.conflict) {
+          mgmtFeeConflictCount += 1;
+        } else if (mgmtResolved.value !== null) {
           recordedMgmtFeeYears += 1;
           totalRecordedMgmtFees += mgmtResolved.value;
         }
-        if (mgmtResolved.conflict) mgmtFeeConflictCount += 1;
       }
 
       rows.push({
@@ -969,8 +1097,10 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         salaryValue: hasDuplicateFy || hasDuplicateInc ? null : salaryResolved.value,
         fySalary,
         incSalary,
+        incSalaryDetail: inc ? incRights.salaryDetail : "",
         salarySource: salaryResolved.source,
         salaryConflict: salaryResolved.conflict,
+        salaryInternalConflict: Boolean(inc && incRights.salaryInternalConflict),
         mgmtFeePercent: hasDuplicateFy || hasDuplicateInc ? null : pctResolved.value,
         fyMgmtPercent,
         incMgmtPercent,
@@ -978,14 +1108,21 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         mgmtFeeAmount: hasDuplicateFy || hasDuplicateInc ? null : mgmtResolved.value,
         fyMgmtAmount,
         incMgmtAmount,
+        incMgmtDetail: inc ? incRights.mgmtDetail : "",
         mgmtFeeSource: mgmtResolved.source,
         mgmtFeeConflict: mgmtResolved.conflict,
+        mgmtFeeInternalConflict: Boolean(inc && incRights.mgmtInternalConflict),
         incUpdatedAt: inc?.updated_at ? String(inc.updated_at) : null,
       });
     }
 
+    const activePartnerTrimmed = verifiedBadrPartner ? verifiedBadrPartner.name.trim() : "";
     const strictPcae = badrPcaeRows.filter(
-      (r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === cleanSlug
+      (r) =>
+        Boolean(r.tenant_slug) &&
+        String(r.tenant_slug).trim().toLowerCase() === cleanSlug &&
+        Boolean(r.partner_name) &&
+        String(r.partner_name).trim() === activePartnerTrimmed
     );
     const salaryLedger = strictPcae.filter((r) => isBadrSalaryLedgerEntry(r));
     const bonusLedger = strictPcae.filter((r) => isBadrBonusLedgerEntry(r));
@@ -1015,7 +1152,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         anyDuplicateYears,
       },
     };
-  }, [isBadrRightsSynced, cleanSlug, badrFyRows, badrIncRows, badrPcaeRows]);
+  }, [isBadrRightsSynced, cleanSlug, verifiedBadrPartner, badrFyRows, badrIncRows, badrPcaeRows]);
 
   const isAdvancesOwnerSynced = Boolean(currentOwnerKey && verifiedBadrPartner && loadedOwnerKey === currentOwnerKey);
   const isSavingCurrentOwner = Boolean(currentOwnerKey && savingOwnerKeys[currentOwnerKey]);
@@ -1431,6 +1568,102 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
 
   const handleExportCSV = () => {
     if (!selectedPartner || !isLedgerSynced) return;
+    const csvRows: Array<Array<string | number>> = filteredEntries.map((e) => [
+      e.date,
+      e.fiscalYear,
+      e.typeLabel,
+      e.description,
+      e.debit,
+      e.credit,
+      e.balance,
+    ]);
+
+    if (verifiedBadrPartner && isBadrRightsSynced && badrRightsStatus === "ready" && !(badrFyError && badrIncError)) {
+      if (badrAnnualRightsRows.length > 0 || badrSalaryLedgerEntries.length > 0) {
+        csvRows.push(["", "", "مذكرة مستقلة (مرتبات بدر)", "خارج رصيد الملكية والمكافآت والمقدمات — لا تدخل في أعمدة مدين/دائن/الرصيد", "", "", ""]);
+        for (const r of badrAnnualRightsRows) {
+          const valText = r.hasDuplicateFy || r.hasDuplicateInc
+            ? "مكرر — لم يُجمع"
+            : r.salaryConflict
+            ? `تعارض — ${r.salaryInternalConflict ? r.incSalaryDetail : `FY: ${r.fySalary ?? "—"} | قائمة الدخل (${r.incSalaryDetail || "—"}): ${r.incSalary ?? "—"}`}`
+            : r.salaryValue !== null
+            ? `${formatYER(r.salaryValue)} ر.ي`
+            : "غير مسجّل";
+          csvRows.push([
+            "",
+            r.fiscalYear,
+            "راتب بدر السنوي (مستقل)",
+            `${valText} | المصدر: ${r.hasDuplicateFy || r.hasDuplicateInc ? "تكرار" : getRightSourceLabel(r.salarySource)}`,
+            "",
+            "",
+            "",
+          ]);
+        }
+        csvRows.push([
+          "",
+          "",
+          `إجمالي المرتبات المسجّلة بلا تعارض (${badrRightsSummary.recordedSalaryYears} سنة)`,
+          badrRightsSummary.recordedSalaryYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedSalaries)} ر.ي` : "—",
+          "",
+          "",
+          "",
+        ]);
+        for (const s of badrSalaryLedgerEntries) {
+          csvRows.push([
+            s.entry_date || "",
+            s.fiscal_year,
+            "قيد راتب جاري الشريك (مستقل)",
+            `${s.description || "—"} | له: ${parseStoredFiniteNumber(s.credit) ?? 0} | عليه: ${parseStoredFiniteNumber(s.debit) ?? 0}`,
+            "",
+            "",
+            "",
+          ]);
+        }
+      }
+
+      if (badrAnnualRightsRows.length > 0 || badrBonusLedgerEntries.length > 0) {
+        csvRows.push(["", "", "مذكرة مستقلة (مكافآت بدر)", "خارج رصيد الملكية والمرتبات والمقدمات — لا تدخل في أعمدة مدين/دائن/الرصيد", "", "", ""]);
+        for (const r of badrAnnualRightsRows) {
+          const valText = r.hasDuplicateFy || r.hasDuplicateInc
+            ? "مكرر — لم يُجمع"
+            : r.mgmtFeeConflict
+            ? `تعارض — ${r.mgmtFeeInternalConflict ? r.incMgmtDetail : `FY: ${r.fyMgmtAmount ?? "—"} | قائمة الدخل (${r.incMgmtDetail || "—"}): ${r.incMgmtAmount ?? "—"}`}`
+            : r.mgmtFeeAmount !== null
+            ? `${formatYER(r.mgmtFeeAmount)} ر.ي`
+            : "غير مسجّل";
+          csvRows.push([
+            "",
+            r.fiscalYear,
+            "مكافأة الإدارة السنوية (مستقلة)",
+            `${valText}${r.mgmtFeePercent !== null ? ` (${r.mgmtFeePercent}%)` : ""} | المصدر: ${r.hasDuplicateFy || r.hasDuplicateInc ? "تكرار" : getRightSourceLabel(r.mgmtFeeSource)}`,
+            "",
+            "",
+            "",
+          ]);
+        }
+        csvRows.push([
+          "",
+          "",
+          `إجمالي مكافأة الإدارة المسجّلة بلا تعارض (${badrRightsSummary.recordedMgmtFeeYears} سنة)`,
+          badrRightsSummary.recordedMgmtFeeYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedMgmtFees)} ر.ي` : "—",
+          "",
+          "",
+          "",
+        ]);
+        for (const b of badrBonusLedgerEntries) {
+          csvRows.push([
+            b.entry_date || "",
+            b.fiscal_year,
+            "قيد مكافأة جاري الشريك (مستقل)",
+            `${b.description || "—"} | له: ${parseStoredFiniteNumber(b.credit) ?? 0} | عليه: ${parseStoredFiniteNumber(b.debit) ?? 0}`,
+            "",
+            "",
+            "",
+          ]);
+        }
+      }
+    }
+
     downloadPartnershipCsv(
       `كشف_حساب_الشريك_${selectedPartner.name}_${cleanSlug}.csv`,
       [
@@ -1442,15 +1675,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         "دائن (مساهمات وأرباح)",
         "الرصيد التراكمي",
       ],
-      filteredEntries.map((e) => [
-        e.date,
-        e.fiscalYear,
-        e.typeLabel,
-        e.description,
-        e.debit,
-        e.credit,
-        e.balance,
-      ])
+      csvRows
     );
     setNoticeMessage("تم تصدير كشف الحساب بصيغة CSV بنجاح.");
   };
@@ -1858,7 +2083,9 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                           </td>
                           <td className="py-2.5 px-3 font-mono tabular-nums font-black text-emerald-400 whitespace-nowrap">
                             {row.hasDuplicateFy || row.hasDuplicateInc
-                              ? "مكرر — يلزم المراجعة"
+                              ? "مكرر — لم يُجمع"
+                              : row.salaryConflict
+                              ? <span className="text-amber-300 font-normal">تعارض — لم يُجمع</span>
                               : row.salaryValue !== null
                               ? `${formatYER(row.salaryValue)} ر.ي`
                               : <span className="text-slate-400 font-normal">غير مسجّل</span>}
@@ -1869,9 +2096,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                           <td className="py-2.5 px-3 text-[11px]">
                             {row.hasDuplicateFy || row.hasDuplicateInc ? (
                               <span className="text-rose-300">رُصد أكثر من سجل لنفس السنة المالية؛ أُوقف الجمع لهذه السنة.</span>
+                            ) : row.salaryInternalConflict ? (
+                              <span className="text-amber-300 font-mono">تعارض داخلي في قائمة الدخل: {row.incSalaryDetail}</span>
                             ) : row.salaryConflict ? (
                               <span className="text-amber-300 font-mono">
-                                السنوات المالية: {row.fySalary !== null ? formatYER(row.fySalary) : "—"} | قائمة الدخل: {row.incSalary !== null ? formatYER(row.incSalary) : "—"}
+                                السنوات المالية: {row.fySalary !== null ? formatYER(row.fySalary) : "—"} | قائمة الدخل ({row.incSalaryDetail || "—"}): {row.incSalary !== null ? formatYER(row.incSalary) : "—"}
                               </span>
                             ) : (
                               <span className="text-slate-400">—</span>
@@ -1883,13 +2112,15 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                     <tfoot className="bg-[#0A192F] border-t border-emerald-500/40 font-black">
                       <tr>
                         <td colSpan={2} className="py-2.5 px-3 text-slate-200">
-                          إجمالي المرتبات المسجّلة ({badrRightsSummary.recordedSalaryYears} سنة)
+                          إجمالي المرتبات المسجّلة بلا تعارض ({badrRightsSummary.recordedSalaryYears} سنة)
                         </td>
                         <td className="py-2.5 px-3 font-mono tabular-nums text-emerald-400 whitespace-nowrap">
                           {badrRightsSummary.recordedSalaryYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedSalaries)} ر.ي` : "—"}
                         </td>
                         <td colSpan={2} className="py-2.5 px-3 text-[10px] font-normal text-slate-400">
-                          يجمع السنوات المسجّلة بدون تكرار فقط — غير مضاف لرصيد الملكية أو المقدمات.
+                          {badrRightsSummary.salaryConflictCount > 0
+                            ? `استُبعدت ${badrRightsSummary.salaryConflictCount} سنة متعارضة من الإجمالي لمنع التقدير أو الازدواجية.`
+                            : "يجمع كل سنة مسجّلة مرة واحدة فقط — غير مضاف لرصيد الملكية أو المكافآت أو المقدمات."}
                         </td>
                       </tr>
                     </tfoot>
@@ -2047,7 +2278,9 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                           </td>
                           <td className="py-2.5 px-3 font-mono tabular-nums font-black text-sky-300 whitespace-nowrap">
                             {row.hasDuplicateFy || row.hasDuplicateInc
-                              ? "مكرر — يلزم المراجعة"
+                              ? "مكرر — لم يُجمع"
+                              : row.mgmtFeeConflict
+                              ? <span className="text-amber-300 font-normal">تعارض — لم يُجمع</span>
                               : row.mgmtFeeAmount !== null
                               ? `${formatYER(row.mgmtFeeAmount)} ر.ي`
                               : <span className="text-slate-400 font-normal">غير مسجّل</span>}
@@ -2058,9 +2291,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                           <td className="py-2.5 px-3 text-[11px]">
                             {row.hasDuplicateFy || row.hasDuplicateInc ? (
                               <span className="text-rose-300">رُصد أكثر من سجل لنفس السنة المالية؛ أُوقف الجمع لهذه السنة.</span>
+                            ) : row.mgmtFeeInternalConflict ? (
+                              <span className="text-amber-300 font-mono">تعارض داخلي في قائمة الدخل: {row.incMgmtDetail}</span>
                             ) : row.mgmtFeeConflict || row.mgmtFeePercentConflict ? (
                               <span className="text-amber-300 font-mono">
-                                {row.mgmtFeeConflict ? `السنوات المالية: ${row.fyMgmtAmount !== null ? formatYER(row.fyMgmtAmount) : "—"} | قائمة الدخل: ${row.incMgmtAmount !== null ? formatYER(row.incMgmtAmount) : "—"}` : ""}
+                                {row.mgmtFeeConflict ? `السنوات المالية: ${row.fyMgmtAmount !== null ? formatYER(row.fyMgmtAmount) : "—"} | قائمة الدخل (${row.incMgmtDetail || "—"}): ${row.incMgmtAmount !== null ? formatYER(row.incMgmtAmount) : "—"}` : ""}
                                 {row.mgmtFeeConflict && row.mgmtFeePercentConflict ? " · " : ""}
                                 {row.mgmtFeePercentConflict ? `النسبة (${row.fyMgmtPercent ?? "—"}% مقابل ${row.incMgmtPercent ?? "—"}%)` : ""}
                               </span>
@@ -2074,13 +2309,15 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                     <tfoot className="bg-[#0A192F] border-t border-sky-500/40 font-black">
                       <tr>
                         <td colSpan={3} className="py-2.5 px-3 text-slate-200">
-                          إجمالي مكافأة الإدارة السنوية المسجّلة ({badrRightsSummary.recordedMgmtFeeYears} سنة)
+                          إجمالي مكافأة الإدارة السنوية بلا تعارض ({badrRightsSummary.recordedMgmtFeeYears} سنة)
                         </td>
                         <td className="py-2.5 px-3 font-mono tabular-nums text-sky-300 whitespace-nowrap">
                           {badrRightsSummary.recordedMgmtFeeYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedMgmtFees)} ر.ي` : "—"}
                         </td>
                         <td colSpan={2} className="py-2.5 px-3 text-[10px] font-normal text-slate-400">
-                          يجمع السنوات المسجّلة بدون تكرار فقط — غير مضاف لرصيد الملكية أو المرتبات أو المقدمات.
+                          {badrRightsSummary.mgmtFeeConflictCount > 0
+                            ? `استُبعدت ${badrRightsSummary.mgmtFeeConflictCount} سنة متعارضة من الإجمالي لمنع التقدير أو الازدواجية.`
+                            : "يجمع كل سنة مسجّلة مرة واحدة فقط — غير مضاف لرصيد الملكية أو المرتبات أو المقدمات."}
                         </td>
                       </tr>
                     </tfoot>
@@ -2488,13 +2725,21 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                               <td className="border border-emerald-300 p-1 font-mono font-bold">{row.fiscalYear}</td>
                               <td className="border border-emerald-300 p-1">{row.fyStatus === "closed" ? "مقفلة" : row.fyStatus === "open" ? "مفتوحة" : "غير محدد"}</td>
                               <td className="border border-emerald-300 p-1 font-mono font-bold">
-                                {row.hasDuplicateFy || row.hasDuplicateInc ? "مكرر — لم يُجمع" : row.salaryValue !== null ? formatYER(row.salaryValue) : "غير مسجّل"}
+                                {row.hasDuplicateFy || row.hasDuplicateInc
+                                  ? "مكرر — لم يُجمع"
+                                  : row.salaryConflict
+                                  ? "تعارض — لم يُجمع"
+                                  : row.salaryValue !== null
+                                  ? formatYER(row.salaryValue)
+                                  : "غير مسجّل"}
                               </td>
                               <td className="border border-emerald-300 p-1 text-[10px]">
                                 {row.hasDuplicateFy || row.hasDuplicateInc
                                   ? "تكرار في السجلات"
+                                  : row.salaryInternalConflict
+                                  ? `تعارض داخلي (${row.incSalaryDetail})`
                                   : row.salaryConflict
-                                  ? `تعارض (FY: ${row.fySalary !== null ? formatYER(row.fySalary) : "—"} / الدخل: ${row.incSalary !== null ? formatYER(row.incSalary) : "—"})`
+                                  ? `تعارض (FY: ${row.fySalary !== null ? formatYER(row.fySalary) : "—"} / الدخل (${row.incSalaryDetail || "—"}): ${row.incSalary !== null ? formatYER(row.incSalary) : "—"})`
                                   : getRightSourceLabel(row.salarySource)}
                               </td>
                             </tr>
@@ -2502,9 +2747,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                         </tbody>
                         <tfoot className="bg-emerald-50 font-black">
                           <tr>
-                            <td colSpan={2} className="border border-emerald-300 p-1 text-right pr-2">إجمالي المرتبات المسجّلة ({badrRightsSummary.recordedSalaryYears} سنة)</td>
+                            <td colSpan={2} className="border border-emerald-300 p-1 text-right pr-2">إجمالي المرتبات المسجّلة بلا تعارض ({badrRightsSummary.recordedSalaryYears} سنة)</td>
                             <td className="border border-emerald-300 p-1 font-mono">{badrRightsSummary.recordedSalaryYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedSalaries)} ر.ي` : "—"}</td>
-                            <td className="border border-emerald-300 p-1 text-[10px] font-normal">خارج رصيد الملكية والمقدمات</td>
+                            <td className="border border-emerald-300 p-1 text-[10px] font-normal">
+                              {badrRightsSummary.salaryConflictCount > 0 ? `استُبعدت ${badrRightsSummary.salaryConflictCount} سنة متعارضة` : "خارج رصيد الملكية والمقدمات"}
+                            </td>
                           </tr>
                         </tfoot>
                       </table>
@@ -2562,13 +2809,21 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                               <td className="border border-sky-300 p-1 font-mono font-bold">{row.fiscalYear}</td>
                               <td className="border border-sky-300 p-1 font-mono">{row.hasDuplicateFy || row.hasDuplicateInc ? "—" : row.mgmtFeePercent !== null ? `${row.mgmtFeePercent}%` : "غير مسجّل"}</td>
                               <td className="border border-sky-300 p-1 font-mono font-bold">
-                                {row.hasDuplicateFy || row.hasDuplicateInc ? "مكرر — لم يُجمع" : row.mgmtFeeAmount !== null ? formatYER(row.mgmtFeeAmount) : "غير مسجّل"}
+                                {row.hasDuplicateFy || row.hasDuplicateInc
+                                  ? "مكرر — لم يُجمع"
+                                  : row.mgmtFeeConflict
+                                  ? "تعارض — لم يُجمع"
+                                  : row.mgmtFeeAmount !== null
+                                  ? formatYER(row.mgmtFeeAmount)
+                                  : "غير مسجّل"}
                               </td>
                               <td className="border border-sky-300 p-1 text-[10px]">
                                 {row.hasDuplicateFy || row.hasDuplicateInc
                                   ? "تكرار في السجلات"
+                                  : row.mgmtFeeInternalConflict
+                                  ? `تعارض داخلي (${row.incMgmtDetail})`
                                   : row.mgmtFeeConflict
-                                  ? `تعارض (FY: ${row.fyMgmtAmount !== null ? formatYER(row.fyMgmtAmount) : "—"} / الدخل: ${row.incMgmtAmount !== null ? formatYER(row.incMgmtAmount) : "—"})`
+                                  ? `تعارض (FY: ${row.fyMgmtAmount !== null ? formatYER(row.fyMgmtAmount) : "—"} / الدخل (${row.incMgmtDetail || "—"}): ${row.incMgmtAmount !== null ? formatYER(row.incMgmtAmount) : "—"})`
                                   : getRightSourceLabel(row.mgmtFeeSource)}
                               </td>
                             </tr>
@@ -2576,9 +2831,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                         </tbody>
                         <tfoot className="bg-sky-50 font-black">
                           <tr>
-                            <td colSpan={2} className="border border-sky-300 p-1 text-right pr-2">إجمالي مكافأة الإدارة المسجّلة ({badrRightsSummary.recordedMgmtFeeYears} سنة)</td>
+                            <td colSpan={2} className="border border-sky-300 p-1 text-right pr-2">إجمالي مكافأة الإدارة المسجّلة بلا تعارض ({badrRightsSummary.recordedMgmtFeeYears} سنة)</td>
                             <td className="border border-sky-300 p-1 font-mono">{badrRightsSummary.recordedMgmtFeeYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedMgmtFees)} ر.ي` : "—"}</td>
-                            <td className="border border-sky-300 p-1 text-[10px] font-normal">خارج رصيد الملكية والمرتبات والمقدمات</td>
+                            <td className="border border-sky-300 p-1 text-[10px] font-normal">
+                              {badrRightsSummary.mgmtFeeConflictCount > 0 ? `استُبعدت ${badrRightsSummary.mgmtFeeConflictCount} سنة متعارضة` : "خارج رصيد الملكية والمرتبات والمقدمات"}
+                            </td>
                           </tr>
                         </tfoot>
                       </table>
