@@ -15,6 +15,8 @@ import {
   Lock,
   AlertTriangle,
   Info,
+  Wallet,
+  Award,
 } from "lucide-react";
 import {
   Partner,
@@ -188,6 +190,126 @@ function buildShopAdvancesMarkdown(
   ].join("\n");
 }
 
+type BadrRightsLoadStatus = "idle" | "loading" | "ready" | "error";
+type RightFieldSource = "both_match" | "fiscal_years" | "income_statement" | "conflict" | "missing";
+
+interface BadrFiscalYearRow {
+  id?: string | null;
+  tenant_slug: string;
+  fiscal_year: number;
+  status?: string | null;
+  salary_expense?: unknown;
+  management_fee_percent?: unknown;
+  management_fee_amount?: unknown;
+  net_profit?: unknown;
+}
+
+interface BadrIncomeStatementRow {
+  id?: string | null;
+  tenant_slug: string;
+  fiscal_year: number;
+  statement_type: string;
+  data?: unknown;
+  updated_at?: string | null;
+}
+
+interface BadrCurrentAccountRightRow {
+  id?: string | null;
+  tenant_slug: string;
+  fiscal_year: number;
+  entry_date?: string | null;
+  entry_type?: string | null;
+  description?: string | null;
+  counter_account?: string | null;
+  debit?: unknown;
+  credit?: unknown;
+}
+
+interface BadrAnnualRightsRow {
+  fiscalYear: number;
+  fyStatus: "open" | "closed" | null;
+  hasDuplicateFy: boolean;
+  hasDuplicateInc: boolean;
+  salaryValue: number | null;
+  fySalary: number | null;
+  incSalary: number | null;
+  salarySource: RightFieldSource;
+  salaryConflict: boolean;
+  mgmtFeePercent: number | null;
+  fyMgmtPercent: number | null;
+  incMgmtPercent: number | null;
+  mgmtFeePercentConflict: boolean;
+  mgmtFeeAmount: number | null;
+  fyMgmtAmount: number | null;
+  incMgmtAmount: number | null;
+  mgmtFeeSource: RightFieldSource;
+  mgmtFeeConflict: boolean;
+  incUpdatedAt: string | null;
+}
+
+function parseStoredFiniteNumber(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim().replace(/,/g, "");
+    if (trimmed === "") return null;
+    if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : null;
+  }
+  return null;
+}
+
+function resolveRightField(
+  fyVal: number | null,
+  incVal: number | null
+): { value: number | null; source: RightFieldSource; conflict: boolean } {
+  if (fyVal !== null && incVal !== null) {
+    if (Math.abs(fyVal - incVal) > 0.01) {
+      return { value: fyVal, source: "conflict", conflict: true };
+    }
+    return { value: fyVal, source: "both_match", conflict: false };
+  }
+  if (fyVal !== null) return { value: fyVal, source: "fiscal_years", conflict: false };
+  if (incVal !== null) return { value: incVal, source: "income_statement", conflict: false };
+  return { value: null, source: "missing", conflict: false };
+}
+
+function getRightSourceLabel(source: RightFieldSource): string {
+  switch (source) {
+    case "both_match":
+      return "السنوات المالية وقائمة الدخل (متطابق)";
+    case "fiscal_years":
+      return "partnership_fiscal_years";
+    case "income_statement":
+      return "قائمة الدخل (partnership_financial_statements)";
+    case "conflict":
+      return "تعارض بين الجدولين — يلزم المراجعة";
+    default:
+      return "غير مسجّل";
+  }
+}
+
+function isBadrSalaryLedgerEntry(row: BadrCurrentAccountRightRow): boolean {
+  const entryType = String(row.entry_type || "").trim().toUpperCase();
+  if (entryType === "SALARY") return true;
+  const desc = String(row.description || "").trim();
+  if (!desc) return false;
+  if (/بعد\s+الراتب|قبل\s+الراتب/.test(desc) && !/صرف\s+راتب|قيد\s+راتب|استحقاق\s+راتب|راتب\s+بدر/.test(desc)) {
+    return false;
+  }
+  return /راتب|مرتب|رواتب|مرتبات|\bsalary\b/i.test(desc);
+}
+
+function isBadrBonusLedgerEntry(row: BadrCurrentAccountRightRow): boolean {
+  const entryType = String(row.entry_type || "").trim().toUpperCase();
+  if (entryType === "BONUS" || entryType === "MGMT_FEE" || entryType === "MANAGEMENT_FEE") return true;
+  const desc = String(row.description || "").trim();
+  if (!desc) return false;
+  return /مكافأ|مكافآت|مكافاه|\bbonus\b|management\s+fee/i.test(desc);
+}
+
 export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
   selectedPartnerId: initialSelectedId,
   activeSlug,
@@ -240,12 +362,22 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
   const [saveBlockedByConflict, setSaveBlockedByConflict] = useState<boolean>(false);
   const [savingOwnerKeys, setSavingOwnerKeys] = useState<Record<string, boolean>>({});
 
+  const [badrRightsStatus, setBadrRightsStatus] = useState<BadrRightsLoadStatus>("idle");
+  const [loadedRightsOwnerKey, setLoadedRightsOwnerKey] = useState<string>("");
+  const [badrFyRows, setBadrFyRows] = useState<BadrFiscalYearRow[]>([]);
+  const [badrIncRows, setBadrIncRows] = useState<BadrIncomeStatementRow[]>([]);
+  const [badrPcaeRows, setBadrPcaeRows] = useState<BadrCurrentAccountRightRow[]>([]);
+  const [badrFyError, setBadrFyError] = useState<string | null>(null);
+  const [badrIncError, setBadrIncError] = useState<string | null>(null);
+  const [badrPcaeError, setBadrPcaeError] = useState<string | null>(null);
+
   const activeSlugRef = useRef<string>(cleanSlug);
   const partnersInFlightSlugRef = useRef<string>("");
   const partnersReqIdRef = useRef<number>(0);
   const ledgerInFlightKeyRef = useRef<string>("");
   const ledgerReqIdRef = useRef<number>(0);
   const advancesReqIdRef = useRef<number>(0);
+  const badrRightsReqIdRef = useRef<number>(0);
   const activeOwnerKeyRef = useRef<string>("");
   const savingInFlightKeysRef = useRef<Set<string>>(new Set());
   const bgSaveOutcomeRef = useRef<Map<string, BackgroundSaveOutcome>>(new Map());
@@ -621,6 +753,269 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     }
     void loadShopAdvances(cleanSlug, currentOwnerKey);
   }, [currentOwnerKey, cleanSlug, loadShopAdvances]);
+
+  const loadBadrRights = useCallback(async (targetSlug: string, targetOwnerKey: string, targetPartnerName: string) => {
+    const reqId = ++badrRightsReqIdRef.current;
+    setLoadedRightsOwnerKey("");
+    setBadrFyRows([]);
+    setBadrIncRows([]);
+    setBadrPcaeRows([]);
+    setBadrFyError(null);
+    setBadrIncError(null);
+    setBadrPcaeError(null);
+    setBadrRightsStatus("loading");
+
+    const [fySettled, incSettled, pcaeSettled] = await Promise.allSettled([
+      sharedSupabaseClient
+        .from("partnership_fiscal_years")
+        .select("id, tenant_slug, fiscal_year, status, salary_expense, management_fee_percent, management_fee_amount, net_profit")
+        .eq("tenant_slug", targetSlug)
+        .order("fiscal_year", { ascending: true }),
+      sharedSupabaseClient
+        .from("partnership_financial_statements")
+        .select("id, tenant_slug, fiscal_year, statement_type, data, updated_at")
+        .eq("tenant_slug", targetSlug)
+        .eq("statement_type", "income")
+        .order("fiscal_year", { ascending: true }),
+      sharedSupabaseClient
+        .from("partner_current_account_entries")
+        .select("id, tenant_slug, fiscal_year, entry_date, entry_type, description, counter_account, debit, credit")
+        .eq("tenant_slug", targetSlug)
+        .eq("partner_name", targetPartnerName)
+        .order("entry_date", { ascending: true }),
+    ]);
+
+    if (!isMountedRef.current || badrRightsReqIdRef.current !== reqId || activeOwnerKeyRef.current !== targetOwnerKey) {
+      return;
+    }
+
+    let fyErrMsg: string | null = null;
+    let incErrMsg: string | null = null;
+    let pcaeErrMsg: string | null = null;
+    let nextFy: BadrFiscalYearRow[] = [];
+    let nextInc: BadrIncomeStatementRow[] = [];
+    let nextPcae: BadrCurrentAccountRightRow[] = [];
+
+    if (fySettled.status === "rejected") {
+      fyErrMsg = `تعذر قراءة السنوات المالية: ${fySettled.reason instanceof Error ? fySettled.reason.message : String(fySettled.reason)}`;
+    } else if (fySettled.value.error) {
+      fyErrMsg = formatPartnershipError("تعذر قراءة السنوات المالية (partnership_fiscal_years)", fySettled.value.error);
+    } else if (!Array.isArray(fySettled.value.data)) {
+      fyErrMsg = "استجابة غير متوقعة عند قراءة partnership_fiscal_years.";
+    } else {
+      nextFy = (fySettled.value.data as BadrFiscalYearRow[]).filter(
+        (r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === targetSlug
+      );
+    }
+
+    if (incSettled.status === "rejected") {
+      incErrMsg = `تعذر قراءة قائمة الدخل: ${incSettled.reason instanceof Error ? incSettled.reason.message : String(incSettled.reason)}`;
+    } else if (incSettled.value.error) {
+      incErrMsg = formatPartnershipError("تعذر قراءة قائمة الدخل (partnership_financial_statements)", incSettled.value.error);
+    } else if (!Array.isArray(incSettled.value.data)) {
+      incErrMsg = "استجابة غير متوقعة عند قراءة partnership_financial_statements.";
+    } else {
+      nextInc = (incSettled.value.data as BadrIncomeStatementRow[]).filter(
+        (r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === targetSlug
+      );
+    }
+
+    if (pcaeSettled.status === "rejected") {
+      pcaeErrMsg = `تعذر قراءة حركات جاري الشريك: ${pcaeSettled.reason instanceof Error ? pcaeSettled.reason.message : String(pcaeSettled.reason)}`;
+    } else if (pcaeSettled.value.error) {
+      pcaeErrMsg = formatPartnershipError("تعذر قراءة مكافآت/مرتبات جاري الشريك (partner_current_account_entries)", pcaeSettled.value.error);
+    } else if (!Array.isArray(pcaeSettled.value.data)) {
+      pcaeErrMsg = "استجابة غير متوقعة عند قراءة partner_current_account_entries.";
+    } else {
+      nextPcae = (pcaeSettled.value.data as BadrCurrentAccountRightRow[]).filter(
+        (r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === targetSlug
+      );
+    }
+
+    setLoadedRightsOwnerKey(targetOwnerKey);
+    setBadrFyRows(nextFy);
+    setBadrIncRows(nextInc);
+    setBadrPcaeRows(nextPcae);
+    setBadrFyError(fyErrMsg);
+    setBadrIncError(incErrMsg);
+    setBadrPcaeError(pcaeErrMsg);
+
+    if (fyErrMsg && incErrMsg && pcaeErrMsg) {
+      setBadrRightsStatus("error");
+    } else {
+      setBadrRightsStatus("ready");
+    }
+  }, []);
+
+  useEffect(() => {
+    badrRightsReqIdRef.current += 1;
+    setLoadedRightsOwnerKey("");
+    setBadrFyRows([]);
+    setBadrIncRows([]);
+    setBadrPcaeRows([]);
+    setBadrFyError(null);
+    setBadrIncError(null);
+    setBadrPcaeError(null);
+    if (!currentOwnerKey || !verifiedBadrPartner) {
+      setBadrRightsStatus("idle");
+      return;
+    }
+    void loadBadrRights(cleanSlug, currentOwnerKey, verifiedBadrPartner.name);
+  }, [currentOwnerKey, verifiedBadrPartner, cleanSlug, loadBadrRights]);
+
+  const isBadrRightsSynced = Boolean(
+    currentOwnerKey && verifiedBadrPartner && loadedRightsOwnerKey === currentOwnerKey
+  );
+
+  const {
+    badrAnnualRightsRows,
+    badrSalaryLedgerEntries,
+    badrBonusLedgerEntries,
+    badrRightsSummary,
+  } = useMemo(() => {
+    if (!isBadrRightsSynced || !cleanSlug) {
+      return {
+        badrAnnualRightsRows: [] as BadrAnnualRightsRow[],
+        badrSalaryLedgerEntries: [] as BadrCurrentAccountRightRow[],
+        badrBonusLedgerEntries: [] as BadrCurrentAccountRightRow[],
+        badrRightsSummary: {
+          recordedSalaryYears: 0,
+          totalRecordedSalaries: 0,
+          salaryConflictCount: 0,
+          recordedMgmtFeeYears: 0,
+          totalRecordedMgmtFees: 0,
+          mgmtFeeConflictCount: 0,
+          totalSalaryLedgerNet: 0,
+          totalBonusLedgerNet: 0,
+          anyDuplicateYears: false,
+        },
+      };
+    }
+
+    const fyByYear = new Map<number, BadrFiscalYearRow[]>();
+    for (const r of badrFyRows) {
+      if (!r.tenant_slug || String(r.tenant_slug).trim().toLowerCase() !== cleanSlug) continue;
+      const yr = Number(r.fiscal_year);
+      if (!Number.isInteger(yr) || yr <= 0) continue;
+      const arr = fyByYear.get(yr) || [];
+      arr.push(r);
+      fyByYear.set(yr, arr);
+    }
+
+    const incByYear = new Map<number, BadrIncomeStatementRow[]>();
+    for (const r of badrIncRows) {
+      if (!r.tenant_slug || String(r.tenant_slug).trim().toLowerCase() !== cleanSlug) continue;
+      const yr = Number(r.fiscal_year);
+      if (!Number.isInteger(yr) || yr <= 0) continue;
+      const arr = incByYear.get(yr) || [];
+      arr.push(r);
+      incByYear.set(yr, arr);
+    }
+
+    const allYears = Array.from(new Set<number>([...fyByYear.keys(), ...incByYear.keys()])).sort((a, b) => a - b);
+
+    const rows: BadrAnnualRightsRow[] = [];
+    let recordedSalaryYears = 0;
+    let totalRecordedSalaries = 0;
+    let salaryConflictCount = 0;
+    let recordedMgmtFeeYears = 0;
+    let totalRecordedMgmtFees = 0;
+    let mgmtFeeConflictCount = 0;
+    let anyDuplicateYears = false;
+
+    for (const yr of allYears) {
+      const fyList = fyByYear.get(yr) || [];
+      const incList = incByYear.get(yr) || [];
+      const hasDuplicateFy = fyList.length > 1;
+      const hasDuplicateInc = incList.length > 1;
+      if (hasDuplicateFy || hasDuplicateInc) anyDuplicateYears = true;
+
+      const fy = fyList.length === 1 ? fyList[0] : null;
+      const inc = incList.length === 1 ? incList[0] : null;
+      const incExtracted = extractRawFieldsMap(inc?.data);
+      const incMap = incExtracted.isValidObject ? incExtracted.map : {};
+
+      const fySalary = fy ? parseStoredFiniteNumber(fy.salary_expense) : null;
+      const incSalary = inc ? parseStoredFiniteNumber(incMap.salary_expense) : null;
+      const salaryResolved = resolveRightField(fySalary, incSalary);
+
+      const fyMgmtPercent = fy ? parseStoredFiniteNumber(fy.management_fee_percent) : null;
+      const incMgmtPercent = inc ? parseStoredFiniteNumber(incMap.management_fee_percent) : null;
+      const pctResolved = resolveRightField(fyMgmtPercent, incMgmtPercent);
+
+      const fyMgmtAmount = fy ? parseStoredFiniteNumber(fy.management_fee_amount) : null;
+      const incMgmtAmount = inc ? parseStoredFiniteNumber(incMap.management_fee_amount) : null;
+      const mgmtResolved = resolveRightField(fyMgmtAmount, incMgmtAmount);
+
+      if (!hasDuplicateFy && !hasDuplicateInc) {
+        if (salaryResolved.value !== null) {
+          recordedSalaryYears += 1;
+          totalRecordedSalaries += salaryResolved.value;
+        }
+        if (salaryResolved.conflict) salaryConflictCount += 1;
+
+        if (mgmtResolved.value !== null) {
+          recordedMgmtFeeYears += 1;
+          totalRecordedMgmtFees += mgmtResolved.value;
+        }
+        if (mgmtResolved.conflict) mgmtFeeConflictCount += 1;
+      }
+
+      rows.push({
+        fiscalYear: yr,
+        fyStatus: fy?.status === "closed" ? "closed" : fy?.status === "open" ? "open" : null,
+        hasDuplicateFy,
+        hasDuplicateInc,
+        salaryValue: hasDuplicateFy || hasDuplicateInc ? null : salaryResolved.value,
+        fySalary,
+        incSalary,
+        salarySource: salaryResolved.source,
+        salaryConflict: salaryResolved.conflict,
+        mgmtFeePercent: hasDuplicateFy || hasDuplicateInc ? null : pctResolved.value,
+        fyMgmtPercent,
+        incMgmtPercent,
+        mgmtFeePercentConflict: pctResolved.conflict,
+        mgmtFeeAmount: hasDuplicateFy || hasDuplicateInc ? null : mgmtResolved.value,
+        fyMgmtAmount,
+        incMgmtAmount,
+        mgmtFeeSource: mgmtResolved.source,
+        mgmtFeeConflict: mgmtResolved.conflict,
+        incUpdatedAt: inc?.updated_at ? String(inc.updated_at) : null,
+      });
+    }
+
+    const strictPcae = badrPcaeRows.filter(
+      (r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === cleanSlug
+    );
+    const salaryLedger = strictPcae.filter((r) => isBadrSalaryLedgerEntry(r));
+    const bonusLedger = strictPcae.filter((r) => isBadrBonusLedgerEntry(r));
+
+    const totalSalaryLedgerNet = salaryLedger.reduce(
+      (s, r) => s + (parseStoredFiniteNumber(r.credit) ?? 0) - (parseStoredFiniteNumber(r.debit) ?? 0),
+      0
+    );
+    const totalBonusLedgerNet = bonusLedger.reduce(
+      (s, r) => s + (parseStoredFiniteNumber(r.credit) ?? 0) - (parseStoredFiniteNumber(r.debit) ?? 0),
+      0
+    );
+
+    return {
+      badrAnnualRightsRows: rows,
+      badrSalaryLedgerEntries: salaryLedger,
+      badrBonusLedgerEntries: bonusLedger,
+      badrRightsSummary: {
+        recordedSalaryYears,
+        totalRecordedSalaries,
+        salaryConflictCount,
+        recordedMgmtFeeYears,
+        totalRecordedMgmtFees,
+        mgmtFeeConflictCount,
+        totalSalaryLedgerNet,
+        totalBonusLedgerNet,
+        anyDuplicateYears,
+      },
+    };
+  }, [isBadrRightsSynced, cleanSlug, badrFyRows, badrIncRows, badrPcaeRows]);
 
   const isAdvancesOwnerSynced = Boolean(currentOwnerKey && verifiedBadrPartner && loadedOwnerKey === currentOwnerKey);
   const isSavingCurrentOwner = Boolean(currentOwnerKey && savingOwnerKeys[currentOwnerKey]);
@@ -1029,6 +1424,9 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         void loadPartnerLedger(selectedPartnerName);
       }
     });
+    if (currentOwnerKey && verifiedBadrPartner) {
+      void loadBadrRights(cleanSlug, currentOwnerKey, verifiedBadrPartner.name);
+    }
   };
 
   const handleExportCSV = () => {
@@ -1369,6 +1767,378 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
 
       {verifiedBadrPartner && (
         <section
+          aria-label="مرتبات الشريك بدر"
+          className={`p-4 md:p-5 rounded-xl bg-[#112240] shadow-lg shadow-black/20 space-y-4 border ${
+            badrRightsStatus === "error" || (badrFyError && badrIncError)
+              ? "border-rose-500/60"
+              : badrFyError || badrIncError || badrRightsSummary.salaryConflictCount > 0 || badrRightsSummary.anyDuplicateYears
+              ? "border-amber-500/60"
+              : "border-emerald-500/45"
+          }`}
+        >
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm md:text-base font-black text-white flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>مرتبات الشريك بدر</span>
+                </h3>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold">
+                  مستقل · قراءة فقط من Supabase
+                </span>
+                {isBadrRightsSynced && badrRightsSummary.salaryConflictCount > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[10px] font-bold">
+                    يوجد تعارض بين الجدولين ({badrRightsSummary.salaryConflictCount})
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed flex items-start gap-1.5">
+                <Info className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                <span>مرتبات الشريك المدير السنوية المسجّلة فعلياً في قاعدة البيانات (partnership_fiscal_years / قائمة الدخل) — معروضة بشكل مستقل دون دمجها مع المكافآت أو «مقدمات على المحل» أو الرصيد التراكمي، ودون أي قيم افتراضية عند غياب السجل.</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadBadrRights(cleanSlug, currentOwnerKey, verifiedBadrPartner.name)}
+              disabled={badrRightsStatus === "loading"}
+              className="min-h-[36px] px-3 rounded-lg text-xs font-bold text-slate-200 bg-[#0A192F] border border-[#1E3A8A]/60 hover:bg-[#1E3A8A]/60 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${badrRightsStatus === "loading" || !isBadrRightsSynced ? "animate-spin" : ""}`} />
+              <span>إعادة تحميل المرتبات</span>
+            </button>
+          </div>
+
+          {(badrFyError || badrIncError) && (
+            <div role="alert" className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/60 text-rose-100 text-xs space-y-1">
+              {badrFyError && <div className="flex items-start gap-2"><AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" /><span>{badrFyError}</span></div>}
+              {badrIncError && <div className="flex items-start gap-2"><AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" /><span>{badrIncError}</span></div>}
+            </div>
+          )}
+
+          {!isBadrRightsSynced || badrRightsStatus === "loading" ? (
+            <div className="p-5 rounded-lg bg-[#0A192F]/70 border border-[#1E3A8A]/40 text-center text-xs text-slate-400">
+              جاري تحميل مرتبات الشريك بدر من قاعدة البيانات...
+            </div>
+          ) : badrRightsStatus === "error" || (badrFyError && badrIncError) ? (
+            <div className="p-4 rounded-lg bg-[#0A192F]/70 border border-rose-500/40 text-center text-xs text-rose-200">
+              تعذرت قراءة مصادر المرتبات — لم تُعرض أو تُحسب أي قيم افتراضية.
+            </div>
+          ) : badrAnnualRightsRows.length === 0 && badrSalaryLedgerEntries.length === 0 ? (
+            <div className="p-4 rounded-lg bg-[#0A192F]/70 border border-[#1E3A8A]/40 text-center text-xs text-slate-300">
+              {badrFyError || badrIncError || badrPcaeError
+                ? "لا توجد سجلات مرتبات في المصادر التي نجحت قراءتها — تعذرت قراءة مصدر آخر، لذلك لا يُجزم بعدم وجود سجلات."
+                : `لا توجد سجلات مرتبات مسجّلة لبدر في قاعدة البيانات لهذه المنشأة (${cleanSlug}).`}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {badrAnnualRightsRows.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-[#1E3A8A]/50 bg-[#0A192F]/70">
+                  <table className="w-full text-right text-xs min-w-[640px]">
+                    <thead className="bg-[#0A192F] text-emerald-300 border-b border-[#1E3A8A]/60">
+                      <tr>
+                        <th className="py-2.5 px-3 whitespace-nowrap">السنة المالية</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">حالة السنة</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">الراتب المسجّل (ر.ي)</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">مصدر البيانات</th>
+                        <th className="py-2.5 px-3">ملاحظات التحقق</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1E3A8A]/30 text-slate-200">
+                      {badrAnnualRightsRows.map((row) => (
+                        <tr key={`sal-${row.fiscalYear}`} className="hover:bg-[#1E3A8A]/20">
+                          <td className="py-2.5 px-3 font-mono font-bold text-[#C9A227] whitespace-nowrap">{row.fiscalYear}</td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {row.fyStatus === "closed" ? (
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold">مقفلة</span>
+                            ) : row.fyStatus === "open" ? (
+                              <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/35 text-[10px] font-bold">مفتوحة</span>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">غير محدد</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums font-black text-emerald-400 whitespace-nowrap">
+                            {row.hasDuplicateFy || row.hasDuplicateInc
+                              ? "مكرر — يلزم المراجعة"
+                              : row.salaryValue !== null
+                              ? `${formatYER(row.salaryValue)} ر.ي`
+                              : <span className="text-slate-400 font-normal">غير مسجّل</span>}
+                          </td>
+                          <td className="py-2.5 px-3 text-[11px] text-slate-300">
+                            {row.hasDuplicateFy || row.hasDuplicateInc ? "تكرار في السجلات" : getRightSourceLabel(row.salarySource)}
+                          </td>
+                          <td className="py-2.5 px-3 text-[11px]">
+                            {row.hasDuplicateFy || row.hasDuplicateInc ? (
+                              <span className="text-rose-300">رُصد أكثر من سجل لنفس السنة المالية؛ أُوقف الجمع لهذه السنة.</span>
+                            ) : row.salaryConflict ? (
+                              <span className="text-amber-300 font-mono">
+                                السنوات المالية: {row.fySalary !== null ? formatYER(row.fySalary) : "—"} | قائمة الدخل: {row.incSalary !== null ? formatYER(row.incSalary) : "—"}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="bg-[#0A192F] border-t border-emerald-500/40 font-black">
+                      <tr>
+                        <td colSpan={2} className="py-2.5 px-3 text-slate-200">
+                          إجمالي المرتبات المسجّلة ({badrRightsSummary.recordedSalaryYears} سنة)
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-emerald-400 whitespace-nowrap">
+                          {badrRightsSummary.recordedSalaryYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedSalaries)} ر.ي` : "—"}
+                        </td>
+                        <td colSpan={2} className="py-2.5 px-3 text-[10px] font-normal text-slate-400">
+                          يجمع السنوات المسجّلة بدون تكرار فقط — غير مضاف لرصيد الملكية أو المقدمات.
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+
+              {badrPcaeError && (
+                <div className="p-2.5 rounded-lg bg-amber-950/40 border border-amber-500/40 text-amber-200 text-[11px] flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <span>تعذر فحص قيود الرواتب في جاري الشريك: {badrPcaeError}</span>
+                </div>
+              )}
+
+              {badrSalaryLedgerEntries.length > 0 && (
+                <div className="p-3 rounded-lg bg-[#0A192F]/70 border border-emerald-500/30 space-y-2">
+                  <div className="text-[11px] font-bold text-emerald-300">
+                    قيود رواتب مسجّلة في جاري الشريك (partner_current_account_entries — للعرض المستقل دون دمج مع الجدول أعلاه):
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-[11px] min-w-[540px]">
+                      <thead className="text-slate-400 border-b border-[#1E3A8A]/40">
+                        <tr>
+                          <th className="py-1.5 px-2">التاريخ</th>
+                          <th className="py-1.5 px-2">السنة</th>
+                          <th className="py-1.5 px-2">البيان</th>
+                          <th className="py-1.5 px-2">دائن (له)</th>
+                          <th className="py-1.5 px-2">مدين (عليه)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1E3A8A]/25 text-slate-200">
+                        {badrSalaryLedgerEntries.map((r, i) => (
+                          <tr key={r.id || `sl-${i}`}>
+                            <td className="py-1.5 px-2 font-mono whitespace-nowrap">{r.entry_date || "—"}</td>
+                            <td className="py-1.5 px-2 font-mono whitespace-nowrap">{r.fiscal_year}</td>
+                            <td className="py-1.5 px-2">{r.description || "—"}</td>
+                            <td className="py-1.5 px-2 font-mono text-emerald-400 whitespace-nowrap">{parseStoredFiniteNumber(r.credit) ? formatYER(parseStoredFiniteNumber(r.credit) as number) : "—"}</td>
+                            <td className="py-1.5 px-2 font-mono text-rose-400 whitespace-nowrap">{parseStoredFiniteNumber(r.debit) ? formatYER(parseStoredFiniteNumber(r.debit) as number) : "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="border-t border-[#1E3A8A]/50 font-bold">
+                        <tr>
+                          <td colSpan={3} className="py-1.5 px-2 text-slate-300">صافي قيود الرواتب في جاري الشريك</td>
+                          <td colSpan={2} className="py-1.5 px-2 font-mono text-emerald-400 whitespace-nowrap">{formatYER(badrRightsSummary.totalSalaryLedgerNet)} ر.ي</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {verifiedBadrPartner && (
+        <section
+          aria-label="مكافآت الشريك بدر"
+          className={`p-4 md:p-5 rounded-xl bg-[#112240] shadow-lg shadow-black/20 space-y-4 border ${
+            badrRightsStatus === "error" || (badrFyError && badrIncError)
+              ? "border-rose-500/60"
+              : badrFyError || badrIncError || badrRightsSummary.mgmtFeeConflictCount > 0 || badrRightsSummary.anyDuplicateYears
+              ? "border-amber-500/60"
+              : "border-sky-500/45"
+          }`}
+        >
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm md:text-base font-black text-white flex items-center gap-2">
+                  <Award className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span>مكافآت الشريك بدر</span>
+                </h3>
+                <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 text-[10px] font-bold">
+                  مستقل · قراءة فقط من Supabase
+                </span>
+                {isBadrRightsSynced && badrRightsSummary.mgmtFeeConflictCount > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[10px] font-bold">
+                    يوجد تعارض بين الجدولين ({badrRightsSummary.mgmtFeeConflictCount})
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed flex items-start gap-1.5">
+                <Info className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+                <span>مكافأة الإدارة السنوية (10% أو النسبة المحفوظة) وأي مكافآت مسجّلة في جاري الشريك (مثل مكافأة إدارة الشهرة إن وجدت) — معروضة بشكل مستقل دون دمجها مع المرتبات أو «مقدمات على المحل» أو الرصيد التراكمي، ودون أي قيم افتراضية عند غياب السجل.</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadBadrRights(cleanSlug, currentOwnerKey, verifiedBadrPartner.name)}
+              disabled={badrRightsStatus === "loading"}
+              className="min-h-[36px] px-3 rounded-lg text-xs font-bold text-slate-200 bg-[#0A192F] border border-[#1E3A8A]/60 hover:bg-[#1E3A8A]/60 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${badrRightsStatus === "loading" || !isBadrRightsSynced ? "animate-spin" : ""}`} />
+              <span>إعادة تحميل المكافآت</span>
+            </button>
+          </div>
+
+          {(badrFyError || badrIncError) && (
+            <div role="alert" className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/60 text-rose-100 text-xs space-y-1">
+              {badrFyError && <div className="flex items-start gap-2"><AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" /><span>{badrFyError}</span></div>}
+              {badrIncError && <div className="flex items-start gap-2"><AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" /><span>{badrIncError}</span></div>}
+            </div>
+          )}
+
+          {!isBadrRightsSynced || badrRightsStatus === "loading" ? (
+            <div className="p-5 rounded-lg bg-[#0A192F]/70 border border-[#1E3A8A]/40 text-center text-xs text-slate-400">
+              جاري تحميل مكافآت الشريك بدر من قاعدة البيانات...
+            </div>
+          ) : badrRightsStatus === "error" || (badrFyError && badrIncError) ? (
+            <div className="p-4 rounded-lg bg-[#0A192F]/70 border border-rose-500/40 text-center text-xs text-rose-200">
+              تعذرت قراءة مصادر المكافآت — لم تُعرض أو تُحسب أي قيم افتراضية.
+            </div>
+          ) : badrAnnualRightsRows.length === 0 && badrBonusLedgerEntries.length === 0 ? (
+            <div className="p-4 rounded-lg bg-[#0A192F]/70 border border-[#1E3A8A]/40 text-center text-xs text-slate-300">
+              {badrFyError || badrIncError || badrPcaeError
+                ? "لا توجد سجلات مكافآت في المصادر التي نجحت قراءتها — تعذرت قراءة مصدر آخر، لذلك لا يُجزم بعدم وجود سجلات."
+                : `لا توجد سجلات مكافآت إدارة أو مكافآت مسجّلة لبدر في قاعدة البيانات لهذه المنشأة (${cleanSlug}).`}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {badrAnnualRightsRows.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-[#1E3A8A]/50 bg-[#0A192F]/70">
+                  <table className="w-full text-right text-xs min-w-[680px]">
+                    <thead className="bg-[#0A192F] text-sky-300 border-b border-[#1E3A8A]/60">
+                      <tr>
+                        <th className="py-2.5 px-3 whitespace-nowrap">السنة المالية</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">حالة السنة</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">النسبة المسجّلة</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">مبلغ مكافأة الإدارة (ر.ي)</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">مصدر البيانات</th>
+                        <th className="py-2.5 px-3">ملاحظات التحقق</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1E3A8A]/30 text-slate-200">
+                      {badrAnnualRightsRows.map((row) => (
+                        <tr key={`bon-${row.fiscalYear}`} className="hover:bg-[#1E3A8A]/20">
+                          <td className="py-2.5 px-3 font-mono font-bold text-[#C9A227] whitespace-nowrap">{row.fiscalYear}</td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {row.fyStatus === "closed" ? (
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold">مقفلة</span>
+                            ) : row.fyStatus === "open" ? (
+                              <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/35 text-[10px] font-bold">مفتوحة</span>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">غير محدد</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">
+                            {row.hasDuplicateFy || row.hasDuplicateInc
+                              ? "—"
+                              : row.mgmtFeePercent !== null
+                              ? `${row.mgmtFeePercent}%`
+                              : <span className="text-slate-400">غير مسجّل</span>}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums font-black text-sky-300 whitespace-nowrap">
+                            {row.hasDuplicateFy || row.hasDuplicateInc
+                              ? "مكرر — يلزم المراجعة"
+                              : row.mgmtFeeAmount !== null
+                              ? `${formatYER(row.mgmtFeeAmount)} ر.ي`
+                              : <span className="text-slate-400 font-normal">غير مسجّل</span>}
+                          </td>
+                          <td className="py-2.5 px-3 text-[11px] text-slate-300">
+                            {row.hasDuplicateFy || row.hasDuplicateInc ? "تكرار في السجلات" : getRightSourceLabel(row.mgmtFeeSource)}
+                          </td>
+                          <td className="py-2.5 px-3 text-[11px]">
+                            {row.hasDuplicateFy || row.hasDuplicateInc ? (
+                              <span className="text-rose-300">رُصد أكثر من سجل لنفس السنة المالية؛ أُوقف الجمع لهذه السنة.</span>
+                            ) : row.mgmtFeeConflict || row.mgmtFeePercentConflict ? (
+                              <span className="text-amber-300 font-mono">
+                                {row.mgmtFeeConflict ? `السنوات المالية: ${row.fyMgmtAmount !== null ? formatYER(row.fyMgmtAmount) : "—"} | قائمة الدخل: ${row.incMgmtAmount !== null ? formatYER(row.incMgmtAmount) : "—"}` : ""}
+                                {row.mgmtFeeConflict && row.mgmtFeePercentConflict ? " · " : ""}
+                                {row.mgmtFeePercentConflict ? `النسبة (${row.fyMgmtPercent ?? "—"}% مقابل ${row.incMgmtPercent ?? "—"}%)` : ""}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="bg-[#0A192F] border-t border-sky-500/40 font-black">
+                      <tr>
+                        <td colSpan={3} className="py-2.5 px-3 text-slate-200">
+                          إجمالي مكافأة الإدارة السنوية المسجّلة ({badrRightsSummary.recordedMgmtFeeYears} سنة)
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-sky-300 whitespace-nowrap">
+                          {badrRightsSummary.recordedMgmtFeeYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedMgmtFees)} ر.ي` : "—"}
+                        </td>
+                        <td colSpan={2} className="py-2.5 px-3 text-[10px] font-normal text-slate-400">
+                          يجمع السنوات المسجّلة بدون تكرار فقط — غير مضاف لرصيد الملكية أو المرتبات أو المقدمات.
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+
+              {badrPcaeError && (
+                <div className="p-2.5 rounded-lg bg-amber-950/40 border border-amber-500/40 text-amber-200 text-[11px] flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <span>تعذر فحص قيود المكافآت في جاري الشريك: {badrPcaeError}</span>
+                </div>
+              )}
+
+              {badrBonusLedgerEntries.length > 0 && (
+                <div className="p-3 rounded-lg bg-[#0A192F]/70 border border-sky-500/30 space-y-2">
+                  <div className="text-[11px] font-bold text-sky-300">
+                    مكافآت مسجّلة في جاري الشريك (partner_current_account_entries — للعرض المستقل دون دمج مع مكافأة الإدارة السنوية أعلاه):
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-[11px] min-w-[540px]">
+                      <thead className="text-slate-400 border-b border-[#1E3A8A]/40">
+                        <tr>
+                          <th className="py-1.5 px-2">التاريخ</th>
+                          <th className="py-1.5 px-2">السنة</th>
+                          <th className="py-1.5 px-2">البيان</th>
+                          <th className="py-1.5 px-2">دائن (له)</th>
+                          <th className="py-1.5 px-2">مدين (عليه)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1E3A8A]/25 text-slate-200">
+                        {badrBonusLedgerEntries.map((r, i) => (
+                          <tr key={r.id || `bn-${i}`}>
+                            <td className="py-1.5 px-2 font-mono whitespace-nowrap">{r.entry_date || "—"}</td>
+                            <td className="py-1.5 px-2 font-mono whitespace-nowrap">{r.fiscal_year}</td>
+                            <td className="py-1.5 px-2">{r.description || "—"}</td>
+                            <td className="py-1.5 px-2 font-mono text-emerald-400 whitespace-nowrap">{parseStoredFiniteNumber(r.credit) ? formatYER(parseStoredFiniteNumber(r.credit) as number) : "—"}</td>
+                            <td className="py-1.5 px-2 font-mono text-rose-400 whitespace-nowrap">{parseStoredFiniteNumber(r.debit) ? formatYER(parseStoredFiniteNumber(r.debit) as number) : "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="border-t border-[#1E3A8A]/50 font-bold">
+                        <tr>
+                          <td colSpan={3} className="py-1.5 px-2 text-slate-300">صافي قيود المكافآت في جاري الشريك</td>
+                          <td colSpan={2} className="py-1.5 px-2 font-mono text-sky-300 whitespace-nowrap">{formatYER(badrRightsSummary.totalBonusLedgerNet)} ر.ي</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {verifiedBadrPartner && (
+        <section
           aria-label="مقدمات على المحل"
           className={`p-4 md:p-5 rounded-xl bg-[#112240] shadow-lg shadow-black/20 space-y-4 border ${
             advancesStatus === "error" || saveBlockedByConflict || (advancesStatus === "found" && (shopAdvancesVersion === null || !shopAdvancesDocId))
@@ -1672,6 +2442,154 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                 <strong>تنبيه:</strong> يوجد دين مستقل على الشراكة بقيمة{" "}
                 <strong className="font-mono">{formatYER(totalLoanAmount)} ر.ي</strong>{" "}
                 (قرض شريك — غير مضاف لرصيد الملكية أدناه).
+              </div>
+            )}
+
+            {verifiedBadrPartner && (
+              <div className="mb-4 p-3 rounded-lg border border-emerald-500 bg-emerald-50 text-xs text-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <strong className="text-xs font-black text-emerald-900">مرتبات الشريك بدر (مستقلة — خارج رصيد الملكية والرصيد التراكمي)</strong>
+                  <span className="text-[10px] font-bold text-emerald-800">
+                    {!isBadrRightsSynced || badrRightsStatus === "loading" || badrRightsStatus === "idle"
+                      ? "جاري القراءة — لم تُطبع أرقام"
+                      : badrRightsStatus === "error" || (badrFyError && badrIncError)
+                      ? "تعذرت القراءة — لم تُطبع أرقام"
+                      : `${badrRightsSummary.recordedSalaryYears} سنة مسجّلة`}
+                  </span>
+                </div>
+                {!isBadrRightsSynced || badrRightsStatus === "loading" || badrRightsStatus === "idle" ? (
+                  <p className="text-[11px]">جاري تحميل مرتبات الشريك بدر — لم تُدرج أي أرقام غير مؤكدة.</p>
+                ) : badrRightsStatus === "error" || (badrFyError && badrIncError) ? (
+                  <p className="text-[11px] text-rose-800">تعذرت قراءة مصادر المرتبات من قاعدة البيانات — لم تُطبع أي قيم افتراضية.</p>
+                ) : badrAnnualRightsRows.length === 0 && badrSalaryLedgerEntries.length === 0 ? (
+                  <p className="text-[11px] text-slate-700">
+                    {badrFyError || badrIncError || badrPcaeError
+                      ? "لا توجد سجلات مرتبات في المصادر التي نجحت قراءتها — يُرجى مراجعة خطأ القراءة قبل الجزم بعدم وجود سجلات."
+                      : "لا توجد سجلات مرتبات مسجّلة لبدر في قاعدة البيانات لهذه المنشأة."}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(badrFyError || badrIncError) && (
+                      <p className="text-[10px] font-bold text-rose-800">تحذير: تعذرت قراءة أحد المصدرين ({[badrFyError ? "partnership_fiscal_years" : "", badrIncError ? "قائمة الدخل" : ""].filter(Boolean).join("، ")}).</p>
+                    )}
+                    {badrAnnualRightsRows.length > 0 && (
+                      <table className="w-full border-collapse border border-emerald-300 text-center text-[10px] md:text-xs bg-white">
+                        <thead className="bg-emerald-100 font-bold">
+                          <tr>
+                            <th className="border border-emerald-300 p-1">السنة</th>
+                            <th className="border border-emerald-300 p-1">الحالة</th>
+                            <th className="border border-emerald-300 p-1">الراتب المسجّل (ر.ي)</th>
+                            <th className="border border-emerald-300 p-1">المصدر / التحقق</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {badrAnnualRightsRows.map((row) => (
+                            <tr key={`psal-${row.fiscalYear}`}>
+                              <td className="border border-emerald-300 p-1 font-mono font-bold">{row.fiscalYear}</td>
+                              <td className="border border-emerald-300 p-1">{row.fyStatus === "closed" ? "مقفلة" : row.fyStatus === "open" ? "مفتوحة" : "غير محدد"}</td>
+                              <td className="border border-emerald-300 p-1 font-mono font-bold">
+                                {row.hasDuplicateFy || row.hasDuplicateInc ? "مكرر — لم يُجمع" : row.salaryValue !== null ? formatYER(row.salaryValue) : "غير مسجّل"}
+                              </td>
+                              <td className="border border-emerald-300 p-1 text-[10px]">
+                                {row.hasDuplicateFy || row.hasDuplicateInc
+                                  ? "تكرار في السجلات"
+                                  : row.salaryConflict
+                                  ? `تعارض (FY: ${row.fySalary !== null ? formatYER(row.fySalary) : "—"} / الدخل: ${row.incSalary !== null ? formatYER(row.incSalary) : "—"})`
+                                  : getRightSourceLabel(row.salarySource)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-emerald-50 font-black">
+                          <tr>
+                            <td colSpan={2} className="border border-emerald-300 p-1 text-right pr-2">إجمالي المرتبات المسجّلة ({badrRightsSummary.recordedSalaryYears} سنة)</td>
+                            <td className="border border-emerald-300 p-1 font-mono">{badrRightsSummary.recordedSalaryYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedSalaries)} ر.ي` : "—"}</td>
+                            <td className="border border-emerald-300 p-1 text-[10px] font-normal">خارج رصيد الملكية والمقدمات</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    )}
+                    {badrSalaryLedgerEntries.length > 0 && (
+                      <p className="text-[10px] text-slate-700 font-mono">
+                        قيود رواتب إضافية مسجّلة في جاري الشريك ({badrSalaryLedgerEntries.length} قيد — صافي: {formatYER(badrRightsSummary.totalSalaryLedgerNet)} ر.ي — لم تُدمج مع الجدول أعلاه).
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {verifiedBadrPartner && (
+              <div className="mb-4 p-3 rounded-lg border border-sky-500 bg-sky-50 text-xs text-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <strong className="text-xs font-black text-sky-900">مكافآت الشريك بدر (مستقلة — خارج رصيد الملكية والرصيد التراكمي)</strong>
+                  <span className="text-[10px] font-bold text-sky-800">
+                    {!isBadrRightsSynced || badrRightsStatus === "loading" || badrRightsStatus === "idle"
+                      ? "جاري القراءة — لم تُطبع أرقام"
+                      : badrRightsStatus === "error" || (badrFyError && badrIncError)
+                      ? "تعذرت القراءة — لم تُطبع أرقام"
+                      : `${badrRightsSummary.recordedMgmtFeeYears} سنة مسجّلة`}
+                  </span>
+                </div>
+                {!isBadrRightsSynced || badrRightsStatus === "loading" || badrRightsStatus === "idle" ? (
+                  <p className="text-[11px]">جاري تحميل مكافآت الشريك بدر — لم تُدرج أي أرقام غير مؤكدة.</p>
+                ) : badrRightsStatus === "error" || (badrFyError && badrIncError) ? (
+                  <p className="text-[11px] text-rose-800">تعذرت قراءة مصادر المكافآت من قاعدة البيانات — لم تُطبع أي قيم افتراضية.</p>
+                ) : badrAnnualRightsRows.length === 0 && badrBonusLedgerEntries.length === 0 ? (
+                  <p className="text-[11px] text-slate-700">
+                    {badrFyError || badrIncError || badrPcaeError
+                      ? "لا توجد سجلات مكافآت في المصادر التي نجحت قراءتها — يُرجى مراجعة خطأ القراءة قبل الجزم بعدم وجود سجلات."
+                      : "لا توجد سجلات مكافآت إدارة أو مكافآت مسجّلة لبدر في قاعدة البيانات لهذه المنشأة."}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(badrFyError || badrIncError) && (
+                      <p className="text-[10px] font-bold text-rose-800">تحذير: تعذرت قراءة أحد المصدرين ({[badrFyError ? "partnership_fiscal_years" : "", badrIncError ? "قائمة الدخل" : ""].filter(Boolean).join("، ")}).</p>
+                    )}
+                    {badrAnnualRightsRows.length > 0 && (
+                      <table className="w-full border-collapse border border-sky-300 text-center text-[10px] md:text-xs bg-white">
+                        <thead className="bg-sky-100 font-bold">
+                          <tr>
+                            <th className="border border-sky-300 p-1">السنة</th>
+                            <th className="border border-sky-300 p-1">النسبة</th>
+                            <th className="border border-sky-300 p-1">مكافأة الإدارة (ر.ي)</th>
+                            <th className="border border-sky-300 p-1">المصدر / التحقق</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {badrAnnualRightsRows.map((row) => (
+                            <tr key={`pbon-${row.fiscalYear}`}>
+                              <td className="border border-sky-300 p-1 font-mono font-bold">{row.fiscalYear}</td>
+                              <td className="border border-sky-300 p-1 font-mono">{row.hasDuplicateFy || row.hasDuplicateInc ? "—" : row.mgmtFeePercent !== null ? `${row.mgmtFeePercent}%` : "غير مسجّل"}</td>
+                              <td className="border border-sky-300 p-1 font-mono font-bold">
+                                {row.hasDuplicateFy || row.hasDuplicateInc ? "مكرر — لم يُجمع" : row.mgmtFeeAmount !== null ? formatYER(row.mgmtFeeAmount) : "غير مسجّل"}
+                              </td>
+                              <td className="border border-sky-300 p-1 text-[10px]">
+                                {row.hasDuplicateFy || row.hasDuplicateInc
+                                  ? "تكرار في السجلات"
+                                  : row.mgmtFeeConflict
+                                  ? `تعارض (FY: ${row.fyMgmtAmount !== null ? formatYER(row.fyMgmtAmount) : "—"} / الدخل: ${row.incMgmtAmount !== null ? formatYER(row.incMgmtAmount) : "—"})`
+                                  : getRightSourceLabel(row.mgmtFeeSource)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-sky-50 font-black">
+                          <tr>
+                            <td colSpan={2} className="border border-sky-300 p-1 text-right pr-2">إجمالي مكافأة الإدارة المسجّلة ({badrRightsSummary.recordedMgmtFeeYears} سنة)</td>
+                            <td className="border border-sky-300 p-1 font-mono">{badrRightsSummary.recordedMgmtFeeYears > 0 ? `${formatYER(badrRightsSummary.totalRecordedMgmtFees)} ر.ي` : "—"}</td>
+                            <td className="border border-sky-300 p-1 text-[10px] font-normal">خارج رصيد الملكية والمرتبات والمقدمات</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    )}
+                    {badrBonusLedgerEntries.length > 0 && (
+                      <p className="text-[10px] text-slate-700 font-mono">
+                        مكافآت إضافية مسجّلة في جاري الشريك ({badrBonusLedgerEntries.length} قيد — صافي: {formatYER(badrRightsSummary.totalBonusLedgerNet)} ر.ي — لم تُدمج مع الجدول أعلاه).
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
