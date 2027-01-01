@@ -263,10 +263,10 @@ export const PartnershipPartnersSummaryView: React.FC<
       <div className="bg-[#112240] border border-[#1E3A8A]/60 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-base md:text-lg font-black text-white">
-            أرصدة الشركاء والملخص التراكمي (2022–2026)
+            أرصدة الشركاء
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            إجمالي الأسهم الفعّالة:{" "}
+            الملخص التراكمي (2022–2026) · إجمالي الأسهم الفعّالة:{" "}
             <strong className="font-mono tabular-nums text-[#C9A227]">
               {effectiveTotalShares} سهم
             </strong>{" "}

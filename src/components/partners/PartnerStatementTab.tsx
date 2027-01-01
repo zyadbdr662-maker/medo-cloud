@@ -661,7 +661,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             لا يوجد شركاء مسجلون لهذه المنشأة ({cleanSlug})
           </h3>
           <p className="text-xs text-slate-400">
-            أضف الشركاء في تبويب «دليل الشركاء» لتظهر كشوفات حساباتهم هنا مباشرةً من Supabase.
+            أضف الشركاء في تبويب «دليل الشركاء» لتظهر كشوف حساب الشركاء هنا مباشرةً من Supabase.
           </p>
           <button
             type="button"

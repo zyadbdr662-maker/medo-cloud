@@ -315,7 +315,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
         };
       }
 
-      if (bsStmt || incStmt || fyRow) {
+      if (bsStmt || incStmt) {
         const bs = (bsStmt?.data || {}) as Record<string, any>;
         const inc = (incStmt?.data || {}) as Record<string, any>;
 
@@ -377,7 +377,6 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
 
       return {
         ...DEFAULT_EMPTY_YEAR(year),
-        capital: cumulativeEquityCapital,
       };
     },
     [fiscalYears, dbStatements, cumulativeEquityCapital]
@@ -399,11 +398,12 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
   );
 
   const computedNetProfit = useMemo(() => {
+    if (!draftState.hasDbStatement && !isEditing) return 0;
     if (draftState.expenses.length > 0 || draftState.totalRevenue > 0) {
       return draftState.totalRevenue - totalExpenses;
     }
-    return draftState.netProfitOverride ?? safeNum(selectedFiscalYearRow?.net_profit);
-  }, [draftState, totalExpenses, selectedFiscalYearRow]);
+    return draftState.netProfitOverride ?? 0;
+  }, [draftState, totalExpenses, isEditing]);
 
   const totalLiabilities = draftState.payables + draftState.otherLiabilities;
   const calculatedEquity =
@@ -416,7 +416,11 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
     draftState.fixedAssets +
     draftState.otherAssets;
   const displayTotalAssets =
-    itemizedAssetsSum > 0 ? itemizedAssetsSum : totalLiabilities + calculatedEquity;
+    !draftState.hasDbStatement && !isEditing
+      ? 0
+      : itemizedAssetsSum > 0
+        ? itemizedAssetsSum
+        : totalLiabilities + calculatedEquity;
 
   const handleSaveToSupabase = async () => {
     if (saving) return;
@@ -467,7 +471,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
           .maybeSingle();
 
         if (selErr) {
-          throw new Error(formatPartnershipError("تعذر حفظ الموقف المالي", error));
+          throw new Error(formatPartnershipError("تعذر حفظ المركز المالي", error));
         }
         if (existing?.id) {
           const upd = await sharedSupabaseClient
@@ -476,14 +480,14 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
             .eq("tenant_slug", cleanSlug)
             .eq("id", existing.id);
           if (upd.error) {
-            throw new Error(formatPartnershipError("تعذر تحديث الموقف المالي", upd.error));
+            throw new Error(formatPartnershipError("تعذر تحديث المركز المالي", upd.error));
           }
         } else {
           const ins = await sharedSupabaseClient
             .from("partnership_financial_statements")
             .insert(record);
           if (ins.error) {
-            throw new Error(formatPartnershipError("تعذر إدراج الموقف المالي", ins.error));
+            throw new Error(formatPartnershipError("تعذر إدراج المركز المالي", ins.error));
           }
         }
       }
@@ -505,7 +509,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
       } catch {
         // ignore audio errors
       }
-      setNoticeMessage(`تم حفظ الموقف المالي للسنة ${selectedYear} في Supabase بنجاح.`);
+      setNoticeMessage(`تم حفظ المركز المالي للسنة ${selectedYear} في Supabase بنجاح.`);
       setIsEditing(false);
       await loadFromSupabase();
     } catch (err) {
@@ -562,7 +566,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
       period: `${selectedYear}-12`,
       type: "ADJUSTMENT",
       currency: "YER_SANAA",
-      description: `ترحيل وإقفال الموقف المالي لسنة ${selectedYear} (${cleanSlug})`,
+      description: `ترحيل وإقفال المركز المالي لسنة ${selectedYear} (${cleanSlug})`,
       lines: [
         {
           id: `l-1-${Date.now()}`,
@@ -631,7 +635,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
 
   const shareText = useMemo(
     () =>
-      `الموقف المالي — ${companyName}\nالسنة المالية: ${selectedYear}\n\n- الإيرادات: ${formatYER(
+      `المركز المالي — ${companyName}\nالسنة المالية: ${selectedYear}\n\n- الإيرادات: ${formatYER(
         draftState.totalRevenue
       )} ر.ي\n- المصروفات: ${formatYER(totalExpenses)} ر.ي\n- صافي الربح: ${formatYER(
         computedNetProfit
@@ -664,11 +668,11 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
       ["حقوق الملكية", calculatedEquity],
     ];
     downloadPartnershipCsv(
-      `الموقف_المالي_${selectedYear}_${cleanSlug}.csv`,
+      `المركز_المالي_${selectedYear}_${cleanSlug}.csv`,
       ["البند", "المبلغ (ر.ي)"],
       rows
     );
-    setNoticeMessage(`تم تصدير الموقف المالي لسنة ${selectedYear} بصيغة CSV.`);
+    setNoticeMessage(`تم تصدير المركز المالي لسنة ${selectedYear} بصيغة CSV.`);
   };
 
   return (
@@ -682,7 +686,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
           <div className="flex items-start gap-2.5 text-xs leading-relaxed">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <div>
-              <strong className="block text-rose-300 mb-0.5">خطأ في بيانات الموقف المالي</strong>
+              <strong className="block text-rose-300 mb-0.5">خطأ في بيانات المركز المالي</strong>
               <span>{errorMessage}</span>
             </div>
           </div>
@@ -720,7 +724,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
         <div>
           <h2 className="text-xl font-black text-white flex items-center gap-3">
             <FileText className="w-7 h-7 text-[#C9A227] shrink-0" />
-            <span>الموقف المالي والقوائم الختامية</span>
+            <span>المركز المالي التفصيلي والقوائم الختامية</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1.5">
             قراءة مباشرة من Supabase ({cleanSlug}) — المصدر: {draftState.sourceLabel}
@@ -887,7 +891,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
           </a>
           <a
             href={`mailto:?subject=${encodeURIComponent(
-              `الموقف المالي ${selectedYear} — ${companyName}`
+              `المركز المالي ${selectedYear} — ${companyName}`
             )}&body=${encodeURIComponent(shareText)}`}
             title="بريد إلكتروني"
             className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center bg-[#0A192F] border border-[#1E3A8A]/50 text-rose-400 hover:bg-rose-600 hover:text-white rounded-lg transition-colors"
@@ -1300,12 +1304,12 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
           className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overscroll-contain"
           role="dialog"
           aria-modal="true"
-          aria-label="تأكيد ترحيل قيد الموقف المالي"
+          aria-label="تأكيد ترحيل قيد المركز المالي"
         >
           <div className="bg-[#112240] border border-[#C9A227]/60 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
             <h3 className="text-sm font-black text-[#C9A227]">تأكيد ترحيل القيد المحاسبي</h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              هل أنت متأكد من ترحيل قائمة الموقف المالي لسنة{" "}
+              هل أنت متأكد من ترحيل قائمة المركز المالي لسنة{" "}
               <strong className="text-white">{selectedYear}</strong> كقيد تسوية إلى دفتر الأستاذ؟
             </p>
             <div className="bg-[#0A192F] p-3 rounded-xl border border-[#1E3A8A]/50 text-xs space-y-1 font-mono">
@@ -1344,7 +1348,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
       <div id="printable-financial-position" className="hidden print:block bg-white text-black p-8 font-sans" dir="rtl">
         <div className="text-center border-b-2 border-black pb-4 mb-6">
           <h1 className="text-2xl font-black">{companyName}</h1>
-          <h2 className="text-xl font-bold mt-2">الموقف المالي للعام {selectedYear}م</h2>
+          <h2 className="text-xl font-bold mt-2">المركز المالي للعام {selectedYear}م</h2>
           <p className="text-xs text-gray-600 mt-1">المعرف: {cleanSlug}</p>
         </div>
         <table className="w-full border-collapse border border-black text-sm mb-6">

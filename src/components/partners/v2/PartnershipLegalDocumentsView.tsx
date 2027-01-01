@@ -347,7 +347,7 @@ export const PartnershipLegalDocumentsView: React.FC<
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base md:text-xl font-black text-white">
-                مكتبة وثائق الشراكة
+                وثائق الشراكة
               </h2>
               <span className="px-2.5 py-0.5 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 text-xs font-black font-mono tabular-nums text-[#C9A227]">
                 {filteredDocs.length} / {combinedDocs.length}

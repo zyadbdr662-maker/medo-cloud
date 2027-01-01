@@ -264,7 +264,7 @@ export const LegalDocPrintView: React.FC<LegalDocPrintViewProps> = ({
         <div>
           <div className="text-lg font-black text-[#0A192F]">{companyName}</div>
           <div className="text-xs text-slate-600 mt-0.5">
-            مكتبة وثائق الشراكة القانونية {category ? `· ${category}` : ""}
+            وثائق الشراكة القانونية {category ? `· ${category}` : ""}
           </div>
           {legalRef && (
             <div className="text-[11px] text-slate-500 mt-0.5">المرجع: {legalRef}</div>

@@ -194,7 +194,7 @@ export const PartnershipPerformanceReportsView: React.FC<
         <div>
           <h2 className="text-lg font-black text-[#C9A227] flex items-center gap-2">
             <BarChart3 className="w-5 h-5" />
-            <span>تقارير الأداء المؤسسية (AI) — {companyName}</span>
+            <span>تقارير الأداء المؤسسي (AI) — {companyName}</span>
           </h2>
           <p className="text-xs text-slate-300 mt-0.5">
             نسب مالية محسوبة برمجياً + تحليل تنفيذي ذكي عبر Gemini API (/api/gemini/advisor)

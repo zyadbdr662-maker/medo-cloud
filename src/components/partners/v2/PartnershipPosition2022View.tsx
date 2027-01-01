@@ -125,7 +125,7 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
 
   const buildShareText = useCallback((): string => {
     const lines: string[] = [
-      `📊 *الموقف المالي للشركاء — سنة 2022*`,
+      `📊 *المركز المالي للشركاء — سنة 2022*`,
       `المنشأة: ${companyName}`,
       `الفترة: ${APPROVED_2022_PERIOD.label}`,
       ``,
@@ -418,7 +418,7 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
           <div className="space-y-1">
             <h2 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-[#C9A227] shrink-0" />
-              <span>الموقف المالي للشركاء 2022 وحساب جاري الشريك</span>
+              <span>المركز المالي 2022 (حساب جاري الشريك)</span>
             </h2>
             <p className="text-xs text-slate-300">
               {APPROVED_2022_PERIOD.label} — {companyName}
@@ -556,7 +556,7 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
           <div>
             <p className="text-xs font-bold text-[#C9A227]">تقرير معتمد — القيد المزدوج (مدين = دائن)</p>
             <h3 className="text-xl font-black text-white mt-0.5">
-              الموقف المالي للشركاء 2022 — {companyName}
+              المركز المالي للشركاء 2022 — {companyName}
             </h3>
             <p className="text-xs text-slate-300 mt-1">{APPROVED_2022_PERIOD.label}</p>
           </div>
@@ -576,12 +576,12 @@ export const PartnershipPosition2022View: React.FC<PartnershipPosition2022ViewPr
           </div>
         </div>
 
-        {/* 1) ملخص الموقف المالي العام (قائمة الدخل 2022) */}
+        {/* 1) ملخص المركز المالي العام (قائمة الدخل 2022) */}
         <section className="bg-[#112240] border border-[#1E3A8A]/60 rounded-2xl overflow-hidden">
           <div className="px-5 py-3.5 bg-[#172A45] border-b border-[#1E3A8A]/50 flex items-center justify-between gap-2">
             <h4 className="text-sm font-black text-[#C9A227] flex items-center gap-2">
               <Scale className="w-4 h-4 shrink-0" />
-              <span>1. ملخص الموقف المالي العام (قائمة الدخل — 2022)</span>
+              <span>1. ملخص المركز المالي العام (قائمة الدخل — 2022)</span>
             </h4>
             <span className="text-[11px] font-bold text-slate-300">العملة: ريال يمني (ر.ي)</span>
           </div>

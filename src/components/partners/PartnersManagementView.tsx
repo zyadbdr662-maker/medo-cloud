@@ -16,7 +16,7 @@ import {
   RefreshCw,
   AlertCircle,
   X,
-  Layers,
+  ChevronDown,
 } from "lucide-react";
 import {
   Partner,
@@ -95,28 +95,107 @@ type PartnersViewTab =
   | "HISTORY"
   | "FINANCIALS";
 
-const V2_TAB_IDS: PartnersViewTab[] = [
-  "V2_FINANCIAL",
-  "V2_POSITION_2022",
-  "V2_WITHDRAWALS",
-  "V2_CAPITAL_MGMT",
-  "V2_PERFORMANCE",
-  "V2_PARTNERS",
-  "V2_ASSEMBLY",
-  "DOCUMENTS",
+type PartnersNavGroupId =
+  | "partners_capital"
+  | "accounts_ledger"
+  | "profits_performance"
+  | "financial_statements"
+  | "governance_docs";
+
+interface PartnersNavItem {
+  id: PartnersViewTab;
+  label: string;
+  icon: React.ElementType;
+  badgeCount?: boolean;
+}
+
+interface PartnersNavGroup {
+  id: PartnersNavGroupId;
+  label: string;
+  icon: React.ElementType;
+  items: PartnersNavItem[];
+}
+
+const PARTNERS_NAV_GROUPS: PartnersNavGroup[] = [
+  {
+    id: "partners_capital",
+    label: "الشركاء ورأس المال",
+    icon: Users,
+    items: [
+      { id: "DIRECTORY", label: "دليل الشركاء", icon: Users, badgeCount: true },
+      { id: "V2_CAPITAL_MGMT", label: "إدارة رأس المال والشركاء", icon: Briefcase },
+      { id: "V2_PARTNERS", label: "أرصدة الشركاء", icon: Users },
+    ],
+  },
+  {
+    id: "accounts_ledger",
+    label: "الحسابات والحركات المالية",
+    icon: Wallet,
+    items: [
+      { id: "STATEMENTS", label: "كشوف حساب الشركاء", icon: FileText },
+      { id: "V2_WITHDRAWALS", label: "المسحوبات", icon: Wallet },
+      { id: "HISTORY", label: "السجل التاريخي", icon: History },
+    ],
+  },
+  {
+    id: "profits_performance",
+    label: "الأرباح والأداء",
+    icon: TrendingUp,
+    items: [
+      { id: "PROFITS", label: "توزيع الأرباح", icon: Coins },
+      { id: "ANALYTICS", label: "تقارير الأداء والربحية (ROI)", icon: TrendingUp },
+      { id: "V2_PERFORMANCE", label: "تقارير الأداء المؤسسي (AI)", icon: BarChart3 },
+    ],
+  },
+  {
+    id: "financial_statements",
+    label: "القوائم والمراكز المالية",
+    icon: Scale,
+    items: [
+      {
+        id: "V2_POSITION_2022",
+        label: "المركز المالي السنوي (2022–2026)",
+        icon: Scale,
+      },
+      { id: "FINANCIALS", label: "المركز المالي التفصيلي", icon: DollarSign },
+      {
+        id: "V2_FINANCIAL",
+        label: "المركز المالي 2022 (حساب جاري الشريك)",
+        icon: BookOpen,
+      },
+    ],
+  },
+  {
+    id: "governance_docs",
+    label: "الحوكمة والوثائق",
+    icon: FileBarChart2,
+    items: [
+      { id: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", icon: FileBarChart2 },
+      { id: "DOCUMENTS", label: "وثائق الشراكة", icon: BookOpen },
+    ],
+  },
 ];
 
+const ALL_TAB_IDS: PartnersViewTab[] = PARTNERS_NAV_GROUPS.flatMap((g) =>
+  g.items.map((item) => item.id)
+);
+
+function findGroupIdForTab(tab: PartnersViewTab): PartnersNavGroupId {
+  const match = PARTNERS_NAV_GROUPS.find((g) => g.items.some((i) => i.id === tab));
+  return match?.id ?? "financial_statements";
+}
+
 function readInitialPartnersV2Tab(): PartnersViewTab {
-  if (typeof window === "undefined") return "V2_FINANCIAL";
+  if (typeof window === "undefined") return "V2_POSITION_2022";
   try {
     const param = new URLSearchParams(window.location.search).get("v2tab");
-    if (param && V2_TAB_IDS.includes(param as PartnersViewTab)) {
+    if (param && ALL_TAB_IDS.includes(param as PartnersViewTab)) {
       return param as PartnersViewTab;
     }
   } catch {
     // ignore URL read errors
   }
-  return "V2_FINANCIAL";
+  return "V2_POSITION_2022";
 }
 
 function normalizePartnerKey(name?: string | null): string {
@@ -131,7 +210,30 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
   onUpdatePartnersState,
 }) => {
   const [activeTab, setActiveTab] = useState<PartnersViewTab>(readInitialPartnersV2Tab);
-  const [showDetailedTabs, setShowDetailedTabs] = useState<boolean>(true);
+  const [expandedGroupId, setExpandedGroupId] = useState<PartnersNavGroupId | null>(() =>
+    findGroupIdForTab(readInitialPartnersV2Tab())
+  );
+
+  useEffect(() => {
+    setExpandedGroupId(findGroupIdForTab(activeTab));
+  }, [activeTab]);
+
+  const handleSelectTab = useCallback((nextTab: PartnersViewTab) => {
+    setActiveTab(nextTab);
+    setExpandedGroupId(findGroupIdForTab(nextTab));
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("v2tab", nextTab);
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      window.dispatchEvent(
+        new CustomEvent("medo:partners_v2_tab", {
+          detail: { tab: nextTab },
+        })
+      );
+    } catch {
+      // ignore URL update errors
+    }
+  }, []);
 
   const activeSlug = useMemo(() => getActivePartnershipSlug(), []);
   const activeCompanyName =
@@ -238,7 +340,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
     const handleSidebarV2Tab = (ev: Event) => {
       const detail = (ev as CustomEvent<{ tab?: string }>).detail;
       const requested = detail?.tab;
-      if (requested && V2_TAB_IDS.includes(requested as PartnersViewTab)) {
+      if (requested && ALL_TAB_IDS.includes(requested as PartnersViewTab)) {
         setActiveTab(requested as PartnersViewTab);
       }
     };
@@ -752,7 +854,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
               className="min-h-[40px] px-3 rounded-lg text-xs font-bold text-slate-200 hover:text-white bg-[#0A192F] border border-[#1E3A8A]/50 hover:bg-[#1E3A8A]/60 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Scale className="w-3.5 h-3.5 text-[#C9A227] shrink-0" />
-              <span>وثائق الشراكة</span>
+              <span>عرض سريع للوثائق</span>
             </button>
             <button
               type="button"
@@ -780,119 +882,169 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           </div>
         </div>
 
-        {/* Navigation Sub-Tabs (All 100% Supabase-backed) */}
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="bg-[#112240] border border-[#1E3A8A]/50 p-1.5 rounded-xl flex flex-wrap gap-2 w-full lg:w-fit">
-              {[
-                { id: "V2_FINANCIAL", label: "الموقف المالي 2022", icon: BookOpen, hidden: false },
-                { id: "V2_POSITION_2022", label: "الموقف المالي (2022–2026)", icon: Scale, hidden: true },
-                { id: "V2_WITHDRAWALS", label: "المسحوبات", icon: Wallet, hidden: false },
-                { id: "V2_CAPITAL_MGMT", label: "إدارة رأس المال والشركاء", icon: Briefcase, hidden: false },
-                { id: "V2_PERFORMANCE", label: "تقارير الأداء المؤسسية (AI)", icon: BarChart3, hidden: false },
-                { id: "V2_PARTNERS", label: "أرصدة الشركاء", icon: Users, hidden: false },
-                { id: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", icon: FileBarChart2, hidden: false },
-                { id: "DOCUMENTS", label: "📚 وثائق الشراكة", icon: BookOpen, hidden: false },
-              ].filter((tab) => !tab.hidden).map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      const nextTab = tab.id as PartnersViewTab;
-                      setActiveTab(nextTab);
-                      try {
-                        const url = new URL(window.location.href);
-                        url.searchParams.set("v2tab", nextTab);
-                        window.history.replaceState(
-                          {},
-                          "",
-                          url.pathname + url.search + url.hash
-                        );
-                        window.dispatchEvent(
-                          new CustomEvent("medo:partners_v2_tab", {
-                            detail: { tab: nextTab },
-                          })
-                        );
-                      } catch {
-                        // ignore URL update errors
-                      }
-                    }}
-                    className={`min-h-[40px] flex items-center justify-center gap-2 px-3 rounded-lg text-xs transition-colors border whitespace-nowrap cursor-pointer ${
-                      isActive
-                        ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227] font-black"
-                        : "text-slate-200 border-transparent font-bold hover:bg-[#0A192F] hover:text-white"
-                    }`}
-                  >
-                    <tab.icon
+        {/* Unified 5-Group Collapsible Navigation (All 100% Supabase-backed) */}
+        <nav aria-label="قائمة وحدة الشراكة" className="space-y-2.5">
+          {/* Desktop: 5 group triggers in a unified responsive grid */}
+          <div className="hidden lg:grid lg:grid-cols-5 gap-2">
+            {PARTNERS_NAV_GROUPS.map((group) => {
+              const isExpanded = expandedGroupId === group.id;
+              const hasActiveItem = group.items.some((item) => item.id === activeTab);
+              const GroupIcon = group.icon;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() =>
+                    setExpandedGroupId((prev) => (prev === group.id ? null : group.id))
+                  }
+                  className={`min-h-[48px] px-3 py-2.5 rounded-xl border text-right transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                    hasActiveItem
+                      ? "bg-[#172A45] border-[#C9A227] text-white shadow-md shadow-black/20"
+                      : isExpanded
+                        ? "bg-[#112240] border-[#1E3A8A] text-white"
+                        : "bg-[#112240] border-[#1E3A8A]/50 text-slate-200 hover:border-[#C9A227]/50 hover:text-white"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <GroupIcon
                       className={`w-4 h-4 shrink-0 ${
-                        isActive ? "text-[#0A192F]" : "text-[#C9A227]"
+                        hasActiveItem || isExpanded ? "text-[#C9A227]" : "text-slate-400"
                       }`}
                     />
-                    <span className="whitespace-nowrap">{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowDetailedTabs((prev) => !prev)}
-              className="min-h-[40px] px-3 rounded-xl text-xs font-bold text-slate-300 hover:text-white bg-[#112240] border border-[#1E3A8A]/60 hover:border-[#C9A227]/50 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Layers className="w-3.5 h-3.5 text-[#C9A227]" />
-              <span>
-                {showDetailedTabs
-                  ? "إخفاء التبويبات التفصيلية"
-                  : "عرض التبويبات التفصيلية (Supabase)"}
-              </span>
-            </button>
+                    <span className="text-xs font-black leading-snug break-words">
+                      {group.label}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-[#C9A227] transition-transform duration-200 ${
+                      isExpanded ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+              );
+            })}
           </div>
 
-          {showDetailedTabs && (
-            <div className="bg-[#112240] border border-[#1E3A8A]/50 p-1.5 rounded-xl flex flex-wrap gap-2 w-full lg:w-fit">
-              {[
-                {
-                  id: "DIRECTORY",
-                  label: dbPartners.length > 0 ? `دليل الشركاء (${dbPartners.length})` : "دليل الشركاء",
-                  icon: Users,
-                  hidden: false,
-                },
-                { id: "PROFITS", label: "توزيع الأرباح", icon: Coins, hidden: false },
-                { id: "STATEMENTS", label: "كشوفات الحساب", icon: FileText, hidden: false },
-                { id: "ANALYTICS", label: "التقارير و ROI", icon: TrendingUp, hidden: false },
-                { id: "HISTORY", label: "السجل التاريخي", icon: History, hidden: false },
-                { id: "FINANCIALS", label: "الموقف المالي التفصيلي", icon: DollarSign, hidden: true },
-              ].filter((tab) => !tab.hidden).map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
+          {/* Desktop: Collapsible submenu bar for expanded group */}
+          {expandedGroupId && (() => {
+            const activeGroup = PARTNERS_NAV_GROUPS.find((g) => g.id === expandedGroupId);
+            if (!activeGroup) return null;
+            return (
+              <div className="hidden lg:flex flex-wrap items-center gap-2 bg-[#112240] border border-[#1E3A8A]/60 p-2 rounded-xl shadow-md shadow-black/15">
+                <span className="text-[11px] font-bold text-[#C9A227] px-2 border-l border-[#1E3A8A]/60 whitespace-nowrap">
+                  {activeGroup.label}
+                </span>
+                {activeGroup.items.map((item) => {
+                  const isActive = activeTab === item.id;
+                  const ItemIcon = item.icon;
+                  const labelText =
+                    item.badgeCount && dbPartners.length > 0
+                      ? `${item.label} (${dbPartners.length})`
+                      : item.label;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectTab(item.id)}
+                      className={`min-h-[38px] inline-flex items-center gap-2 px-3.5 rounded-lg text-xs border transition-colors whitespace-nowrap cursor-pointer ${
+                        isActive
+                          ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227] font-black"
+                          : "bg-[#0A192F]/60 text-slate-200 border-[#1E3A8A]/50 font-bold hover:bg-[#0A192F] hover:text-white hover:border-[#C9A227]/40"
+                      }`}
+                    >
+                      <ItemIcon
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isActive ? "text-[#0A192F]" : "text-[#C9A227]"
+                        }`}
+                      />
+                      <span>{labelText}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
+          {/* Mobile & Tablet: Vertical collapsible accordion (zero overlap or truncation) */}
+          <div className="lg:hidden space-y-2">
+            {PARTNERS_NAV_GROUPS.map((group) => {
+              const isExpanded = expandedGroupId === group.id;
+              const hasActiveItem = group.items.some((item) => item.id === activeTab);
+              const GroupIcon = group.icon;
+              return (
+                <div
+                  key={group.id}
+                  className={`rounded-xl border overflow-hidden transition-colors ${
+                    hasActiveItem
+                      ? "bg-[#112240] border-[#C9A227]/80"
+                      : "bg-[#112240] border-[#1E3A8A]/50"
+                  }`}
+                >
                   <button
-                    key={tab.id}
                     type="button"
-                    onClick={() => setActiveTab(tab.id as PartnersViewTab)}
-                    className={`min-h-[40px] flex items-center justify-center gap-2 px-3 rounded-lg text-xs transition-colors border whitespace-nowrap cursor-pointer ${
-                      isActive
-                        ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227] font-black"
-                        : "text-slate-200 border-transparent font-bold hover:bg-[#0A192F] hover:text-white"
-                    }`}
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedGroupId((prev) => (prev === group.id ? null : group.id))
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-right cursor-pointer"
                   >
-                    <tab.icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? "text-[#0A192F]" : "text-[#C9A227]"
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <GroupIcon
+                        className={`w-4 h-4 shrink-0 ${
+                          hasActiveItem || isExpanded ? "text-[#C9A227]" : "text-slate-400"
+                        }`}
+                      />
+                      <span className="text-xs font-black text-white leading-snug break-words">
+                        {group.label}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 text-[#C9A227] transition-transform duration-200 ${
+                        isExpanded ? "rotate-180" : ""
                       }`}
                     />
-                    <span className="whitespace-nowrap">{tab.label}</span>
                   </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                  {isExpanded && (
+                    <div className="p-2 pt-0 border-t border-[#1E3A8A]/40 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#0A192F]/40">
+                      {group.items.map((item) => {
+                        const isActive = activeTab === item.id;
+                        const ItemIcon = item.icon;
+                        const labelText =
+                          item.badgeCount && dbPartners.length > 0
+                            ? `${item.label} (${dbPartners.length})`
+                            : item.label;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleSelectTab(item.id)}
+                            className={`w-full min-h-[40px] flex items-center gap-2 px-3 py-2 rounded-lg text-xs border text-right transition-colors cursor-pointer ${
+                              isActive
+                                ? "bg-[#C9A227] text-[#0A192F] border-[#C9A227] font-black"
+                                : "bg-[#112240] text-slate-200 border-[#1E3A8A]/50 font-bold hover:text-white"
+                            }`}
+                          >
+                            <ItemIcon
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isActive ? "text-[#0A192F]" : "text-[#C9A227]"
+                              }`}
+                            />
+                            <span className="leading-snug break-words">{labelText}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </nav>
 
         {/* v2 Supabase-backed Tabs */}
         {activeTab === "V2_FINANCIAL" && (
-          <ModuleErrorBoundary moduleName="الموقف المالي للشراكة (2022–2026)">
+          <ModuleErrorBoundary moduleName="المركز المالي 2022 (حساب جاري الشريك)">
             <PartnershipPosition2022View
               activeSlug={activeSlug}
               companyName={activeCompanyName}
@@ -901,7 +1053,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           </ModuleErrorBoundary>
         )}
         {activeTab === "V2_POSITION_2022" && (
-          <ModuleErrorBoundary moduleName="الموقف المالي الموحد (2022–2026)">
+          <ModuleErrorBoundary moduleName="المركز المالي السنوي (2022–2026)">
             <PartnershipPositionMultiYearView
               activeSlug={activeSlug}
               companyName={activeCompanyName}
@@ -910,7 +1062,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           </ModuleErrorBoundary>
         )}
         {activeTab === "V2_WITHDRAWALS" && (
-          <ModuleErrorBoundary moduleName="مسحوبات الشركاء">
+          <ModuleErrorBoundary moduleName="المسحوبات">
             <PartnershipWithdrawalsView
               activeSlug={activeSlug}
               companyName={activeCompanyName}
@@ -928,7 +1080,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           </ModuleErrorBoundary>
         )}
         {activeTab === "V2_PERFORMANCE" && (
-          <ModuleErrorBoundary moduleName="تقارير الأداء المؤسسية (AI)">
+          <ModuleErrorBoundary moduleName="تقارير الأداء المؤسسي (AI)">
             <PartnershipPerformanceReportsView
               activeSlug={activeSlug}
               companyName={activeCompanyName}
@@ -954,7 +1106,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           </ModuleErrorBoundary>
         )}
         {activeTab === "DOCUMENTS" && (
-          <ModuleErrorBoundary moduleName="مكتبة وثائق الشراكة القانونية">
+          <ModuleErrorBoundary moduleName="وثائق الشراكة">
             <PartnershipLegalDocumentsView
               activeSlug={activeSlug}
               companyName={activeCompanyName}
@@ -974,7 +1126,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
             onSelectPartner={(p) => setSelectedPartnerDetails(p)}
             onOpenStatement={(id) => {
               setStatementPartnerId(id);
-              setActiveTab("STATEMENTS");
+              handleSelectTab("STATEMENTS");
             }}
             onOpenAddContribution={(id) => {
               setContributionPartnerId(id);
@@ -989,7 +1141,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
               setIsAddPartnerOpen(true);
             }}
             onDeletePartner={(id) => requestDeletePartner(id)}
-            onGoToProfits={() => setActiveTab("PROFITS")}
+            onGoToProfits={() => handleSelectTab("PROFITS")}
           />
         )}
 
@@ -1065,10 +1217,10 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
                     <TrendingUp className="w-5 h-5 text-[#C9A227]" />
-                    <span>تحليل العائد على استثمار الشركاء (ROI & Equity Matrix)</span>
+                    <span>تقارير الأداء والربحية (ROI)</span>
                   </h3>
                   <p className="text-xs text-slate-400 mt-1">
-                    محسوب 100% من Supabase (`partnership_partners` + `partnership_capital_entries` + `partnership_profit_shares` + `partnership_withdrawals`).
+                    مصفوفة العائد على استثمار الشركاء (ROI & Equity Matrix) — محسوب 100% من Supabase (`partnership_partners` + `partnership_capital_entries` + `partnership_profit_shares` + `partnership_withdrawals`).
                   </p>
                 </div>
                 <button
@@ -1211,13 +1363,15 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
         {activeTab === "HISTORY" && <PartnershipHistoryTab activeSlug={activeSlug} />}
 
         {activeTab === "FINANCIALS" && (
-          <FinancialPositionTab
-            activeSlug={activeSlug}
-            displayCurrency={displayCurrency}
-            onUpdatePartnersState={onUpdatePartnersState}
-            journalEntries={journalEntries}
-            currentUser={currentUser}
-          />
+          <ModuleErrorBoundary moduleName="المركز المالي التفصيلي">
+            <FinancialPositionTab
+              activeSlug={activeSlug}
+              displayCurrency={displayCurrency}
+              onUpdatePartnersState={onUpdatePartnersState}
+              journalEntries={journalEntries}
+              currentUser={currentUser}
+            />
+          </ModuleErrorBoundary>
         )}
       </div>
 
@@ -1288,7 +1442,7 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
         onOpenStatement={(id) => {
           setSelectedPartnerDetails(null);
           setStatementPartnerId(id);
-          setActiveTab("STATEMENTS");
+          handleSelectTab("STATEMENTS");
         }}
         onEditPartner={(p) => {
           setSelectedPartnerDetails(null);

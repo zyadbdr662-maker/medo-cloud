@@ -785,7 +785,7 @@ export const PartnershipPositionMultiYearView: React.FC<
 
   const buildShareText = useCallback((): string => {
     return [
-      `📊 *الموقف المالي للشركاء — سنة ${activeYear}*`,
+      `📊 *المركز المالي للشركاء — سنة ${activeYear}*`,
       `المنشأة: ${companyName}`,
       `الفترة: ${config.label}`,
       `• صافي المبيعات: ${formatYER(incomeCalc.netSales)} ر.ي`,
@@ -986,7 +986,7 @@ export const PartnershipPositionMultiYearView: React.FC<
           <div className="space-y-1">
             <h2 className="text-lg sm:text-xl font-black text-white flex flex-wrap items-center gap-2">
               <BookOpen className="w-5 h-5 text-[#C9A227] shrink-0" />
-              <span>الموقف المالي الموحد (2022–2026)</span>
+              <span>المركز المالي السنوي (2022–2026)</span>
               <span
                 className={`text-[11px] font-bold px-2 py-0.5 rounded-lg border ${
                   isClosed
@@ -1281,7 +1281,7 @@ export const PartnershipPositionMultiYearView: React.FC<
                 القيد المزدوج (مدين = دائن) — {config.statusNote}
               </p>
               <h3 className="text-xl font-black text-white mt-0.5">
-                الموقف المالي للشركاء {activeYear} — {companyName}
+                المركز المالي للشركاء {activeYear} — {companyName}
               </h3>
               <p className="text-xs text-slate-300 mt-1">{config.label}</p>
             </div>

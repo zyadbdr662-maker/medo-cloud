@@ -571,7 +571,7 @@ export const PartnershipFinancialPositionView: React.FC<
   );
 
   const activeTabLabel =
-    STATEMENT_TABS.find((t) => t.id === activeStatement)?.label || "الموقف المالي";
+    STATEMENT_TABS.find((t) => t.id === activeStatement)?.label || "المركز المالي";
 
   return (
     <div
