@@ -785,15 +785,15 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="bg-[#112240] border border-[#1E3A8A]/50 p-1.5 rounded-xl flex flex-wrap gap-2 w-full lg:w-fit">
               {[
-                { id: "V2_FINANCIAL", label: "الموقف المالي (2022–2026)", icon: Scale },
-                { id: "V2_POSITION_2022", label: "الموقف المالي 2022", icon: BookOpen },
-                { id: "V2_WITHDRAWALS", label: "المسحوبات", icon: Wallet },
-                { id: "V2_CAPITAL_MGMT", label: "إدارة رأس المال والشركاء", icon: Briefcase },
-                { id: "V2_PERFORMANCE", label: "تقارير الأداء المؤسسية (AI)", icon: BarChart3 },
-                { id: "V2_PARTNERS", label: "أرصدة الشركاء", icon: Users },
-                { id: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", icon: FileBarChart2 },
-                { id: "DOCUMENTS", label: "📚 وثائق الشراكة", icon: BookOpen },
-              ].map((tab) => {
+                { id: "V2_FINANCIAL", label: "الموقف المالي 2022", icon: BookOpen, hidden: false },
+                { id: "V2_POSITION_2022", label: "الموقف المالي (2022–2026)", icon: Scale, hidden: true },
+                { id: "V2_WITHDRAWALS", label: "المسحوبات", icon: Wallet, hidden: false },
+                { id: "V2_CAPITAL_MGMT", label: "إدارة رأس المال والشركاء", icon: Briefcase, hidden: false },
+                { id: "V2_PERFORMANCE", label: "تقارير الأداء المؤسسية (AI)", icon: BarChart3, hidden: false },
+                { id: "V2_PARTNERS", label: "أرصدة الشركاء", icon: Users, hidden: false },
+                { id: "V2_ASSEMBLY", label: "تقرير الجمعية العمومية", icon: FileBarChart2, hidden: false },
+                { id: "DOCUMENTS", label: "📚 وثائق الشراكة", icon: BookOpen, hidden: false },
+              ].filter((tab) => !tab.hidden).map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
                   <button
@@ -857,13 +857,14 @@ export const PartnersManagementView: React.FC<PartnersManagementViewProps> = ({
                   id: "DIRECTORY",
                   label: dbPartners.length > 0 ? `دليل الشركاء (${dbPartners.length})` : "دليل الشركاء",
                   icon: Users,
+                  hidden: false,
                 },
-                { id: "PROFITS", label: "توزيع الأرباح", icon: Coins },
-                { id: "STATEMENTS", label: "كشوفات الحساب", icon: FileText },
-                { id: "ANALYTICS", label: "التقارير و ROI", icon: TrendingUp },
-                { id: "HISTORY", label: "السجل التاريخي", icon: History },
-                { id: "FINANCIALS", label: "الموقف المالي التفصيلي", icon: DollarSign },
-              ].map((tab) => {
+                { id: "PROFITS", label: "توزيع الأرباح", icon: Coins, hidden: false },
+                { id: "STATEMENTS", label: "كشوفات الحساب", icon: FileText, hidden: false },
+                { id: "ANALYTICS", label: "التقارير و ROI", icon: TrendingUp, hidden: false },
+                { id: "HISTORY", label: "السجل التاريخي", icon: History, hidden: false },
+                { id: "FINANCIALS", label: "الموقف المالي التفصيلي", icon: DollarSign, hidden: true },
+              ].filter((tab) => !tab.hidden).map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
                   <button

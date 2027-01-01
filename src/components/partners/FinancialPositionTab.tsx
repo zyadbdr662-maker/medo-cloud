@@ -768,12 +768,13 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
           <strong className="text-emerald-400 font-mono text-sm mt-0.5 block">
             {formatYER(cumulativeEquityCapital)} ر.ي
           </strong>
-          {cumulativePartnerLoans > 0 && (
+          {false && cumulativePartnerLoans > 0 && (
             <span className="text-[10px] text-slate-400 font-mono block">
               الإجمالي مع القروض: {formatYER(cumulativeEquityCapital + cumulativePartnerLoans)} ر.ي
             </span>
           )}
         </div>
+        {false && (
         <div>
           <span className="text-slate-400 flex items-center gap-1">
             <Scale className="w-3.5 h-3.5 text-amber-400" /> قروض الشركاء المنفصلة
@@ -782,6 +783,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
             {formatYER(cumulativePartnerLoans)} ر.ي
           </strong>
         </div>
+        )}
       </div>
 
       {/* Action Buttons Bar */}
@@ -945,18 +947,15 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
         </div>
       )}
 
-      {/* Empty State hint when no statement in DB for selected year */}
+      {/* Empty State when no statement in DB for selected year */}
       {!loading && !draftState.hasDbStatement && !errorMessage && (
-        <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-500/40 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            لا توجد قائمة مالية محفوظة للسنة {selectedYear} في جدول{" "}
-            <code className="font-mono text-amber-300">partnership_financial_statements</code>{" "}
-            لهذه المنشأة. يتم عرض القيم المتاحة من جدول السنوات المالية والمساهمات فقط، ويمكنك التعديل والحفظ مباشرة.
-          </span>
+        <div className="p-6 rounded-xl bg-amber-950/30 border border-amber-500/40 text-sm font-bold text-amber-200 text-center">
+          السنة غير معتمدة — لا توجد قوائم مالية
         </div>
       )}
 
-      {/* Financial Content */}
+      {/* Financial Content (shown only when saved in DB or while actively editing) */}
+      {(draftState.hasDbStatement || isEditing) && (
       <div className="bg-[#112240] border border-[#1E3A8A]/50 rounded-xl p-4 md:p-6 shadow-lg shadow-black/20 space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-[#0A192F] p-4 rounded-xl border border-[#1E3A8A]/50">
@@ -1231,6 +1230,7 @@ export const FinancialPositionTab: React.FC<FinancialPositionTabProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Add Expense Modal */}
       {isAddExpenseOpen && (

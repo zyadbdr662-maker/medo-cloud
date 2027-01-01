@@ -55,7 +55,11 @@ for (let i = 0; i < args.length; i++) {
     i++;
   }
 }
-const PORT = customPort || Number(process.env.PORT) || 3000;
+const PORT =
+  customPort ||
+  (process.env.NODE_ENV === "production"
+    ? Number(process.env.PORT) || 3000
+    : Number(process.env.DEFAULT_APP_PORT) || 3000);
 const HOST = customHost || "0.0.0.0";
 
 app.use(express.json({ limit: "15mb" }));

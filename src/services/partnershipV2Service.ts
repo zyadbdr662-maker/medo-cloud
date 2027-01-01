@@ -4084,7 +4084,7 @@ export async function generatePerformanceReport(
     closingInventory: 0,
     opex: 0,
     badrSalary: 0,
-    netProfit: 0,
+    mgmtFeeOverride: null,
   };
   const fallbackBalance: PositionYearBalanceDefaults = cfg?.defaultBalance ?? {
     cash: 0,
