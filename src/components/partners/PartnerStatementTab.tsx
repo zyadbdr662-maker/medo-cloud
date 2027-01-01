@@ -11,6 +11,10 @@ import {
   Users,
   CheckCircle2,
   X,
+  Save,
+  Lock,
+  AlertTriangle,
+  Info,
 } from "lucide-react";
 import {
   Partner,
@@ -72,6 +76,118 @@ const ENTRY_TYPE_LABELS: Record<string, string> = {
 const normalizePhone = (phone?: string | null): string =>
   String(phone || "").replace(/[^0-9]/g, "");
 
+const BADR_SHOP_ADVANCES_DOC_KEY = "badr_shop_advances_memo";
+const BADR_ADVANCE_YEARS = ["2022", "2023", "2024", "2025", "2026"] as const;
+type BadrAdvanceYear = (typeof BADR_ADVANCE_YEARS)[number];
+const BADR_SHOP_ADVANCES_INITIAL_VALUES: Record<BadrAdvanceYear, number> = {
+  "2022": 780000,
+  "2023": 450000,
+  "2024": 430000,
+  "2025": 0,
+  "2026": 0,
+};
+type AdvancesLoadStatus = "idle" | "loading" | "found" | "empty" | "error";
+interface BadrAdvanceRow {
+  id: string;
+  tenant_slug: string;
+  doc_key: string;
+  fields_data: unknown;
+  version: number | null;
+  updated_at?: string | null;
+}
+interface BackgroundSaveOutcome {
+  status: "succeeded" | "failed" | "conflict";
+  message: string;
+}
+const createEmptyAdvanceInputs = (): Record<BadrAdvanceYear, string> => ({
+  "2022": "",
+  "2023": "",
+  "2024": "",
+  "2025": "",
+  "2026": "",
+});
+const createInitialAdvanceInputs = (): Record<BadrAdvanceYear, string> => ({
+  "2022": String(BADR_SHOP_ADVANCES_INITIAL_VALUES["2022"]),
+  "2023": String(BADR_SHOP_ADVANCES_INITIAL_VALUES["2023"]),
+  "2024": String(BADR_SHOP_ADVANCES_INITIAL_VALUES["2024"]),
+  "2025": String(BADR_SHOP_ADVANCES_INITIAL_VALUES["2025"]),
+  "2026": String(BADR_SHOP_ADVANCES_INITIAL_VALUES["2026"]),
+});
+function parsePositiveIntVersion(raw: unknown): number | null {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 1 ? raw : null;
+}
+function formatRawValueForDisplay(raw: unknown): string {
+  if (raw === undefined) return "(غير موجود)";
+  if (raw === null) return "(null)";
+  if (typeof raw === "string") {
+    if (raw === "") return "(نص فارغ)";
+    if (raw.trim() === "") return "(مسافات فارغة فقط)";
+    return raw;
+  }
+  if (typeof raw === "number" || typeof raw === "boolean") return String(raw);
+  try {
+    const s = JSON.stringify(raw);
+    return s.length > 400 ? `${s.slice(0, 400)}... (مقتطع)` : s;
+  } catch {
+    return String(raw);
+  }
+}
+function stringifyRawPreview(raw: unknown): string {
+  if (raw === undefined) return "undefined";
+  if (raw === null) return "null";
+  if (typeof raw === "string") return raw.length > 600 ? `${raw.slice(0, 600)}... (مقتطع)` : raw;
+  try {
+    const s = JSON.stringify(raw, null, 2);
+    return s.length > 600 ? `${s.slice(0, 600)}... (مقتطع)` : s;
+  } catch {
+    return String(raw);
+  }
+}
+function parseAdvanceAmount(raw: unknown): { valid: boolean; value: number; rawDisplay: string } {
+  if (raw === undefined || raw === null) return { valid: false, value: 0, rawDisplay: "" };
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw >= 0
+      ? { valid: true, value: raw, rawDisplay: String(raw) }
+      : { valid: false, value: 0, rawDisplay: String(raw) };
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return { valid: false, value: 0, rawDisplay: "" };
+    const normalized = trimmed.replace(/,/g, "");
+    if (!/^\d+(\.\d+)?$/.test(normalized)) return { valid: false, value: 0, rawDisplay: raw };
+    const num = Number(normalized);
+    return Number.isFinite(num) && num >= 0
+      ? { valid: true, value: num, rawDisplay: trimmed }
+      : { valid: false, value: 0, rawDisplay: raw };
+  }
+  return { valid: false, value: 0, rawDisplay: formatRawValueForDisplay(raw) };
+}
+function extractRawFieldsMap(raw: unknown): { isValidObject: boolean; map: Record<string, unknown> } {
+  return raw !== null && typeof raw === "object" && !Array.isArray(raw)
+    ? { isValidObject: true, map: raw as Record<string, unknown> }
+    : { isValidObject: false, map: {} };
+}
+function buildShopAdvancesMarkdown(
+  partnerName: string,
+  tenantSlug: string,
+  values: Record<BadrAdvanceYear, number>,
+  total: number
+): string {
+  const lines = BADR_ADVANCE_YEARS.map((y) => `| ${y} | ${formatYER(values[y])} |`).join("\n");
+  return [
+    "# مذكرة مستقلة: مقدمات على المحل",
+    "",
+    `- **الشريك:** ${partnerName}`,
+    `- **المنشأة:** ${tenantSlug}`,
+    "- **التصنيف المحاسبي:** مذكرة داخلية مستقلة غير مصنّفة كراتب أو مكافأة أو مسحوبات أو قرض أو رأس مال أو ربح، ولا تُرحّل لأي حساب محاسبي.",
+    "",
+    "| السنة | المبلغ (ر.ي) |",
+    "| --- | --- |",
+    lines,
+    `| **الإجمالي** | **${formatYER(total)}** |`,
+  ].join("\n");
+}
+
 export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
   selectedPartnerId: initialSelectedId,
   activeSlug,
@@ -89,7 +205,8 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
 
   const [loadingPartners, setLoadingPartners] = useState<boolean>(true);
   const [loadingLedger, setLoadingLedger] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ slug: string; message: string } | null>(null);
+  const visibleErrorMessage = errorState && errorState.slug === cleanSlug ? errorState.message : null;
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
   const [startDate, setStartDate] = useState<string>("2022-01-01");
@@ -101,8 +218,37 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
   const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
 
-  const partnersInFlightRef = useRef<boolean>(false);
-  const ledgerInFlightRef = useRef<boolean>(false);
+  const [partnersLoadedSlug, setPartnersLoadedSlug] = useState<string | null>(null);
+  const [ledgerLoadedKey, setLedgerLoadedKey] = useState<string | null>(null);
+  const [advancesStatus, setAdvancesStatus] = useState<AdvancesLoadStatus>("idle");
+  const [loadedOwnerKey, setLoadedOwnerKey] = useState<string>("");
+  const [advanceInputs, setAdvanceInputs] = useState<Record<BadrAdvanceYear, string>>(createEmptyAdvanceInputs);
+  const [rawFieldsData, setRawFieldsData] = useState<Record<string, unknown>>({});
+  const [rawFieldsDataPreview, setRawFieldsDataPreview] = useState<string>("");
+  const [extraFieldKeys, setExtraFieldKeys] = useState<string[]>([]);
+  const [invalidAdvanceYears, setInvalidAdvanceYears] = useState<BadrAdvanceYear[]>([]);
+  const [fieldsDataCorrupted, setFieldsDataCorrupted] = useState<boolean>(false);
+  const [loadedRowHadDataIssues, setLoadedRowHadDataIssues] = useState<boolean>(false);
+  const [confirmCorruptedOverwrite, setConfirmCorruptedOverwrite] = useState<boolean>(false);
+  const [shopAdvancesDocId, setShopAdvancesDocId] = useState<string | null>(null);
+  const [shopAdvancesVersion, setShopAdvancesVersion] = useState<number | null>(null);
+  const [shopAdvancesUpdatedAt, setShopAdvancesUpdatedAt] = useState<string | null>(null);
+  const [shopAdvancesDirty, setShopAdvancesDirty] = useState<boolean>(false);
+  const [shopAdvancesError, setShopAdvancesError] = useState<string | null>(null);
+  const [shopAdvancesNotice, setShopAdvancesNotice] = useState<string | null>(null);
+  const [bgSaveNotice, setBgSaveNotice] = useState<string | null>(null);
+  const [saveBlockedByConflict, setSaveBlockedByConflict] = useState<boolean>(false);
+  const [savingOwnerKeys, setSavingOwnerKeys] = useState<Record<string, boolean>>({});
+
+  const activeSlugRef = useRef<string>(cleanSlug);
+  const partnersInFlightSlugRef = useRef<string>("");
+  const partnersReqIdRef = useRef<number>(0);
+  const ledgerInFlightKeyRef = useRef<string>("");
+  const ledgerReqIdRef = useRef<number>(0);
+  const advancesReqIdRef = useRef<number>(0);
+  const activeOwnerKeyRef = useRef<string>("");
+  const savingInFlightKeysRef = useRef<Set<string>>(new Set());
+  const bgSaveOutcomeRef = useRef<Map<string, BackgroundSaveOutcome>>(new Map());
   const isMountedRef = useRef<boolean>(true);
 
   useEffect(() => {
@@ -140,27 +286,30 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     };
   }, [isPrintModalOpen]);
 
-  const tenantDetails = TenantIsolationService.getActiveTenantDetails();
+  const tenantDetails = TenantIsolationService.getActiveTenantDetails(cleanSlug);
   const companyName = tenantDetails?.nameAr || "المنشأة النشطة";
 
   const loadPartners = useCallback(async () => {
-    if (partnersInFlightRef.current) return;
-    partnersInFlightRef.current = true;
+    const reqSlug = cleanSlug;
+    if (partnersInFlightSlugRef.current === reqSlug) return;
+    const reqId = ++partnersReqIdRef.current;
+    partnersInFlightSlugRef.current = reqSlug;
     setLoadingPartners(true);
-    setErrorMessage(null);
+    setErrorState((prev) => (prev && prev.slug === reqSlug ? null : prev));
+    setPartnersLoadedSlug((prev) => (prev === reqSlug ? prev : null));
 
     try {
       const { data, error } = await sharedSupabaseClient
         .from("partnership_partners")
         .select("*")
-        .eq("tenant_slug", cleanSlug)
+        .eq("tenant_slug", reqSlug)
         .order("join_year", { ascending: true });
 
       if (error) {
         throw new Error(formatPartnershipError("تعذر جلب قائمة الشركاء من Supabase", error));
       }
 
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || partnersReqIdRef.current !== reqId || activeSlugRef.current !== reqSlug) return;
       const rows = ((data || []) as PartnershipPartner[]).sort((a, b) => {
         if ((a.join_year || 0) !== (b.join_year || 0)) {
           return (a.join_year || 0) - (b.join_year || 0);
@@ -168,6 +317,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         return Number(b.shares || 0) - Number(a.shares || 0);
       });
       setDbPartners(rows);
+      setPartnersLoadedSlug(reqSlug);
 
       setSelectedPartnerName((prev) => {
         if (prev && rows.some((r) => r.name === prev)) return prev;
@@ -180,46 +330,53 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         return rows[0]?.name || "";
       });
     } catch (err) {
-      if (!isMountedRef.current) return;
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      if (!isMountedRef.current || partnersReqIdRef.current !== reqId || activeSlugRef.current !== reqSlug) return;
+      setErrorState({ slug: reqSlug, message: err instanceof Error ? err.message : String(err) });
       setDbPartners([]);
+      setSelectedPartnerName("");
+      setPartnersLoadedSlug(null);
     } finally {
-      partnersInFlightRef.current = false;
-      if (isMountedRef.current) setLoadingPartners(false);
+      if (partnersInFlightSlugRef.current === reqSlug) partnersInFlightSlugRef.current = "";
+      if (isMountedRef.current && partnersReqIdRef.current === reqId) setLoadingPartners(false);
     }
   }, [cleanSlug, initialSelectedId]);
 
   const loadPartnerLedger = useCallback(
     async (partnerName: string) => {
+      const reqSlug = cleanSlug;
       if (!partnerName) {
         setCapitalEntries([]);
         setDbWithdrawals([]);
         setDbProfitShares([]);
+        setLedgerLoadedKey(null);
         return;
       }
-      if (ledgerInFlightRef.current) return;
-      ledgerInFlightRef.current = true;
+      const reqKey = `${reqSlug}::${partnerName}`;
+      if (ledgerInFlightKeyRef.current === reqKey) return;
+      const reqId = ++ledgerReqIdRef.current;
+      ledgerInFlightKeyRef.current = reqKey;
       setLoadingLedger(true);
-      setErrorMessage(null);
+      setLedgerLoadedKey(null);
+      setErrorState((prev) => (prev && prev.slug === reqSlug ? null : prev));
 
       try {
         const [capRes, wdrRes, profRes] = await Promise.all([
           sharedSupabaseClient
             .from("partnership_capital_entries")
             .select("*")
-            .eq("tenant_slug", cleanSlug)
+            .eq("tenant_slug", reqSlug)
             .eq("partner_name", partnerName)
             .order("fiscal_year", { ascending: true }),
           sharedSupabaseClient
             .from("partnership_withdrawals")
             .select("*")
-            .eq("tenant_slug", cleanSlug)
+            .eq("tenant_slug", reqSlug)
             .eq("partner_name", partnerName)
             .order("withdrawal_date", { ascending: true }),
           sharedSupabaseClient
             .from("partnership_profit_shares")
             .select("*")
-            .eq("tenant_slug", cleanSlug)
+            .eq("tenant_slug", reqSlug)
             .eq("partner_name", partnerName)
             .order("fiscal_year", { ascending: true }),
         ]);
@@ -234,54 +391,498 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           throw new Error(formatPartnershipError("تعذر جلب حصص أرباح الشريك", profRes.error));
         }
 
-        if (!isMountedRef.current) return;
+        if (!isMountedRef.current || ledgerReqIdRef.current !== reqId || activeSlugRef.current !== reqSlug) return;
         setCapitalEntries((capRes.data || []) as PartnershipCapitalEntry[]);
         setDbWithdrawals((wdrRes.data || []) as PartnershipWithdrawal[]);
         setDbProfitShares((profRes.data || []) as PartnershipProfitShare[]);
+        setLedgerLoadedKey(reqKey);
       } catch (err) {
-        if (!isMountedRef.current) return;
-        setErrorMessage(err instanceof Error ? err.message : String(err));
+        if (!isMountedRef.current || ledgerReqIdRef.current !== reqId || activeSlugRef.current !== reqSlug) return;
+        setErrorState({ slug: reqSlug, message: err instanceof Error ? err.message : String(err) });
+        setCapitalEntries([]);
+        setDbWithdrawals([]);
+        setDbProfitShares([]);
+        setLedgerLoadedKey(null);
       } finally {
-        ledgerInFlightRef.current = false;
-        if (isMountedRef.current) setLoadingLedger(false);
+        if (ledgerInFlightKeyRef.current === reqKey) ledgerInFlightKeyRef.current = "";
+        if (isMountedRef.current && ledgerReqIdRef.current === reqId) setLoadingLedger(false);
       }
     },
     [cleanSlug]
   );
 
   useEffect(() => {
+    activeSlugRef.current = cleanSlug;
+    partnersReqIdRef.current += 1;
+    ledgerReqIdRef.current += 1;
+    partnersInFlightSlugRef.current = "";
+    ledgerInFlightKeyRef.current = "";
+    setPartnersLoadedSlug(null);
+    setLedgerLoadedKey(null);
+    setDbPartners([]);
+    setSelectedPartnerName("");
+    setCapitalEntries([]);
+    setDbWithdrawals([]);
+    setDbProfitShares([]);
+    setLoadingLedger(false);
+    setErrorState(null);
+    setIsPrintModalOpen(false);
+  }, [cleanSlug]);
+
+  useEffect(() => {
     void loadPartners();
   }, [loadPartners]);
 
-  useEffect(() => {
-    if (!selectedPartnerName) return;
-    void loadPartnerLedger(selectedPartnerName);
-  }, [selectedPartnerName, loadPartnerLedger]);
-
-  // Equity percentages based on active partners in Supabase
-  const totalShares = useMemo(
+  const isPartnersSynced = Boolean(cleanSlug && partnersLoadedSlug === cleanSlug);
+  const visiblePartners = useMemo(
     () =>
-      dbPartners
-        .filter((p) => p.is_active !== false)
-        .reduce((sum, p) => sum + Number(p.shares || 0), 0),
-    [dbPartners]
+      isPartnersSynced
+        ? dbPartners.filter((p) => Boolean(p.tenant_slug) && String(p.tenant_slug).trim().toLowerCase() === cleanSlug)
+        : [],
+    [isPartnersSynced, dbPartners, cleanSlug]
   );
 
-  const selectedPartner = useMemo(
-    () => dbPartners.find((p) => p.name === selectedPartnerName) || null,
-    [dbPartners, selectedPartnerName]
-  );
+  useEffect(() => {
+    if (!selectedPartnerName || !isPartnersSynced) return;
+    void loadPartnerLedger(selectedPartnerName);
+  }, [selectedPartnerName, isPartnersSynced, cleanSlug, loadPartnerLedger]);
 
+  const totalShares = useMemo(
+    () => visiblePartners.filter((p) => p.is_active !== false).reduce((sum, p) => sum + Number(p.shares || 0), 0),
+    [visiblePartners]
+  );
+  const selectedPartner = useMemo(() => {
+    if (!isPartnersSynced || !selectedPartnerName) return null;
+    return visiblePartners.find((p) => p.name === selectedPartnerName) || null;
+  }, [isPartnersSynced, visiblePartners, selectedPartnerName]);
   const selectedSharePercent = useMemo(() => {
     if (!selectedPartner || totalShares <= 0) return 0;
     return (Number(selectedPartner.shares || 0) / totalShares) * 100;
   }, [selectedPartner, totalShares]);
 
+  const expectedLedgerKey = selectedPartner ? `${cleanSlug}::${selectedPartner.name}` : "";
+  const isLedgerSynced = Boolean(isPartnersSynced && expectedLedgerKey && ledgerLoadedKey === expectedLedgerKey);
+  const visibleCapitalEntries = useMemo(
+    () =>
+      isLedgerSynced
+        ? capitalEntries.filter((r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === cleanSlug)
+        : [],
+    [isLedgerSynced, capitalEntries, cleanSlug]
+  );
+  const visibleWithdrawals = useMemo(
+    () =>
+      isLedgerSynced
+        ? dbWithdrawals.filter((r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === cleanSlug)
+        : [],
+    [isLedgerSynced, dbWithdrawals, cleanSlug]
+  );
+  const visibleProfitShares = useMemo(
+    () =>
+      isLedgerSynced
+        ? dbProfitShares.filter((r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === cleanSlug)
+        : [],
+    [isLedgerSynced, dbProfitShares, cleanSlug]
+  );
+
+  const verifiedBadrPartner = useMemo(
+    () => (selectedPartner && isBadrPartnerName(selectedPartner.name) ? selectedPartner : null),
+    [selectedPartner]
+  );
+  const currentOwnerKey = useMemo(
+    () => (verifiedBadrPartner ? `${cleanSlug}::${String(verifiedBadrPartner.id ?? "no-id")}::${verifiedBadrPartner.name}` : ""),
+    [cleanSlug, verifiedBadrPartner]
+  );
+
+  const loadShopAdvances = useCallback(async (targetSlug: string, targetOwnerKey: string) => {
+    const reqId = ++advancesReqIdRef.current;
+    setLoadedOwnerKey("");
+    setAdvanceInputs(createEmptyAdvanceInputs());
+    setRawFieldsData({});
+    setRawFieldsDataPreview("");
+    setExtraFieldKeys([]);
+    setInvalidAdvanceYears([]);
+    setFieldsDataCorrupted(false);
+    setLoadedRowHadDataIssues(false);
+    setConfirmCorruptedOverwrite(false);
+    setShopAdvancesDocId(null);
+    setShopAdvancesVersion(null);
+    setShopAdvancesUpdatedAt(null);
+    setShopAdvancesDirty(false);
+    setShopAdvancesError(null);
+    setShopAdvancesNotice(null);
+    setBgSaveNotice(null);
+    setSaveBlockedByConflict(false);
+    setAdvancesStatus("loading");
+
+    try {
+      const { data, error } = await sharedSupabaseClient
+        .from("partnership_legal_documents")
+        .select("id, tenant_slug, doc_key, fields_data, version, updated_at")
+        .eq("tenant_slug", targetSlug)
+        .eq("doc_key", BADR_SHOP_ADVANCES_DOC_KEY);
+      if (error) throw new Error(formatPartnershipError("تعذر قراءة سجل «مقدمات على المحل»", error));
+      if (!isMountedRef.current || advancesReqIdRef.current !== reqId || activeOwnerKeyRef.current !== targetOwnerKey) return;
+      if (!Array.isArray(data)) throw new Error("استجابة غير متوقعة عند قراءة سجل «مقدمات على المحل».");
+
+      if (!savingInFlightKeysRef.current.has(targetOwnerKey)) {
+        const note = bgSaveOutcomeRef.current.get(targetOwnerKey);
+        if (note) {
+          bgSaveOutcomeRef.current.delete(targetOwnerKey);
+          setBgSaveNotice(note.message);
+        }
+      }
+      if (data.length > 1) {
+        setLoadedOwnerKey(targetOwnerKey);
+        setAdvancesStatus("error");
+        setShopAdvancesError(`تم رصد ${data.length} سجلات مكررة للمفتاح (${BADR_SHOP_ADVANCES_DOC_KEY}). تم إيقاف العرض والتعديل والحفظ.`);
+        return;
+      }
+      if (data.length === 0) {
+        setLoadedOwnerKey(targetOwnerKey);
+        setAdvanceInputs(createInitialAdvanceInputs());
+        setAdvancesStatus("empty");
+        return;
+      }
+
+      const row = data[0] as BadrAdvanceRow;
+      const parsedVersion = parsePositiveIntVersion(row.version);
+      const extracted = extractRawFieldsMap(row.fields_data);
+      const nextInputs = createEmptyAdvanceInputs();
+      const nextInvalid: BadrAdvanceYear[] = [];
+      const known = new Set<string>(BADR_ADVANCE_YEARS);
+      const foundExtra = extracted.isValidObject ? Object.keys(extracted.map).filter((k) => !known.has(k)) : [];
+      if (!extracted.isValidObject) {
+        nextInvalid.push(...BADR_ADVANCE_YEARS);
+      } else {
+        for (const y of BADR_ADVANCE_YEARS) {
+          const p = parseAdvanceAmount(extracted.map[y]);
+          nextInputs[y] = p.rawDisplay;
+          if (!p.valid) nextInvalid.push(y);
+        }
+      }
+      const hasIssues = !extracted.isValidObject || nextInvalid.length > 0 || foundExtra.length > 0;
+      setLoadedOwnerKey(targetOwnerKey);
+      setAdvanceInputs(nextInputs);
+      setRawFieldsData(extracted.map);
+      setRawFieldsDataPreview(extracted.isValidObject ? "" : stringifyRawPreview(row.fields_data));
+      setExtraFieldKeys(foundExtra);
+      setInvalidAdvanceYears(nextInvalid);
+      setFieldsDataCorrupted(!extracted.isValidObject);
+      setLoadedRowHadDataIssues(hasIssues);
+      setShopAdvancesDocId(row.id ? String(row.id) : null);
+      setShopAdvancesVersion(parsedVersion);
+      setShopAdvancesUpdatedAt(row.updated_at ? String(row.updated_at) : null);
+      setAdvancesStatus("found");
+
+      if (parsedVersion === null) {
+        setShopAdvancesError("رقم الإصدار (version) في السجل المحفوظ غير صالح؛ تم تعطيل التعديل والحفظ.");
+      } else if (!row.id) {
+        setShopAdvancesError("معرّف السجل (id) غير صالح؛ تم تعطيل الحفظ.");
+      } else if (!extracted.isValidObject) {
+        setShopAdvancesError("بنية fields_data غير صالحة. عُرضت القيمة الخام أدناه دون استبدالها بافتراضيات.");
+      } else if (nextInvalid.length > 0 || foundExtra.length > 0) {
+        const parts: string[] = [];
+        if (nextInvalid.length > 0) parts.push(`خانات ناقصة/غير صالحة: ${nextInvalid.join("، ")}`);
+        if (foundExtra.length > 0) parts.push(`مفاتيح إضافية: ${foundExtra.join("، ")}`);
+        setShopAdvancesError(`السجل يتطلب مراجعة قبل الحفظ (${parts.join(" | ")}).`);
+      }
+    } catch (err) {
+      if (!isMountedRef.current || advancesReqIdRef.current !== reqId || activeOwnerKeyRef.current !== targetOwnerKey) return;
+      setLoadedOwnerKey(targetOwnerKey);
+      setAdvanceInputs(createEmptyAdvanceInputs());
+      setAdvancesStatus("error");
+      setShopAdvancesError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    activeOwnerKeyRef.current = currentOwnerKey;
+    advancesReqIdRef.current += 1;
+    setLoadedOwnerKey("");
+    setAdvanceInputs(createEmptyAdvanceInputs());
+    setRawFieldsData({});
+    setRawFieldsDataPreview("");
+    setExtraFieldKeys([]);
+    setInvalidAdvanceYears([]);
+    setFieldsDataCorrupted(false);
+    setLoadedRowHadDataIssues(false);
+    setConfirmCorruptedOverwrite(false);
+    setShopAdvancesDocId(null);
+    setShopAdvancesVersion(null);
+    setShopAdvancesUpdatedAt(null);
+    setShopAdvancesDirty(false);
+    setShopAdvancesError(null);
+    setShopAdvancesNotice(null);
+    setBgSaveNotice(null);
+    setSaveBlockedByConflict(false);
+    if (!currentOwnerKey) {
+      setAdvancesStatus("idle");
+      return;
+    }
+    void loadShopAdvances(cleanSlug, currentOwnerKey);
+  }, [currentOwnerKey, cleanSlug, loadShopAdvances]);
+
+  const isAdvancesOwnerSynced = Boolean(currentOwnerKey && verifiedBadrPartner && loadedOwnerKey === currentOwnerKey);
+  const isSavingCurrentOwner = Boolean(currentOwnerKey && savingOwnerKeys[currentOwnerKey]);
+  const currentInputValidation = useMemo(() => {
+    const invalidYears: BadrAdvanceYear[] = [];
+    const parsedValues: Record<BadrAdvanceYear, number> = { "2022": 0, "2023": 0, "2024": 0, "2025": 0, "2026": 0 };
+    let total = 0;
+    for (const y of BADR_ADVANCE_YEARS) {
+      const r = parseAdvanceAmount(advanceInputs[y]);
+      if (!r.valid) invalidYears.push(y);
+      else {
+        parsedValues[y] = r.value;
+        total += r.value;
+      }
+    }
+    return { allValid: invalidYears.length === 0, invalidYears, parsedValues, total };
+  }, [advanceInputs]);
+
+  const isRowMetadataValidForEdit =
+    advancesStatus === "empty" || (advancesStatus === "found" && Boolean(shopAdvancesDocId) && shopAdvancesVersion !== null);
+  const canEditAdvances = isAdvancesOwnerSynced && !isSavingCurrentOwner && !saveBlockedByConflict && isRowMetadataValidForEdit;
+  const canSaveShopAdvances =
+    canEditAdvances && currentInputValidation.allValid && (!loadedRowHadDataIssues || confirmCorruptedOverwrite);
+
+  const handleAdvanceInputChange = (year: BadrAdvanceYear, nextValue: string) => {
+    if (!canEditAdvances) return;
+    setAdvanceInputs((prev) => ({ ...prev, [year]: nextValue }));
+    setShopAdvancesDirty(true);
+    setConfirmCorruptedOverwrite(false);
+    setShopAdvancesNotice(null);
+  };
+
+  const handleSaveShopAdvances = useCallback(async () => {
+    if (!verifiedBadrPartner || !currentOwnerKey || loadedOwnerKey !== currentOwnerKey || saveBlockedByConflict) return;
+    if (advancesStatus !== "empty" && advancesStatus !== "found") return;
+    if (!currentInputValidation.allValid) {
+      setShopAdvancesError(`أدخل أرقاماً صحيحة غير سالبة لجميع السنوات: ${currentInputValidation.invalidYears.join("، ")}.`);
+      return;
+    }
+    if (loadedRowHadDataIssues && !confirmCorruptedOverwrite) {
+      setShopAdvancesError("يجب مراجعة القيم الأصلية والمفاتيح الإضافية وتفعيل مربع التأكيد قبل الحفظ.");
+      return;
+    }
+    if (advancesStatus === "found" && (!shopAdvancesDocId || shopAdvancesVersion === null)) {
+      setShopAdvancesError("بيانات السجل المحفوظ غير صالحة للتحديث المشروط.");
+      return;
+    }
+
+    const targetOwnerKey = currentOwnerKey;
+    const targetSlug = cleanSlug;
+    const targetPartnerName = verifiedBadrPartner.name;
+    const reqIdAtStart = advancesReqIdRef.current;
+    const statusAtStart = advancesStatus;
+    const expectedIdAtStart = shopAdvancesDocId;
+    const expectedVersionAtStart = shopAdvancesVersion;
+
+    if (savingInFlightKeysRef.current.has(targetOwnerKey)) return;
+    savingInFlightKeysRef.current.add(targetOwnerKey);
+    setSavingOwnerKeys((prev) => (prev[targetOwnerKey] ? prev : { ...prev, [targetOwnerKey]: true }));
+    setShopAdvancesError(null);
+    setShopAdvancesNotice(null);
+    setBgSaveNotice(null);
+
+    const fieldsPayload: Record<string, string> = {
+      "2022": String(currentInputValidation.parsedValues["2022"]),
+      "2023": String(currentInputValidation.parsedValues["2023"]),
+      "2024": String(currentInputValidation.parsedValues["2024"]),
+      "2025": String(currentInputValidation.parsedValues["2025"]),
+      "2026": String(currentInputValidation.parsedValues["2026"]),
+    };
+    const contentMd = buildShopAdvancesMarkdown(
+      targetPartnerName,
+      targetSlug,
+      currentInputValidation.parsedValues,
+      currentInputValidation.total
+    );
+    const nowIso = new Date().toISOString();
+    const memoTitle = "مذكرة مقدمات على المحل — بدر";
+    const memoNotes = "سجل مذكرة داخلية مستقل لمقدمات على المحل — لا يؤثر على الراتب أو الأرباح أو المسحوبات أو القروض أو القيود.";
+
+    const isStillExactRequest = () =>
+      isMountedRef.current && activeOwnerKeyRef.current === targetOwnerKey && advancesReqIdRef.current === reqIdAtStart;
+    const recordDetachedOutcome = (status: BackgroundSaveOutcome["status"], message: string) => {
+      if (!isMountedRef.current) return;
+      if (activeOwnerKeyRef.current === targetOwnerKey) {
+        setBgSaveNotice(message);
+        if (status === "succeeded" || status === "conflict") setSaveBlockedByConflict(true);
+      } else {
+        bgSaveOutcomeRef.current.set(targetOwnerKey, { status, message });
+      }
+    };
+
+    try {
+      const { data: liveRows, error: preErr } = await sharedSupabaseClient
+        .from("partnership_legal_documents")
+        .select("id, version, updated_at")
+        .eq("tenant_slug", targetSlug)
+        .eq("doc_key", BADR_SHOP_ADVANCES_DOC_KEY);
+      if (preErr) throw new Error(formatPartnershipError("تعذر فحص ما قبل الحفظ", preErr));
+      if (!Array.isArray(liveRows)) throw new Error("استجابة غير متوقعة أثناء فحص ما قبل الحفظ.");
+
+      if (liveRows.length > 1) {
+        if (isStillExactRequest()) {
+          setSaveBlockedByConflict(true);
+          setShopAdvancesError(`تم رصد ${liveRows.length} سجلات مكررة. أُوقف الحفظ لحماية البيانات.`);
+        } else {
+          recordDetachedOutcome("conflict", "انتهت عملية حفظ سابقة بتعارض (سجلات مكررة) — أعد التحميل.");
+        }
+        return;
+      }
+
+      if (statusAtStart === "empty") {
+        // NOTE: Pre-write SELECT does NOT prevent concurrent cross-session INSERT races.
+        if (liveRows.length === 1) {
+          if (isStillExactRequest()) {
+            setSaveBlockedByConflict(true);
+            setShopAdvancesError("وُجد سجل أُنشئ من جلسة أخرى بعد فتح المسودة. أُوقف الحفظ ولم يُحدَّث السجل؛ أعد التحميل.");
+          } else {
+            recordDetachedOutcome("conflict", "توقفت عملية حفظ سابقة لظهور سجل جديد — أعد التحميل.");
+          }
+          return;
+        }
+        const { data: insRows, error: insErr } = await sharedSupabaseClient
+          .from("partnership_legal_documents")
+          .insert({
+            tenant_slug: targetSlug,
+            doc_key: BADR_SHOP_ADVANCES_DOC_KEY,
+            title: memoTitle,
+            category: "القوائم",
+            status: "draft",
+            content_md: contentMd,
+            notes: memoNotes,
+            fields_data: fieldsPayload,
+            version: 1,
+            updated_at: nowIso,
+          })
+          .select("id, version, updated_at");
+        if (insErr) throw new Error(formatPartnershipError("تعذر حفظ «مقدمات على المحل»", insErr));
+        if (!Array.isArray(insRows) || insRows.length !== 1) throw new Error("لم يُرجِع الإدخال صفاً واحداً؛ أعد التحميل للتحقق.");
+        if (!isStillExactRequest()) {
+          recordDetachedOutcome("succeeded", "اكتمل إدخال جديد سابق بعد انتقالك — أعد التحميل قبل أي حفظ جديد.");
+          return;
+        }
+        const inserted = insRows[0] as { id?: string; version?: number; updated_at?: string };
+        setShopAdvancesDocId(inserted.id ? String(inserted.id) : null);
+        setShopAdvancesVersion(parsePositiveIntVersion(inserted.version));
+        setShopAdvancesUpdatedAt(inserted.updated_at ? String(inserted.updated_at) : nowIso);
+        setRawFieldsData(fieldsPayload);
+        setRawFieldsDataPreview("");
+        setExtraFieldKeys([]);
+        setInvalidAdvanceYears([]);
+        setFieldsDataCorrupted(false);
+        setLoadedRowHadDataIssues(false);
+        setConfirmCorruptedOverwrite(false);
+        setShopAdvancesDirty(false);
+        setSaveBlockedByConflict(false);
+        setAdvancesStatus("found");
+        setShopAdvancesNotice("تم حفظ مذكرة «مقدمات على المحل» (الإصدار الأول).");
+        return;
+      }
+
+      if (liveRows.length === 0) {
+        if (isStillExactRequest()) {
+          setSaveBlockedByConflict(true);
+          setShopAdvancesError("السجل لم يعد موجوداً في قاعدة البيانات؛ أُوقف الحفظ دون إنشاء بديل.");
+        } else {
+          recordDetachedOutcome("conflict", "توقفت عملية حفظ سابقة لحذف السجل — أعد التحميل.");
+        }
+        return;
+      }
+      const liveRow = liveRows[0] as { id?: string; version?: number };
+      if (String(liveRow.id || "") !== expectedIdAtStart || parsePositiveIntVersion(liveRow.version) !== expectedVersionAtStart) {
+        if (isStillExactRequest()) {
+          setSaveBlockedByConflict(true);
+          setShopAdvancesError("تعدّل السجل من جلسة أخرى. أُوقف الحفظ وبقيت مدخلاتك معروضة؛ أعد التحميل للمقارنة.");
+        } else {
+          recordDetachedOutcome("conflict", "توقفت عملية حفظ سابقة لتعارض إصدار — أعد التحميل.");
+        }
+        return;
+      }
+
+      const nextVersion = (expectedVersionAtStart as number) + 1;
+      const { data: updRows, error: updErr } = await sharedSupabaseClient
+        .from("partnership_legal_documents")
+        .update({
+          title: memoTitle,
+          category: "القوائم",
+          status: "draft",
+          content_md: contentMd,
+          notes: memoNotes,
+          fields_data: fieldsPayload,
+          version: nextVersion,
+          updated_at: nowIso,
+        })
+        .eq("tenant_slug", targetSlug)
+        .eq("doc_key", BADR_SHOP_ADVANCES_DOC_KEY)
+        .eq("id", expectedIdAtStart as string)
+        .eq("version", expectedVersionAtStart as number)
+        .select("id, version, updated_at");
+      if (updErr) throw new Error(formatPartnershipError("تعذر تحديث «مقدمات على المحل»", updErr));
+      if (!Array.isArray(updRows) || updRows.length !== 1 || String((updRows[0] as { id?: string }).id || "") !== expectedIdAtStart) {
+        if (isStillExactRequest()) {
+          setSaveBlockedByConflict(true);
+          setShopAdvancesError("تعذّر تأكيد التحديث لتغيّر السجل أثناء التنفيذ. بقيت مدخلاتك؛ أعد التحميل.");
+        } else {
+          recordDetachedOutcome("conflict", "تعذّر تأكيد تحديث سابق لتغيّر السجل — أعد التحميل.");
+        }
+        return;
+      }
+      if (!isStillExactRequest()) {
+        recordDetachedOutcome("succeeded", "اكتمل تحديث سابق بعد انتقالك — أعد التحميل قبل أي حفظ جديد.");
+        return;
+      }
+      const updated = updRows[0] as { version?: number; updated_at?: string };
+      setShopAdvancesVersion(parsePositiveIntVersion(updated.version));
+      setShopAdvancesUpdatedAt(updated.updated_at ? String(updated.updated_at) : nowIso);
+      setRawFieldsData(fieldsPayload);
+      setRawFieldsDataPreview("");
+      setExtraFieldKeys([]);
+      setInvalidAdvanceYears([]);
+      setFieldsDataCorrupted(false);
+      setLoadedRowHadDataIssues(false);
+      setConfirmCorruptedOverwrite(false);
+      setShopAdvancesDirty(false);
+      setSaveBlockedByConflict(false);
+      setShopAdvancesNotice(`تم تحديث مذكرة «مقدمات على المحل» (v${parsePositiveIntVersion(updated.version) ?? nextVersion}).`);
+    } catch (err) {
+      if (isStillExactRequest()) {
+        setShopAdvancesError(err instanceof Error ? err.message : String(err));
+      } else {
+        recordDetachedOutcome("failed", "انتهت عملية حفظ سابقة بخطأ بعد مغادرتك — أعد التحميل للتحقق.");
+      }
+    } finally {
+      savingInFlightKeysRef.current.delete(targetOwnerKey);
+      if (isMountedRef.current) {
+        setSavingOwnerKeys((prev) => {
+          if (!prev[targetOwnerKey]) return prev;
+          const next = { ...prev };
+          delete next[targetOwnerKey];
+          return next;
+        });
+      }
+    }
+  }, [
+    verifiedBadrPartner,
+    currentOwnerKey,
+    loadedOwnerKey,
+    saveBlockedByConflict,
+    advancesStatus,
+    currentInputValidation,
+    loadedRowHadDataIssues,
+    confirmCorruptedOverwrite,
+    shopAdvancesDocId,
+    shopAdvancesVersion,
+    cleanSlug,
+  ]);
+
   // Separate partner_loan entries from equity capital entries
   const { equityEntries, loanEntries, totalLoanAmount } = useMemo(() => {
     const eq: PartnershipCapitalEntry[] = [];
     const ln: PartnershipCapitalEntry[] = [];
-    for (const entry of capitalEntries) {
+    for (const entry of visibleCapitalEntries) {
       if (String(entry.entry_type || "").toLowerCase() === "partner_loan") {
         ln.push(entry);
       } else {
@@ -290,7 +891,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     }
     const loanSum = ln.reduce((s, e) => s + Number(e.amount || 0), 0);
     return { equityEntries: eq, loanEntries: ln, totalLoanAmount: loanSum };
-  }, [capitalEntries]);
+  }, [visibleCapitalEntries]);
 
   const effectiveDebtBadgeAmount = useMemo(() => {
     if (totalLoanAmount > 0) return totalLoanAmount;
@@ -323,7 +924,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       });
     }
 
-    for (const p of dbProfitShares) {
+    for (const p of visibleProfitShares) {
       const gross = Number(p.gross_share || 0);
       if (gross === 0 && Number(p.net_share || 0) === 0) continue;
       list.push({
@@ -341,7 +942,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       });
     }
 
-    for (const w of dbWithdrawals) {
+    for (const w of visibleWithdrawals) {
       const isGoods = w.withdrawal_type === "goods";
       const goodsDetail =
         isGoods && w.item_name
@@ -381,7 +982,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     }
 
     return list;
-  }, [equityEntries, dbProfitShares, dbWithdrawals]);
+  }, [equityEntries, visibleProfitShares, visibleWithdrawals]);
 
   const filteredEntries = useMemo(() => {
     return allEntries.filter((e) => {
@@ -424,14 +1025,14 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
 
   const handleRefresh = () => {
     void loadPartners().then(() => {
-      if (selectedPartnerName) {
+      if (isPartnersSynced && selectedPartnerName) {
         void loadPartnerLedger(selectedPartnerName);
       }
     });
   };
 
   const handleExportCSV = () => {
-    if (!selectedPartner) return;
+    if (!selectedPartner || !isLedgerSynced) return;
     downloadPartnershipCsv(
       `كشف_حساب_الشريك_${selectedPartner.name}_${cleanSlug}.csv`,
       [
@@ -457,7 +1058,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
   };
 
   const whatsappHref = useMemo(() => {
-    if (!selectedPartner) return null;
+    if (!selectedPartner || !isLedgerSynced) return null;
     const phone = normalizePhone(selectedPartner.phone);
     if (!phone) return null;
     const fullPhone = phone.startsWith("967") ? phone : `967${phone}`;
@@ -471,6 +1072,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     return `https://wa.me/${fullPhone}?text=${msg}`;
   }, [
     selectedPartner,
+    isLedgerSynced,
     startDate,
     endDate,
     selectedSharePercent,
@@ -484,7 +1086,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
   return (
     <div className="space-y-6 animate-in fade-in" dir="rtl">
       {/* Error Banner (No Silent Failure) */}
-      {errorMessage && (
+      {visibleErrorMessage && (
         <div
           role="alert"
           className="p-4 rounded-xl bg-rose-950/60 border border-rose-500/60 text-rose-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -493,7 +1095,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <div>
               <strong className="block text-rose-300 mb-0.5">خطأ في جلب بيانات كشف الحساب من Supabase</strong>
-              <span>{errorMessage}</span>
+              <span>{visibleErrorMessage}</span>
             </div>
           </div>
           <button
@@ -531,20 +1133,20 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
             <div>
               <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                اختيار الشريك ({dbPartners.length} شريك):
+                اختيار الشريك ({visiblePartners.length} شريك):
               </label>
               <select
-                value={selectedPartnerName}
+                value={selectedPartner ? selectedPartnerName : ""}
                 onChange={(e) => setSelectedPartnerName(e.target.value)}
-                disabled={loadingPartners || dbPartners.length === 0}
+                disabled={loadingPartners || !isPartnersSynced || visiblePartners.length === 0}
                 className="w-full h-[40px] bg-[#0A192F] border border-[#1E3A8A]/60 focus:border-[#C9A227] rounded-lg px-3 text-xs text-slate-200 font-bold focus:outline-none transition-colors disabled:opacity-50"
               >
-                {dbPartners.length === 0 ? (
+                {visiblePartners.length === 0 ? (
                   <option value="">
-                    {loadingPartners ? "جاري تحميل الشركاء..." : "لا يوجد شركاء"}
+                    {loadingPartners || !isPartnersSynced ? "جاري تحميل الشركاء..." : "لا يوجد شركاء"}
                   </option>
                 ) : (
-                  dbPartners.map((p) => {
+                  visiblePartners.map((p) => {
                     const pct = totalShares > 0 ? (Number(p.shares || 0) / totalShares) * 100 : 0;
                     return (
                       <option key={p.id || p.name} value={p.name}>
@@ -609,7 +1211,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             <button
               type="button"
               onClick={() => handleExportCSV()}
-              disabled={!selectedPartner || filteredEntries.length === 0}
+              disabled={!selectedPartner || !isLedgerSynced || filteredEntries.length === 0}
               className="min-h-[40px] px-3 rounded-lg text-xs font-bold text-slate-200 hover:text-white bg-[#0A192F] border border-[#1E3A8A]/50 hover:bg-[#1E3A8A]/60 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -632,7 +1234,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                 onClick={() =>
                   setNoticeMessage("لا يوجد رقم هاتف مسجل لهذا الشريك في قاعدة البيانات.")
                 }
-                disabled={!selectedPartner}
+                disabled={!selectedPartner || !isLedgerSynced}
                 className="min-h-[40px] px-3 rounded-lg text-xs font-bold text-slate-400 bg-[#0A192F] border border-[#1E3A8A]/50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5 shrink-0" />
@@ -643,7 +1245,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             <button
               type="button"
               onClick={() => setIsPrintModalOpen(true)}
-              disabled={!selectedPartner}
+              disabled={!selectedPartner || !isLedgerSynced}
               className="min-h-[40px] px-4 rounded-lg text-xs font-black text-[#0A192F] bg-[#C9A227] hover:bg-[#b59020] transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50"
             >
               <Printer className="w-4 h-4 shrink-0" />
@@ -654,7 +1256,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       </div>
 
       {/* Empty Partners State */}
-      {!loadingPartners && dbPartners.length === 0 && !errorMessage && (
+      {!loadingPartners && isPartnersSynced && visiblePartners.length === 0 && !visibleErrorMessage && (
         <div className="p-10 rounded-xl bg-[#112240] border border-[#1E3A8A]/50 text-center space-y-3">
           <Users className="w-10 h-10 text-[#C9A227]/60 mx-auto" />
           <h3 className="text-sm font-bold text-white">
@@ -698,35 +1300,32 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           <div className="p-4 rounded-xl bg-[#112240] border border-[#1E3A8A]/50 shadow-lg shadow-black/20">
             <span className="text-[11px] text-slate-400 block mb-1">إجمالي الدائن (مساهمات + أرباح)</span>
             <span className="text-lg font-black text-emerald-400 font-mono tabular-nums truncate block">
-              {formatYER(totalCredits)} ر.ي
+              {isLedgerSynced ? `${formatYER(totalCredits)} ر.ي` : "—"}
             </span>
             <span className="text-[10px] text-slate-400 block mt-1 font-mono">
-              مساهمات: {formatYER(totalCapitalCredit)} · أرباح: {formatYER(totalProfitCredit)}
-              {totalLoanAmount > 0 ? ` · دين منفصل: ${formatYER(totalLoanAmount)}` : ""}
+              {isLedgerSynced
+                ? `مساهمات: ${formatYER(totalCapitalCredit)} · أرباح: ${formatYER(totalProfitCredit)}${totalLoanAmount > 0 ? ` · دين منفصل: ${formatYER(totalLoanAmount)}` : ""}`
+                : "جاري المزامنة..."}
             </span>
           </div>
 
           <div className="p-4 rounded-xl bg-[#112240] border border-[#1E3A8A]/50 shadow-lg shadow-black/20">
             <span className="text-[11px] text-slate-400 block mb-1">إجمالي المدين (مسحوبات)</span>
             <span className="text-lg font-black text-rose-400 font-mono tabular-nums truncate block">
-              {formatYER(totalDebits)} ر.ي
+              {isLedgerSynced ? `${formatYER(totalDebits)} ر.ي` : "—"}
             </span>
             <span className="text-[10px] text-slate-400 block mt-1">
-              نقدية وبضاعة ({dbWithdrawals.length} حركة مسجلة)
+              {isLedgerSynced ? `نقدية وبضاعة (${visibleWithdrawals.length} حركة مسجلة)` : "جاري المزامنة..."}
             </span>
           </div>
 
           <div className="p-4 rounded-xl bg-[#112240] border border-[#1E3A8A]/50 shadow-lg shadow-black/20">
             <span className="text-[11px] text-slate-400 block mb-1">الرصيد الصافي (الملكية + الجاري)</span>
-            <span
-              className={`text-lg font-black font-mono tabular-nums truncate block ${
-                finalBalance >= 0 ? "text-emerald-400" : "text-rose-400"
-              }`}
-            >
-              {formatYER(finalBalance)} ر.ي
+            <span className={`text-lg font-black font-mono tabular-nums truncate block ${isLedgerSynced ? (finalBalance >= 0 ? "text-emerald-400" : "text-rose-400") : "text-slate-400"}`}>
+              {isLedgerSynced ? `${formatYER(finalBalance)} ر.ي` : "—"}
             </span>
             <span className="text-[10px] text-slate-400 block mt-1">
-              {finalBalance >= 0 ? "رصيد دائن لصالح الشريك" : "رصيد مدين على الشريك"}
+              {isLedgerSynced ? (finalBalance >= 0 ? "رصيد دائن لصالح الشريك" : "رصيد مدين على الشريك") : "جاري المزامنة..."}
             </span>
           </div>
         </div>
@@ -768,6 +1367,184 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         </div>
       )}
 
+      {verifiedBadrPartner && (
+        <section
+          aria-label="مقدمات على المحل"
+          className={`p-4 md:p-5 rounded-xl bg-[#112240] shadow-lg shadow-black/20 space-y-4 border ${
+            advancesStatus === "error" || saveBlockedByConflict || (advancesStatus === "found" && (shopAdvancesVersion === null || !shopAdvancesDocId))
+              ? "border-rose-500/60"
+              : advancesStatus === "empty" || shopAdvancesDirty || loadedRowHadDataIssues
+              ? "border-amber-500/60"
+              : "border-[#C9A227]/50"
+          }`}
+        >
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm md:text-base font-black text-white">مقدمات على المحل</h3>
+                {isAdvancesOwnerSynced && advancesStatus === "empty" && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[10px] font-bold">قيم ابتدائية غير محفوظة</span>
+                )}
+                {isAdvancesOwnerSynced && advancesStatus === "found" && !shopAdvancesDirty && !loadedRowHadDataIssues && !saveBlockedByConflict && shopAdvancesDocId && shopAdvancesVersion !== null && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold font-mono">محفوظ · v{shopAdvancesVersion}</span>
+                )}
+                {isAdvancesOwnerSynced && advancesStatus === "found" && shopAdvancesDirty && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[10px] font-bold">تعديلات محلية غير محفوظة</span>
+                )}
+                {isAdvancesOwnerSynced && advancesStatus === "found" && loadedRowHadDataIssues && (
+                  <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/40 text-[10px] font-bold">بيانات محفوظة تتطلب مراجعة</span>
+                )}
+                {saveBlockedByConflict && (
+                  <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/40 text-[10px] font-bold">تعارض / حالة سابقة — أعد التحميل</span>
+                )}
+                {isAdvancesOwnerSynced && advancesStatus === "error" && (
+                  <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/40 text-[10px] font-bold">تعذرت القراءة — الحفظ معطّل</span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed flex items-start gap-1.5">
+                <Info className="w-3.5 h-3.5 text-[#C9A227] shrink-0 mt-0.5" />
+                <span>بند مذكرة مستقل تماماً خارج الراتب والمكافأة والمسحوبات والقروض والأرباح والرصيد التراكمي، ولا ينشئ قيوداً محاسبية.</span>
+              </p>
+              {isAdvancesOwnerSynced && advancesStatus === "found" && shopAdvancesUpdatedAt && (
+                <p className="text-[10px] text-slate-400 font-mono">آخر تحديث: {shopAdvancesUpdatedAt.slice(0, 19).replace("T", " ")}</p>
+              )}
+            </div>
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              <button
+                type="button"
+                onClick={() => void loadShopAdvances(cleanSlug, currentOwnerKey)}
+                disabled={isSavingCurrentOwner || advancesStatus === "loading"}
+                className="min-h-[38px] px-3 rounded-lg text-xs font-bold text-slate-200 bg-[#0A192F] border border-[#1E3A8A]/60 hover:bg-[#1E3A8A]/60 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[#C9A227] ${advancesStatus === "loading" || !isAdvancesOwnerSynced ? "animate-spin" : ""}`} />
+                <span>إعادة تحميل البيانات</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveShopAdvances()}
+                disabled={!canSaveShopAdvances}
+                className="min-h-[38px] px-4 rounded-lg text-xs font-black text-[#0A192F] bg-[#C9A227] hover:bg-[#b59020] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                {canSaveShopAdvances ? <Save className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                <span>{isSavingCurrentOwner ? "جاري الحفظ..." : "حفظ المقدمات"}</span>
+              </button>
+            </div>
+          </div>
+
+          {bgSaveNotice && (
+            <div className="p-3 rounded-lg bg-sky-950/60 border border-sky-500/50 text-sky-100 text-xs flex items-start gap-2">
+              <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+              <span>{bgSaveNotice}</span>
+            </div>
+          )}
+          {shopAdvancesError && (
+            <div role="alert" className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/60 text-rose-100 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{shopAdvancesError}</span>
+            </div>
+          )}
+          {shopAdvancesNotice && (
+            <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{shopAdvancesNotice}</span>
+            </div>
+          )}
+
+          {!isAdvancesOwnerSynced || advancesStatus === "loading" ? (
+            <div className="p-6 rounded-lg bg-[#0A192F]/70 border border-[#1E3A8A]/40 text-center text-xs text-slate-400">جاري تحميل بيانات «مقدمات على المحل»...</div>
+          ) : advancesStatus === "error" ? (
+            <div className="p-4 rounded-lg bg-[#0A192F]/70 border border-rose-500/40 text-center text-xs text-rose-200">أُوقف عرض المبالغ والحفظ لتعذر القراءة دون استخدام أي قيم افتراضية.</div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+                {BADR_ADVANCE_YEARS.map((year) => {
+                  const isRawInvalid = invalidAdvanceYears.includes(year);
+                  const isCurrentInvalid = currentInputValidation.invalidYears.includes(year);
+                  const originalRaw = fieldsDataCorrupted ? "بنية fields_data غير صالحة" : formatRawValueForDisplay(rawFieldsData[year]);
+                  return (
+                    <div key={year} className={`p-3 rounded-lg bg-[#0A192F] border ${isCurrentInvalid ? "border-rose-500/70" : "border-[#1E3A8A]/60"}`}>
+                      <label htmlFor={`badr-advance-${year}`} className="block text-[11px] font-bold text-[#C9A227] mb-1 font-mono">سنة {year}</label>
+                      <input
+                        id={`badr-advance-${year}`}
+                        type="text"
+                        inputMode="decimal"
+                        value={advanceInputs[year]}
+                        onChange={(e) => handleAdvanceInputChange(year, e.target.value)}
+                        disabled={!canEditAdvances}
+                        placeholder="أدخل مبلغاً صحيحاً"
+                        className="w-full h-[38px] bg-[#112240] border border-[#1E3A8A]/60 focus:border-[#C9A227] rounded-md px-2.5 text-xs text-white font-mono tabular-nums focus:outline-none disabled:opacity-50"
+                      />
+                      {isRawInvalid && <span className="block text-[10px] text-rose-300 mt-1 break-all">الأصل: {originalRaw}</span>}
+                      {!isRawInvalid && isCurrentInvalid && <span className="block text-[10px] text-rose-300 mt-1">مطلوب رقم غير سالب</span>}
+                    </div>
+                  );
+                })}
+                <div className="p-3 rounded-lg bg-[#0A192F] border border-[#C9A227]/60 flex flex-col justify-center">
+                  <span className="text-[11px] text-slate-400 block mb-1">إجمالي المقدمات</span>
+                  {currentInputValidation.allValid ? (
+                    <span className="text-base font-black text-[#C9A227] font-mono tabular-nums">{formatYER(currentInputValidation.total)} ر.ي</span>
+                  ) : (
+                    <span className="text-xs font-bold text-rose-300">غير مكتمل</span>
+                  )}
+                  <span className="text-[10px] text-slate-400 mt-0.5">
+                    {advancesStatus === "empty" ? "غير محفوظ" : shopAdvancesDirty ? "تعديلات غير محفوظة" : "مطابق للمحفوظ"}
+                  </span>
+                </div>
+              </div>
+
+              {loadedRowHadDataIssues && advancesStatus === "found" && shopAdvancesDocId && shopAdvancesVersion !== null && (
+                <div className="p-3.5 rounded-lg bg-amber-950/35 border border-amber-500/50 space-y-3 text-xs text-amber-100">
+                  <div className="font-bold text-amber-300">مراجعة البيانات الأصلية قبل تأكيد الاستبدال:</div>
+                  {fieldsDataCorrupted ? (
+                    <pre className="p-2.5 rounded bg-[#0A192F] border border-rose-500/40 text-[11px] font-mono text-rose-200 whitespace-pre-wrap break-all max-h-40 overflow-y-auto" dir="ltr">{rawFieldsDataPreview}</pre>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-right text-[11px] border border-amber-500/30 bg-[#0A192F]/80">
+                        <thead className="bg-[#0A192F] text-amber-300">
+                          <tr>
+                            <th className="p-2 border-b border-amber-500/30">السنة</th>
+                            <th className="p-2 border-b border-amber-500/30">الأصل المحفوظ</th>
+                            <th className="p-2 border-b border-amber-500/30">القيمة الجديدة</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-amber-500/20 font-mono">
+                          {BADR_ADVANCE_YEARS.map((y) => {
+                            const pn = parseAdvanceAmount(advanceInputs[y]);
+                            return (
+                              <tr key={y}>
+                                <td className="p-2 text-[#C9A227]">{y}</td>
+                                <td className="p-2 text-rose-200 break-all">{formatRawValueForDisplay(rawFieldsData[y])}</td>
+                                <td className="p-2 text-emerald-200">{pn.valid ? formatYER(pn.value) : `غير صالحة: ${formatRawValueForDisplay(advanceInputs[y])}`}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {extraFieldKeys.length > 0 && (
+                    <div className="p-2.5 rounded bg-rose-950/50 border border-rose-500/40 text-[11px] text-rose-100 space-y-1">
+                      <strong className="block text-rose-300">مفاتيح إضافية ستُستبدل عند الحفظ (سيُحتفظ بـ 2022–2026 فقط):</strong>
+                      {extraFieldKeys.map((k) => <div key={k} className="font-mono break-all">{k}: {formatRawValueForDisplay(rawFieldsData[k])}</div>)}
+                    </div>
+                  )}
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmCorruptedOverwrite}
+                      onChange={(e) => setConfirmCorruptedOverwrite(e.target.checked)}
+                      disabled={!canEditAdvances || !currentInputValidation.allValid}
+                      className="mt-0.5 accent-[#C9A227]"
+                    />
+                    <span>أقرّ بمراجعة القيم الأصلية والمفاتيح أعلاه وأوافق على حفظ القيم الرقمية الصحيحة الجديدة بدلاً منها.</span>
+                  </label>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
       {/* Statement Table */}
       {selectedPartner && (
         <div className="border border-[#1E3A8A]/50 rounded-xl bg-[#112240] shadow-lg shadow-black/20 overflow-x-auto">
@@ -784,7 +1561,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E3A8A]/30 text-slate-200">
-              {loadingLedger ? (
+              {loadingLedger || !isLedgerSynced ? (
                 <tr>
                   <td colSpan={7} className="p-8 text-center text-slate-400">
                     جاري تحميل كشف الحساب من Supabase...
@@ -895,6 +1672,117 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                 <strong>تنبيه:</strong> يوجد دين مستقل على الشراكة بقيمة{" "}
                 <strong className="font-mono">{formatYER(totalLoanAmount)} ر.ي</strong>{" "}
                 (قرض شريك — غير مضاف لرصيد الملكية أدناه).
+              </div>
+            )}
+
+            {verifiedBadrPartner && (
+              <div
+                className={`mb-4 p-3 rounded-lg text-xs ${
+                  !isAdvancesOwnerSynced || advancesStatus === "loading" || advancesStatus === "idle"
+                    ? "border border-slate-400 bg-slate-100 text-slate-800"
+                    : advancesStatus === "error" || saveBlockedByConflict || (advancesStatus === "found" && (shopAdvancesVersion === null || !shopAdvancesDocId))
+                    ? "border border-rose-500 bg-rose-50 text-rose-900"
+                    : advancesStatus === "empty"
+                    ? "border-2 border-dashed border-amber-600 bg-amber-50 text-amber-950"
+                    : shopAdvancesDirty || loadedRowHadDataIssues || !currentInputValidation.allValid
+                    ? "border border-amber-500 bg-amber-50 text-amber-950"
+                    : "border border-slate-400 bg-slate-50 text-slate-900"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <strong className="text-xs font-black">مذكرة مستقلة: مقدمات على المحل (خارج رصيد الملكية والرصيد التراكمي)</strong>
+                  <span className="text-[10px] font-bold">
+                    {!isAdvancesOwnerSynced || advancesStatus === "loading" || advancesStatus === "idle"
+                      ? "القراءة جارية — لم تُطبع أرقام"
+                      : advancesStatus === "error"
+                      ? "خطأ قراءة — لم تُطبع أرقام"
+                      : advancesStatus === "empty"
+                      ? "قيم ابتدائية مقترحة — غير محفوظة / غير معتمدة"
+                      : saveBlockedByConflict
+                      ? "تعارض / حالة سابقة — غير محفوظة"
+                      : shopAdvancesVersion === null || !shopAdvancesDocId
+                      ? "تعريف السجل غير صالح"
+                      : shopAdvancesDirty
+                      ? `تعديلات محلية غير محفوظة (آخر محفوظ: v${shopAdvancesVersion})`
+                      : loadedRowHadDataIssues || !currentInputValidation.allValid
+                      ? `سجل ناقص أو غير صالح (v${shopAdvancesVersion})`
+                      : `محفوظ في DB — v${shopAdvancesVersion}${shopAdvancesUpdatedAt ? ` (${shopAdvancesUpdatedAt.slice(0, 10)})` : ""}`}
+                  </span>
+                </div>
+
+                {!isAdvancesOwnerSynced || advancesStatus === "loading" || advancesStatus === "idle" ? (
+                  <p className="text-[11px]">جاري تحميل سجل «مقدمات على المحل» — لم تُدرج أي أرقام غير مؤكدة.</p>
+                ) : advancesStatus === "error" ? (
+                  <p className="text-[11px]">تعذرت قراءة سجل «مقدمات على المحل» — لم تُطبع أي أرقام أو قيم افتراضية.</p>
+                ) : (
+                  <>
+                    {advancesStatus === "empty" && (
+                      <p className="text-[10px] font-bold text-amber-900 mb-1.5">تحذير: قيم ابتدائية للعرض فقط ولم تُحفظ ولم تُعتمد في DB.</p>
+                    )}
+                    {advancesStatus === "found" && shopAdvancesDirty && (
+                      <p className="text-[10px] font-bold text-amber-900 mb-1.5">تحذير: «القيمة الحالية» تتضمن تعديلات محلية غير محفوظة.</p>
+                    )}
+                    {advancesStatus === "found" && saveBlockedByConflict && (
+                      <p className="text-[10px] font-bold text-rose-800 mb-1.5">تحذير تعارض: أُوقف الحفظ لتغيّر السجل من جلسة أخرى.</p>
+                    )}
+                    {advancesStatus === "found" && (shopAdvancesVersion === null || !shopAdvancesDocId) && (
+                      <p className="text-[10px] font-bold text-rose-800 mb-1.5">تنبيه: معرّف السجل أو رقم الإصدار غير صالح.</p>
+                    )}
+                    {advancesStatus === "found" && (loadedRowHadDataIssues || !currentInputValidation.allValid) && (
+                      <p className="text-[10px] font-bold text-rose-800 mb-1.5">
+                        تنبيه بيانات ناقصة/غير صالحة
+                        {fieldsDataCorrupted ? " (تلف fields_data)" : invalidAdvanceYears.length > 0 ? ` بالأصل (${invalidAdvanceYears.join("، ")})` : ""}
+                        {currentInputValidation.invalidYears.length > 0 ? ` وبالحالي (${currentInputValidation.invalidYears.join("، ")})` : ""}
+                        {extraFieldKeys.length > 0 ? ` ومفاتيح إضافية (${extraFieldKeys.join("، ")})` : ""}.
+                      </p>
+                    )}
+                    <table className="w-full border-collapse border border-slate-300 text-center text-[10px] md:text-xs bg-white">
+                      <thead className="bg-slate-200 font-bold">
+                        <tr>
+                          <th className="border border-slate-300 p-1">الحالة</th>
+                          {BADR_ADVANCE_YEARS.map((y) => <th key={y} className="border border-slate-300 p-1 font-mono">{y}</th>)}
+                          <th className="border border-slate-300 p-1">الإجمالي</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td className="border border-slate-300 p-1 font-bold text-right pr-2 whitespace-nowrap">القيمة الحالية</td>
+                          {BADR_ADVANCE_YEARS.map((y) => {
+                            const pc = parseAdvanceAmount(advanceInputs[y]);
+                            return (
+                              <td key={y} className={`border border-slate-300 p-1 font-mono whitespace-nowrap ${pc.valid ? "" : "text-rose-800 font-bold"}`}>
+                                {pc.valid ? formatYER(pc.value) : `غير صالحة: ${formatRawValueForDisplay(advanceInputs[y])}`}
+                              </td>
+                            );
+                          })}
+                          <td className="border border-slate-300 p-1 font-mono font-black whitespace-nowrap">
+                            {!currentInputValidation.allValid
+                              ? "غير مكتمل — غير معتمد"
+                              : advancesStatus === "empty"
+                              ? `${formatYER(currentInputValidation.total)} ر.ي (غير محفوظ)`
+                              : shopAdvancesDirty || saveBlockedByConflict || loadedRowHadDataIssues || shopAdvancesVersion === null || !shopAdvancesDocId
+                              ? `${formatYER(currentInputValidation.total)} ر.ي (غير معتمد)`
+                              : `${formatYER(currentInputValidation.total)} ر.ي`}
+                          </td>
+                        </tr>
+                        {advancesStatus === "found" && (shopAdvancesDirty || loadedRowHadDataIssues || !currentInputValidation.allValid) && (
+                          <tr className="bg-slate-50 text-slate-700">
+                            <td className="border border-slate-300 p-1 font-bold text-right pr-2 whitespace-nowrap">الأصل المحفوظ</td>
+                            {BADR_ADVANCE_YEARS.map((y) => (
+                              <td key={y} className="border border-slate-300 p-1 font-mono whitespace-nowrap break-all">
+                                {fieldsDataCorrupted ? "بنية غير صالحة" : formatRawValueForDisplay(rawFieldsData[y])}
+                              </td>
+                            ))}
+                            <td className="border border-slate-300 p-1 font-bold whitespace-nowrap">
+                              {shopAdvancesVersion !== null ? `v${shopAdvancesVersion}` : "إصدار غير صالح"}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                    <p className="text-[10px] mt-1.5 text-slate-700">مذكرة مستقلة خارج الراتب والمكافأة والمسحوبات والقروض والأرباح ولا تدخل في إجمالي الكشف أدناه.</p>
+                  </>
+                )}
               </div>
             )}
 

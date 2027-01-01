@@ -133,7 +133,7 @@ export const PartnershipLegalDocumentsView: React.FC<
     setErrorMsg(null);
     try {
       const rows = await listDocs(activeSlug);
-      setSavedDocs(rows);
+      setSavedDocs(rows.filter((r) => r.doc_key !== "badr_shop_advances_memo"));
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -161,7 +161,7 @@ export const PartnershipLegalDocumentsView: React.FC<
   const combinedDocs = useMemo(() => {
     const builtInKeys = new Set(LEGAL_DOCUMENTS.map((d) => d.key));
     const customDefs: Array<{ def: LegalDocDefinition; saved: SavedLegalDocument }> = savedDocs
-      .filter((s) => !builtInKeys.has(s.doc_key))
+      .filter((s) => !builtInKeys.has(s.doc_key) && s.doc_key !== "badr_shop_advances_memo")
       .map((s) => ({
         def: {
           key: s.doc_key,
