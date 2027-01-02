@@ -115,6 +115,16 @@ const BADR_SHOP_ADVANCES_INITIAL_VALUES: Record<BadrAdvanceYear, number> = {
   "2025": 0,
   "2026": 0,
 };
+const BADR_PREPAID_RENT_ANNUAL = 100000;
+const BADR_PREPAID_RENT_YEARS = 6.5;
+const BADR_PREPAID_RENT_APPROVED_AMOUNT = 650000;
+interface BadrPrepaidRentStatementInfo {
+  foundInDb: boolean;
+  amount: number | null;
+  fiscalYear: number | null;
+  statementType: string | null;
+  fieldKey: string | null;
+}
 type AdvancesLoadStatus = "idle" | "loading" | "found" | "empty" | "error";
 interface BadrAdvanceRow {
   id: string;
@@ -506,6 +516,8 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
   const [badrFyRows, setBadrFyRows] = useState<BadrFiscalYearRow[]>([]);
   const [badrIncRows, setBadrIncRows] = useState<BadrIncomeStatementRow[]>([]);
   const [badrPcaeRows, setBadrPcaeRows] = useState<BadrCurrentAccountRightRow[]>([]);
+  const [badrPrepaidRentInfo, setBadrPrepaidRentInfo] = useState<BadrPrepaidRentStatementInfo | null>(null);
+  const [badrBsError, setBadrBsError] = useState<string | null>(null);
   const [badrFyError, setBadrFyError] = useState<string | null>(null);
   const [badrIncError, setBadrIncError] = useState<string | null>(null);
   const [badrPcaeError, setBadrPcaeError] = useState<string | null>(null);
@@ -918,12 +930,14 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     setBadrFyRows([]);
     setBadrIncRows([]);
     setBadrPcaeRows([]);
+    setBadrPrepaidRentInfo(null);
+    setBadrBsError(null);
     setBadrFyError(null);
     setBadrIncError(null);
     setBadrPcaeError(null);
     setBadrRightsStatus("loading");
 
-    const [fySettled, incSettled, pcaeSettled] = await Promise.allSettled([
+    const [fySettled, incSettled, pcaeSettled, bsSettled] = await Promise.allSettled([
       sharedSupabaseClient
         .from("partnership_fiscal_years")
         .select("id, tenant_slug, fiscal_year, status, salary_expense, management_fee_percent, management_fee_amount, net_profit")
@@ -941,6 +955,12 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         .eq("tenant_slug", targetSlug)
         .eq("partner_name", targetPartnerName)
         .order("entry_date", { ascending: true }),
+      sharedSupabaseClient
+        .from("partnership_financial_statements")
+        .select("id, tenant_slug, fiscal_year, statement_type, data")
+        .eq("tenant_slug", targetSlug)
+        .in("statement_type", ["balance_sheet", "financial_position"])
+        .order("fiscal_year", { ascending: false }),
     ]);
 
     if (!isMountedRef.current || badrRightsReqIdRef.current !== reqId || activeOwnerKeyRef.current !== targetOwnerKey) {
@@ -950,9 +970,17 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     let fyErrMsg: string | null = null;
     let incErrMsg: string | null = null;
     let pcaeErrMsg: string | null = null;
+    let bsErrMsg: string | null = null;
     let nextFy: BadrFiscalYearRow[] = [];
     let nextInc: BadrIncomeStatementRow[] = [];
     let nextPcae: BadrCurrentAccountRightRow[] = [];
+    let nextPrepaidInfo: BadrPrepaidRentStatementInfo = {
+      foundInDb: false,
+      amount: null,
+      fiscalYear: null,
+      statementType: null,
+      fieldKey: null,
+    };
 
     if (fySettled.status === "rejected") {
       fyErrMsg = `تعذر قراءة السنوات المالية: ${fySettled.reason instanceof Error ? fySettled.reason.message : String(fySettled.reason)}`;
@@ -995,10 +1023,43 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       );
     }
 
+    if (bsSettled.status === "rejected") {
+      bsErrMsg = `تعذر فحص الإيجارات المقدمة في القوائم المالية: ${bsSettled.reason instanceof Error ? bsSettled.reason.message : String(bsSettled.reason)}`;
+    } else if (bsSettled.value.error) {
+      bsErrMsg = formatPartnershipError("تعذر فحص الإيجارات المقدمة في القوائم المالية", bsSettled.value.error);
+    } else if (Array.isArray(bsSettled.value.data)) {
+      const bsRows = (bsSettled.value.data as BadrIncomeStatementRow[]).filter(
+        (r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === targetSlug
+      );
+      const prepaidKeys = ["prepaidRent", "prepaid_rent"] as const;
+      for (const row of bsRows) {
+        const extracted = extractRawFieldsMap(row.data);
+        if (!extracted.isValidObject) continue;
+        let matched = false;
+        for (const key of prepaidKeys) {
+          const val = parseStoredFiniteNumber(extracted.map[key]);
+          if (val !== null) {
+            nextPrepaidInfo = {
+              foundInDb: true,
+              amount: val,
+              fiscalYear: Number.isInteger(Number(row.fiscal_year)) ? Number(row.fiscal_year) : null,
+              statementType: String(row.statement_type || ""),
+              fieldKey: key,
+            };
+            matched = true;
+            break;
+          }
+        }
+        if (matched) break;
+      }
+    }
+
     setLoadedRightsOwnerKey(targetOwnerKey);
     setBadrFyRows(nextFy);
     setBadrIncRows(nextInc);
     setBadrPcaeRows(nextPcae);
+    setBadrPrepaidRentInfo(nextPrepaidInfo);
+    setBadrBsError(bsErrMsg);
     setBadrFyError(fyErrMsg);
     setBadrIncError(incErrMsg);
     setBadrPcaeError(pcaeErrMsg);
@@ -1016,6 +1077,8 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     setBadrFyRows([]);
     setBadrIncRows([]);
     setBadrPcaeRows([]);
+    setBadrPrepaidRentInfo(null);
+    setBadrBsError(null);
     setBadrFyError(null);
     setBadrIncError(null);
     setBadrPcaeError(null);
@@ -1044,9 +1107,17 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         badrRightsSummary: {
           recordedSalaryYears: 0,
           totalRecordedSalaries: 0,
+          approvedSalaryYears: 0,
+          approvedSalariesTotal: 0,
+          unapprovedSalaryYears: 0,
+          unapprovedSalariesTotal: 0,
           salaryConflictCount: 0,
           recordedMgmtFeeYears: 0,
           totalRecordedMgmtFees: 0,
+          approvedMgmtFeeYears: 0,
+          approvedMgmtFeesTotal: 0,
+          unapprovedMgmtFeeYears: 0,
+          unapprovedMgmtFeesTotal: 0,
           mgmtFeeConflictCount: 0,
           totalSalaryLedgerNet: 0,
           totalBonusLedgerNet: 0,
@@ -1086,9 +1157,17 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     const rows: BadrAnnualRightsRow[] = [];
     let recordedSalaryYears = 0;
     let totalRecordedSalaries = 0;
+    let approvedSalaryYears = 0;
+    let approvedSalariesTotal = 0;
+    let unapprovedSalaryYears = 0;
+    let unapprovedSalariesTotal = 0;
     let salaryConflictCount = 0;
     let recordedMgmtFeeYears = 0;
     let totalRecordedMgmtFees = 0;
+    let approvedMgmtFeeYears = 0;
+    let approvedMgmtFeesTotal = 0;
+    let unapprovedMgmtFeeYears = 0;
+    let unapprovedMgmtFeesTotal = 0;
     let mgmtFeeConflictCount = 0;
     let anyDuplicateYears = false;
 
@@ -1144,6 +1223,13 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         } else if (salaryResolved.value !== null) {
           recordedSalaryYears += 1;
           totalRecordedSalaries += salaryResolved.value;
+          if (fyOnlyUnapproved) {
+            unapprovedSalaryYears += 1;
+            unapprovedSalariesTotal += salaryResolved.value;
+          } else {
+            approvedSalaryYears += 1;
+            approvedSalariesTotal += salaryResolved.value;
+          }
         }
 
         if (mgmtResolved.conflict) {
@@ -1151,6 +1237,13 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         } else if (mgmtResolved.value !== null) {
           recordedMgmtFeeYears += 1;
           totalRecordedMgmtFees += mgmtResolved.value;
+          if (fyOnlyUnapproved) {
+            unapprovedMgmtFeeYears += 1;
+            unapprovedMgmtFeesTotal += mgmtResolved.value;
+          } else {
+            approvedMgmtFeeYears += 1;
+            approvedMgmtFeesTotal += mgmtResolved.value;
+          }
         }
       }
 
@@ -1210,9 +1303,17 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       badrRightsSummary: {
         recordedSalaryYears,
         totalRecordedSalaries,
+        approvedSalaryYears,
+        approvedSalariesTotal,
+        unapprovedSalaryYears,
+        unapprovedSalariesTotal,
         salaryConflictCount,
         recordedMgmtFeeYears,
         totalRecordedMgmtFees,
+        approvedMgmtFeeYears,
+        approvedMgmtFeesTotal,
+        unapprovedMgmtFeeYears,
+        unapprovedMgmtFeesTotal,
         mgmtFeeConflictCount,
         totalSalaryLedgerNet,
         totalBonusLedgerNet,
@@ -1658,15 +1759,29 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       !loadedRowHadDataIssues &&
       currentInputValidation.allValid
   );
-  const summarySalariesValue = isRightsReadyForSummary
-    ? badrRightsSummary.totalRecordedSalaries
+  const summaryApprovedSalariesValue = isRightsReadyForSummary
+    ? badrRightsSummary.approvedSalariesTotal
     : null;
-  const summaryBonusesValue = isRightsReadyForSummary
-    ? badrRightsSummary.totalRecordedMgmtFees
+  const summaryUnapprovedSalariesValue = isRightsReadyForSummary
+    ? badrRightsSummary.unapprovedSalariesTotal
+    : null;
+  const summaryApprovedBonusesValue = isRightsReadyForSummary
+    ? badrRightsSummary.approvedMgmtFeesTotal
+    : null;
+  const summaryUnapprovedBonusesValue = isRightsReadyForSummary
+    ? badrRightsSummary.unapprovedMgmtFeesTotal
     : null;
   const summaryAdvancesValue = isAdvancesSavedValidForSummary
     ? currentInputValidation.total
     : null;
+  const summaryPrepaidRentValue =
+    badrPrepaidRentInfo?.foundInDb && badrPrepaidRentInfo.amount !== null
+      ? badrPrepaidRentInfo.amount
+      : BADR_PREPAID_RENT_APPROVED_AMOUNT;
+  const summaryPrepaidRentSourceNote =
+    badrPrepaidRentInfo?.foundInDb && badrPrepaidRentInfo.amount !== null
+      ? `مسجّل في partnership_financial_statements (${badrPrepaidRentInfo.statementType} · ${badrPrepaidRentInfo.fieldKey})`
+      : "مرجع محاسبي معتمد (100,000/سنة × 6.5 سنة — لم يُنشأ مفتاح prepaidRent في financial_statements بعد)";
   const advancesSummaryStatusText = !isAdvancesOwnerSynced || advancesStatus === "loading" || advancesStatus === "idle"
     ? "جاري التحميل"
     : advancesStatus === "error"
@@ -1682,14 +1797,6 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     : loadedRowHadDataIssues || !currentInputValidation.allValid
     ? "بيانات ناقصة/غير صالحة"
     : "محفوظة";
-  const badrNetDueTotal =
-    verifiedBadrPartner &&
-    isLedgerSynced &&
-    summarySalariesValue !== null &&
-    summaryBonusesValue !== null &&
-    summaryAdvancesValue !== null
-      ? allYearsNetEquity + summarySalariesValue + summaryBonusesValue - summaryAdvancesValue
-      : null;
 
   const handleRefresh = () => {
     void loadPartners().then(() => {
@@ -1737,7 +1844,9 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             : r.salaryValue !== null
             ? formatExactAmount(r.salaryValue)
             : "غير مسجّل";
-          const statusText = r.fyStatus === "closed" ? "مقفلة" : r.fyStatus === "open" ? "مفتوحة" : "غير محدد";
+          const statusText = r.fyOnlyUnapproved
+            ? "غير معتمدة — قيد الاستكمال"
+            : `معتمدة (${r.fyStatus === "closed" ? "مقفلة" : r.fyStatus === "open" ? "مفتوحة" : "سجل فعلي"})`;
           const sourceText = r.hasDuplicateFy || r.hasDuplicateInc ? "تكرار في السجلات" : getRightSourceLabel(r.salarySource);
           const verifyText = r.hasDuplicateFy || r.hasDuplicateInc
             ? "رُصد أكثر من سجل لنفس السنة المالية؛ أُوقف الجمع"
@@ -1746,19 +1855,30 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             : r.salaryConflict
             ? `FY: ${r.fySalary !== null ? formatExactAmount(r.fySalary) : "—"} | الدخل (${r.incSalaryDetail || "—"}): ${r.incSalary !== null ? formatExactAmount(r.incSalary) : "—"}`
             : r.fyOnlyUnapproved
-            ? "غير معتمدة — مصدر fiscal_years فقط"
+            ? "غير معتمدة — fiscal_years فقط — قيد الاستكمال"
             : r.isFyOnlyYear
             ? "مصدر fiscal_years فقط"
+            : r.salarySource === "both_match"
+            ? "متطابق"
             : "—";
           csvRows.push(["", r.fiscalYear, valText, statusText, sourceText, verifyText, ""]);
         }
         csvRows.push([
           "",
-          `إجمالي المرتبات (${badrRightsSummary.recordedSalaryYears} سنة)`,
-          badrRightsSummary.recordedSalaryYears > 0 ? formatExactAmount(badrRightsSummary.totalRecordedSalaries) : "—",
-          "",
+          `إجمالي المرتبات المعتمدة (2022–2024) (${badrRightsSummary.approvedSalaryYears} سنة)`,
+          badrRightsSummary.approvedSalaryYears > 0 ? formatExactAmount(badrRightsSummary.approvedSalariesTotal) : "—",
+          "معتمدة",
           "مستقل — خارج رصيد الملكية",
           badrRightsSummary.salaryConflictCount > 0 ? `استُبعدت ${badrRightsSummary.salaryConflictCount} سنة متعارضة` : "دون تكرار",
+          "",
+        ]);
+        csvRows.push([
+          "",
+          `إجمالي المرتبات غير المعتمدة (2025–2026) (${badrRightsSummary.unapprovedSalaryYears} سنة)`,
+          badrRightsSummary.unapprovedSalaryYears > 0 ? formatExactAmount(badrRightsSummary.unapprovedSalariesTotal) : "0",
+          "غير معتمدة — قيد الاستكمال",
+          "fiscal_years فقط",
+          "تنبيه: قيد الاستكمال — غير معتمدة",
           "",
         ]);
         for (const s of badrSalaryLedgerEntries) {
@@ -1779,7 +1899,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       csvRows.push(["", "", "", "", "", "", ""]);
       csvRows.push(["", "مكافآت الشريك بدر", "مستقل — خارج رصيد الملكية", "", "", "", ""]);
       if (isRightsReadyForSummary) {
-        csvRows.push(["", "السنة", "النسبة", "المبلغ (ر.ي)", "المصدر", "التحقق", ""]);
+        csvRows.push(["", "السنة", "النسبة", "المبلغ (ر.ي)", "الحالة", "المصدر", "التحقق"]);
         for (const r of badrAnnualRightsRows) {
           const pctText = r.hasDuplicateFy || r.hasDuplicateInc
             ? "—"
@@ -1793,6 +1913,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             : r.mgmtFeeAmount !== null
             ? formatExactAmount(r.mgmtFeeAmount)
             : "غير مسجّل";
+          const statusText = r.fyOnlyUnapproved ? "غير معتمدة — قيد الاستكمال" : "معتمدة";
           const sourceText = r.hasDuplicateFy || r.hasDuplicateInc ? "تكرار في السجلات" : getRightSourceLabel(r.mgmtFeeSource);
           const verifyText = r.hasDuplicateFy || r.hasDuplicateInc
             ? "رُصد أكثر من سجل لنفس السنة المالية؛ أُوقف الجمع"
@@ -1801,30 +1922,43 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             : r.mgmtFeeConflict || r.mgmtFeePercentConflict
             ? `FY: ${r.fyMgmtAmount !== null ? formatExactAmount(r.fyMgmtAmount) : "—"} | الدخل (${r.incMgmtDetail || "—"}): ${r.incMgmtAmount !== null ? formatExactAmount(r.incMgmtAmount) : "—"}`
             : r.fyOnlyUnapproved
-            ? "غير معتمدة — مصدر fiscal_years فقط"
+            ? "غير معتمدة — fiscal_years فقط — قيد الاستكمال"
             : r.isFyOnlyYear
             ? "مصدر fiscal_years فقط"
+            : r.mgmtFeeSource === "both_match"
+            ? "متطابق"
             : "—";
-          csvRows.push(["", r.fiscalYear, pctText, valText, sourceText, verifyText, ""]);
+          csvRows.push(["", r.fiscalYear, pctText, valText, statusText, sourceText, verifyText]);
         }
         csvRows.push([
           "",
-          `إجمالي المكافآت (${badrRightsSummary.recordedMgmtFeeYears} سنة)`,
+          `إجمالي المكافآت المعتمدة (${badrRightsSummary.approvedMgmtFeeYears} سنة)`,
           "",
-          badrRightsSummary.recordedMgmtFeeYears > 0 ? formatExactAmount(badrRightsSummary.totalRecordedMgmtFees) : "—",
+          badrRightsSummary.approvedMgmtFeeYears > 0 ? formatExactAmount(badrRightsSummary.approvedMgmtFeesTotal) : "0",
+          "معتمدة",
           "مستقل — خارج رصيد الملكية",
           badrRightsSummary.mgmtFeeConflictCount > 0 ? `استُبعدت ${badrRightsSummary.mgmtFeeConflictCount} سنة متعارضة` : "دون تكرار",
-          "",
         ]);
+        if (badrRightsSummary.unapprovedMgmtFeeYears > 0) {
+          csvRows.push([
+            "",
+            `إجمالي المكافآت غير المعتمدة (2025–2026) (${badrRightsSummary.unapprovedMgmtFeeYears} سنة)`,
+            "",
+            formatExactAmount(badrRightsSummary.unapprovedMgmtFeesTotal),
+            "غير معتمدة — قيد الاستكمال",
+            "fiscal_years فقط",
+            "قيد الاستكمال",
+          ]);
+        }
         for (const b of badrBonusLedgerEntries) {
           csvRows.push([
             "",
             b.fiscal_year,
             "—",
             `له: ${formatExactAmount(parseStoredFiniteNumber(b.credit) ?? 0)} | عليه: ${formatExactAmount(parseStoredFiniteNumber(b.debit) ?? 0)}`,
+            "قيد جاري مستقل",
             "partner_current_account_entries (مستقل — لم يُدمج)",
             b.description || "—",
-            "",
           ]);
         }
       } else {
@@ -1832,9 +1966,9 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       }
 
       csvRows.push(["", "", "", "", "", "", ""]);
-      csvRows.push(["", "مقدمات على المحل", "مستقل — خارج رصيد الملكية", advancesSummaryStatusText, "", "", ""]);
+      csvRows.push(["", "المقدمات النقدية (على 5 سنوات — بند مستقل)", "لا علاقة لها بالإيجارات المقدمة (650,000)", advancesSummaryStatusText, "", "", ""]);
       if (isAdvancesOwnerSynced && advancesStatus !== "loading" && advancesStatus !== "error") {
-        csvRows.push(["", "السنة", "المبلغ (ر.ي)", "الحالة", "", "", ""]);
+        csvRows.push(["", "السنة", "المبلغ (ر.ي)", "الحالة", "المصدر", "", ""]);
         for (const y of BADR_ADVANCE_YEARS) {
           const parsed = parseAdvanceAmount(advanceInputs[y]);
           csvRows.push([
@@ -1842,63 +1976,86 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             y,
             parsed.valid ? formatExactAmount(parsed.value) : `غير صالحة: ${formatRawValueForDisplay(advanceInputs[y])}`,
             advancesSummaryStatusText,
-            "",
+            "partnership_legal_documents (badr_shop_advances_memo)",
             "",
             "",
           ]);
         }
         csvRows.push([
           "",
-          "إجمالي المقدمات",
+          "إجمالي المقدمات النقدية",
           currentInputValidation.allValid ? formatExactAmount(currentInputValidation.total) : "غير مكتمل",
           advancesSummaryStatusText,
-          "",
+          "بند مستقل تماماً — لا دمج مع أي بند آخر",
           "",
           "",
         ]);
       } else {
         csvRows.push(["", "", advancesSummaryStatusText, "", "", "", ""]);
       }
+
+      csvRows.push(["", "", "", "", "", "", ""]);
+      csvRows.push(["", "الإيجارات المقدمة (بند مستقل — أصل للمنشأة prepaidRent)", "خارج رصيد ملكية الشريك", "", "", "", ""]);
+      csvRows.push(["", "المبلغ (ر.ي)", formatExactAmount(summaryPrepaidRentValue), "أصل للمنشأة (prepaidRent)", `${formatExactAmount(BADR_PREPAID_RENT_ANNUAL)}/سنة × ${BADR_PREPAID_RENT_YEARS} سنة`, summaryPrepaidRentSourceNote, ""]);
+      csvRows.push(["", "الطبيعة المحاسبية", "دفعه المدير من حساب المحل لصاحب العمارة", "ليست قرضاً", "ليست من حساب بدر الشخصي", "لا تُسجّل في جاري بدر دائناً ولا مديناً", "ممنوع إدخالها في مستحقات بدر أو المقدمات"]);
     }
 
     csvRows.push(["", "", "", "", "", "", ""]);
-    csvRows.push(["", "الملخص النهائي", "محسوب من البيانات الفعلية", "", "", "", ""]);
+    csvRows.push(["", "الملخص النهائي (كل بند بطبيعته ومصدره — لا يُحسب صافي نهائي شامل)", "", "", "", "", ""]);
     csvRows.push(["", "إجمالي له (دائن) لكل السنوات", formatExactAmount(allYearsTotalCredits), "ر.ي", "", "", ""]);
     csvRows.push(["", "إجمالي عليه (مدين) لكل السنوات", formatExactAmount(allYearsTotalDebits), "ر.ي", "", "", ""]);
-    csvRows.push(["", "صافي رصيد الملكية = إجمالي الدائن − إجمالي المدين", formatExactAmount(allYearsNetEquity), "ر.ي", "", "", ""]);
+    csvRows.push(["", "صافي رصيد الملكية لبدر (له − عليه) — من الجدول الرئيسي", formatExactAmount(allYearsNetEquity), "ر.ي", "", "", ""]);
     if (verifiedBadrPartner) {
       csvRows.push([
         "",
-        "إجمالي المرتبات المستحقة — خارج الملكية",
-        summarySalariesValue !== null ? formatExactAmount(summarySalariesValue) : "غير متاح",
-        hasRightsSummaryCaveat ? "يتضمن نقص/تعارض/تكرار مستبعد" : "ر.ي",
+        "إجمالي المرتبات المعتمدة (2022–2024)",
+        summaryApprovedSalariesValue !== null ? formatExactAmount(summaryApprovedSalariesValue) : "غير متاح",
+        hasRightsSummaryCaveat ? "يتضمن نقص/تعارض/تكرار مستبعد" : "معتمدة — خارج الملكية",
         "",
         "",
         "",
       ]);
       csvRows.push([
         "",
-        "إجمالي المكافآت المستحقة — خارج الملكية",
-        summaryBonusesValue !== null ? formatExactAmount(summaryBonusesValue) : "غير متاح",
-        hasRightsSummaryCaveat ? "يتضمن نقص/تعارض/تكرار مستبعد" : "ر.ي",
+        "إجمالي المرتبات غير المعتمدة (2025–2026)",
+        summaryUnapprovedSalariesValue !== null ? formatExactAmount(summaryUnapprovedSalariesValue) : "غير متاح",
+        "تنبيه: قيد الاستكمال — مصدر fiscal_years فقط",
         "",
         "",
         "",
       ]);
       csvRows.push([
         "",
-        "إجمالي المقدمات — خارج الملكية",
-        summaryAdvancesValue !== null ? formatExactAmount(summaryAdvancesValue) : advancesSummaryStatusText,
-        summaryAdvancesValue !== null ? "ر.ي" : "غير محتسبة في الصافي",
+        "إجمالي المكافآت المعتمدة",
+        summaryApprovedBonusesValue !== null ? formatExactAmount(summaryApprovedBonusesValue) : "غير متاح",
+        hasRightsSummaryCaveat ? "يتضمن نقص/تعارض/تكرار مستبعد" : "معتمدة — خارج الملكية",
         "",
         "",
         "",
       ]);
       csvRows.push([
         "",
-        "صافي المستحق لبدر = صافي الملكية + المرتبات + المكافآت − المقدمات",
-        badrNetDueTotal !== null ? formatExactAmount(badrNetDueTotal) : "غير مكتمل — راجع حالة المقدمات أو المصادر",
-        hasRightsSummaryCaveat && badrNetDueTotal !== null ? "تنبيه: توجد مصادر فاشلة أو سنوات مستبعدة" : "ر.ي",
+        "إجمالي المقدمات النقدية (على 5 سنوات — بند مستقل)",
+        summaryAdvancesValue !== null ? formatExactAmount(summaryAdvancesValue) : `${currentInputValidation.allValid ? `${formatExactAmount(currentInputValidation.total)} (${advancesSummaryStatusText})` : advancesSummaryStatusText}`,
+        "بند مستقل تماماً",
+        "",
+        "",
+        "",
+      ]);
+      csvRows.push([
+        "",
+        "إجمالي الإيجارات المقدمة (بند مستقل — أصل للمنشأة prepaidRent)",
+        formatExactAmount(summaryPrepaidRentValue),
+        "أصل للمنشأة — ليست قرضاً ولا ضمن مستحقات بدر أو المقدمات",
+        "",
+        "",
+        "",
+      ]);
+      csvRows.push([
+        "",
+        "ملاحظة محاسبية",
+        "لا يُحسب صافي نهائي شامل — كل بند بطبيعته ومصدره",
+        "ممنوع إدخال 650,000 ضمن مستحقات بدر أو ضمن المقدمات 1,660,000",
         "",
         "",
         "",
@@ -1927,15 +2084,16 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     if (!phone) return null;
     const fullPhone = phone.startsWith("967") ? phone : `967${phone}`;
     const debtLine =
-      totalLoanAmount > 0
-        ? `\n- دين منفصل على الشراكة: ${formatYER(totalLoanAmount)} ر.ي (غير مضاف لرصيد الملكية)`
+      !verifiedBadrPartner && totalLoanAmount > 0
+        ? `\n- دين منفصل على الشراكة: ${formatExactAmount(totalLoanAmount)} ر.ي (غير مضاف لرصيد الملكية)`
         : "";
     const msg = encodeURIComponent(
-      `الأستاذ الشريك المحترم / ${selectedPartner.name}\nالسلام عليكم ورحمة الله وبركاته،\n\nملخص كشف الحساب الجاري (${startDate} إلى ${endDate}):\n- عدد الأسهم: ${selectedPartner.shares} سهم (${formatPercent(selectedSharePercent)})\n- إجمالي الدائن: ${formatYER(totalCredits)} ر.ي\n- إجمالي المدين: ${formatYER(totalDebits)} ر.ي\n- الرصيد الصافي: ${formatYER(finalBalance)} ر.ي${debtLine}\n\nمع التحية،\n${companyName}`
+      `الأستاذ الشريك المحترم / ${selectedPartner.name}\nالسلام عليكم ورحمة الله وبركاته،\n\nملخص كشف الحساب الجاري (${startDate} إلى ${endDate}):\n- عدد الأسهم: ${selectedPartner.shares} سهم (${formatPercent(selectedSharePercent)})\n- إجمالي الدائن: ${formatExactAmount(totalCredits)} ر.ي\n- إجمالي المدين: ${formatExactAmount(totalDebits)} ر.ي\n- الرصيد الصافي: ${formatExactAmount(finalBalance)} ر.ي${debtLine}\n\nمع التحية،\n${companyName}`
     );
     return `https://wa.me/${fullPhone}?text=${msg}`;
   }, [
     selectedPartner,
+    verifiedBadrPartner,
     isLedgerSynced,
     startDate,
     endDate,
@@ -2164,11 +2322,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           <div className="p-4 rounded-xl bg-[#112240] border border-[#1E3A8A]/50 shadow-lg shadow-black/20">
             <span className="text-[11px] text-slate-400 block mb-1">إجمالي الدائن (مساهمات + أرباح)</span>
             <span className="text-lg font-black text-emerald-400 font-mono tabular-nums truncate block">
-              {isLedgerSynced ? `${formatYER(totalCredits)} ر.ي` : "—"}
+              {isLedgerSynced ? `${formatExactAmount(totalCredits)} ر.ي` : "—"}
             </span>
             <span className="text-[10px] text-slate-400 block mt-1 font-mono">
               {isLedgerSynced
-                ? `مساهمات: ${formatYER(totalCapitalCredit)} · أرباح: ${formatYER(totalProfitCredit)}${totalLoanAmount > 0 ? ` · دين منفصل: ${formatYER(totalLoanAmount)}` : ""}`
+                ? `مساهمات: ${formatExactAmount(totalCapitalCredit)} · أرباح: ${formatExactAmount(totalProfitCredit)}${!verifiedBadrPartner && totalLoanAmount > 0 ? ` · دين منفصل: ${formatExactAmount(totalLoanAmount)}` : ""}`
                 : "جاري المزامنة..."}
             </span>
           </div>
@@ -2176,7 +2334,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           <div className="p-4 rounded-xl bg-[#112240] border border-[#1E3A8A]/50 shadow-lg shadow-black/20">
             <span className="text-[11px] text-slate-400 block mb-1">إجمالي المدين (مسحوبات)</span>
             <span className="text-lg font-black text-rose-400 font-mono tabular-nums truncate block">
-              {isLedgerSynced ? `${formatYER(totalDebits)} ر.ي` : "—"}
+              {isLedgerSynced ? `${formatExactAmount(totalDebits)} ر.ي` : "—"}
             </span>
             <span className="text-[10px] text-slate-400 block mt-1">
               {isLedgerSynced ? `نقدية وبضاعة (${visibleWithdrawals.length} حركة مسجلة)` : "جاري المزامنة..."}
@@ -2186,7 +2344,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           <div className="p-4 rounded-xl bg-[#112240] border border-[#1E3A8A]/50 shadow-lg shadow-black/20">
             <span className="text-[11px] text-slate-400 block mb-1">الرصيد الصافي (الملكية + الجاري)</span>
             <span className={`text-lg font-black font-mono tabular-nums truncate block ${isLedgerSynced ? (finalBalance >= 0 ? "text-emerald-400" : "text-rose-400") : "text-slate-400"}`}>
-              {isLedgerSynced ? `${formatYER(finalBalance)} ر.ي` : "—"}
+              {isLedgerSynced ? `${formatExactAmount(finalBalance)} ر.ي` : "—"}
             </span>
             <span className="text-[10px] text-slate-400 block mt-1">
               {isLedgerSynced ? (finalBalance >= 0 ? "رصيد دائن لصالح الشريك" : "رصيد مدين على الشريك") : "جاري المزامنة..."}
@@ -2195,8 +2353,8 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         </div>
       )}
 
-      {/* Separate Debt Badge (partner_loan excluded from equity balance) */}
-      {selectedPartner && loanEntries.length > 0 && (
+      {/* Separate Debt Badge (partner_loan excluded from equity balance; never shown as Badr loan) */}
+      {selectedPartner && !verifiedBadrPartner && loanEntries.length > 0 && (
         <div className="p-4 rounded-xl bg-amber-950/35 border border-[#C9A227]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <Scale className="w-5 h-5 text-[#C9A227] shrink-0 mt-0.5" />
@@ -2214,7 +2372,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                   <div key={ln.id || `${ln.fiscal_year}-${ln.amount}`}>
                     سنة {ln.fiscal_year}:{" "}
                     <strong className="font-mono text-white">
-                      {formatYER(ln.amount)} ر.ي
+                      {formatExactAmount(ln.amount)} ر.ي
                     </strong>{" "}
                     — {ln.description || "قرض شريك مستحق السداد بشكل مستقل"}
                   </div>
@@ -2225,7 +2383,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           <div className="text-right sm:text-left shrink-0">
             <span className="text-[10px] text-slate-400 block">إجمالي الدين المستقل</span>
             <span className="text-lg font-black font-mono tabular-nums text-[#C9A227]">
-              {formatYER(effectiveDebtBadgeAmount || BADR_PARTNERSHIP_DEBT)} ر.ي
+              {formatExactAmount(effectiveDebtBadgeAmount || BADR_PARTNERSHIP_DEBT)} ر.ي
             </span>
           </div>
         </div>
@@ -2299,7 +2457,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             <div className="space-y-3">
               {badrAnnualRightsRows.length > 0 && (
                 <div className="overflow-x-auto rounded-lg border border-[#1E3A8A]/50 bg-[#0A192F]/70">
-                  <table className="w-full text-right text-xs min-w-[640px]">
+                  <table className="w-full text-right text-xs min-w-[680px]">
                     <thead className="bg-[#0A192F] text-emerald-300 border-b border-[#1E3A8A]/60">
                       <tr>
                         <th className="py-2.5 px-3 whitespace-nowrap">السنة</th>
@@ -2323,12 +2481,14 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                               : <span className="text-slate-400 font-normal">غير مسجّل</span>}
                           </td>
                           <td className="py-2.5 px-3 whitespace-nowrap">
-                            {row.fyStatus === "closed" ? (
-                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold">مقفلة</span>
-                            ) : row.fyStatus === "open" ? (
-                              <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/35 text-[10px] font-bold">مفتوحة</span>
+                            {row.fyOnlyUnapproved ? (
+                              <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[10px] font-bold">
+                                غير معتمدة — قيد الاستكمال
+                              </span>
                             ) : (
-                              <span className="text-slate-400 text-[11px]">غير محدد</span>
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold">
+                                معتمدة{row.fyStatus === "closed" ? " (مقفلة)" : row.fyStatus === "open" ? " (مفتوحة)" : ""}
+                              </span>
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-[11px] text-slate-300">
@@ -2344,9 +2504,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                                 السنوات المالية: {row.fySalary !== null ? formatExactAmount(row.fySalary) : "—"} | قائمة الدخل ({row.incSalaryDetail || "—"}): {row.incSalary !== null ? formatExactAmount(row.incSalary) : "—"}
                               </span>
                             ) : row.fyOnlyUnapproved ? (
-                              <span className="text-amber-300 font-bold">غير معتمدة — مصدر fiscal_years فقط</span>
+                              <span className="text-amber-300 font-bold">غير معتمدة — fiscal_years فقط — قيد الاستكمال</span>
                             ) : row.isFyOnlyYear ? (
                               <span className="text-slate-300">مصدر fiscal_years فقط</span>
+                            ) : row.salarySource === "both_match" ? (
+                              <span className="text-emerald-300">متطابق</span>
                             ) : (
                               <span className="text-slate-400">—</span>
                             )}
@@ -2354,18 +2516,29 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                         </tr>
                       ))}
                     </tbody>
-                    <tfoot className="bg-[#0A192F] border-t border-emerald-500/40 font-black">
+                    <tfoot className="bg-[#0A192F] border-t border-emerald-500/40 font-black divide-y divide-[#1E3A8A]/40">
                       <tr>
-                        <td className="py-2.5 px-3 text-slate-200 whitespace-nowrap">
-                          الإجمالي ({badrRightsSummary.recordedSalaryYears} سنة)
+                        <td className="py-2.5 px-3 text-emerald-300 whitespace-nowrap">
+                          إجمالي المرتبات المعتمدة (2022–2024) ({badrRightsSummary.approvedSalaryYears} سنة)
                         </td>
                         <td className="py-2.5 px-3 font-mono tabular-nums text-emerald-400 whitespace-nowrap">
-                          {badrRightsSummary.recordedSalaryYears > 0 ? `${formatExactAmount(badrRightsSummary.totalRecordedSalaries)} ر.ي` : "—"}
+                          {badrRightsSummary.approvedSalaryYears > 0 ? `${formatExactAmount(badrRightsSummary.approvedSalariesTotal)} ر.ي` : "0 ر.ي"}
                         </td>
                         <td colSpan={3} className="py-2.5 px-3 text-[10px] font-normal text-slate-400">
                           {badrRightsSummary.salaryConflictCount > 0
                             ? `استُبعدت ${badrRightsSummary.salaryConflictCount} سنة متعارضة من الإجمالي لمنع التقدير أو الازدواجية.`
-                            : "مستقل — خارج رصيد الملكية · يجمع كل سنة مسجّلة مرة واحدة فقط."}
+                            : "مستقل — خارج رصيد الملكية · يجمع كل سنة معتمدة مرة واحدة فقط."}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5 px-3 text-amber-300 whitespace-nowrap">
+                          إجمالي المرتبات غير المعتمدة (2025–2026) ({badrRightsSummary.unapprovedSalaryYears} سنة)
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-amber-300 whitespace-nowrap">
+                          {badrRightsSummary.unapprovedSalaryYears > 0 ? `${formatExactAmount(badrRightsSummary.unapprovedSalariesTotal)} ر.ي` : "0 ر.ي"}
+                        </td>
+                        <td colSpan={3} className="py-2.5 px-3 text-[10px] font-bold text-amber-300">
+                          تنبيه: قيد الاستكمال — غير معتمدة (مصدر partnership_fiscal_years فقط، لم تُدمج مع المعتمدة).
                         </td>
                       </tr>
                     </tfoot>
@@ -2490,12 +2663,13 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             <div className="space-y-3">
               {badrAnnualRightsRows.length > 0 && (
                 <div className="overflow-x-auto rounded-lg border border-[#1E3A8A]/50 bg-[#0A192F]/70">
-                  <table className="w-full text-right text-xs min-w-[680px]">
+                  <table className="w-full text-right text-xs min-w-[740px]">
                     <thead className="bg-[#0A192F] text-sky-300 border-b border-[#1E3A8A]/60">
                       <tr>
                         <th className="py-2.5 px-3 whitespace-nowrap">السنة</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">النسبة</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">المبلغ (ر.ي)</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">الحالة</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">المصدر</th>
                         <th className="py-2.5 px-3">التحقق</th>
                       </tr>
@@ -2520,6 +2694,17 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                               ? `${formatExactAmount(row.mgmtFeeAmount)} ر.ي`
                               : <span className="text-slate-400 font-normal">غير مسجّل</span>}
                           </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {row.fyOnlyUnapproved ? (
+                              <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[10px] font-bold">
+                                غير معتمدة — قيد الاستكمال
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/35 text-[10px] font-bold">
+                                معتمدة
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2.5 px-3 text-[11px] text-slate-300">
                             {row.hasDuplicateFy || row.hasDuplicateInc ? "تكرار في السجلات" : getRightSourceLabel(row.mgmtFeeSource)}
                           </td>
@@ -2535,9 +2720,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                                 {row.mgmtFeePercentConflict ? `النسبة (${row.fyMgmtPercent ?? "—"}% مقابل ${row.incMgmtPercent ?? "—"}%)` : ""}
                               </span>
                             ) : row.fyOnlyUnapproved ? (
-                              <span className="text-amber-300 font-bold">غير معتمدة — مصدر fiscal_years فقط</span>
+                              <span className="text-amber-300 font-bold">غير معتمدة — fiscal_years فقط — قيد الاستكمال</span>
                             ) : row.isFyOnlyYear ? (
                               <span className="text-slate-300">مصدر fiscal_years فقط</span>
+                            ) : row.mgmtFeeSource === "both_match" ? (
+                              <span className="text-emerald-300">متطابق</span>
                             ) : (
                               <span className="text-slate-400">—</span>
                             )}
@@ -2545,20 +2732,33 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                         </tr>
                       ))}
                     </tbody>
-                    <tfoot className="bg-[#0A192F] border-t border-sky-500/40 font-black">
+                    <tfoot className="bg-[#0A192F] border-t border-sky-500/40 font-black divide-y divide-[#1E3A8A]/40">
                       <tr>
-                        <td colSpan={2} className="py-2.5 px-3 text-slate-200 whitespace-nowrap">
-                          الإجمالي ({badrRightsSummary.recordedMgmtFeeYears} سنة)
+                        <td colSpan={2} className="py-2.5 px-3 text-sky-300 whitespace-nowrap">
+                          إجمالي المكافآت المعتمدة ({badrRightsSummary.approvedMgmtFeeYears} سنة)
                         </td>
                         <td className="py-2.5 px-3 font-mono tabular-nums text-sky-300 whitespace-nowrap">
-                          {badrRightsSummary.recordedMgmtFeeYears > 0 ? `${formatExactAmount(badrRightsSummary.totalRecordedMgmtFees)} ر.ي` : "—"}
+                          {badrRightsSummary.approvedMgmtFeeYears > 0 ? `${formatExactAmount(badrRightsSummary.approvedMgmtFeesTotal)} ر.ي` : "0 ر.ي"}
                         </td>
-                        <td colSpan={2} className="py-2.5 px-3 text-[10px] font-normal text-slate-400">
+                        <td colSpan={3} className="py-2.5 px-3 text-[10px] font-normal text-slate-400">
                           {badrRightsSummary.mgmtFeeConflictCount > 0
                             ? `استُبعدت ${badrRightsSummary.mgmtFeeConflictCount} سنة متعارضة من الإجمالي لمنع التقدير أو الازدواجية.`
-                            : "مستقل — خارج رصيد الملكية · يجمع كل سنة مسجّلة مرة واحدة فقط."}
+                            : "مستقل — خارج رصيد الملكية · يجمع كل سنة معتمدة مرة واحدة فقط."}
                         </td>
                       </tr>
+                      {badrRightsSummary.unapprovedMgmtFeeYears > 0 && (
+                        <tr>
+                          <td colSpan={2} className="py-2.5 px-3 text-amber-300 whitespace-nowrap">
+                            إجمالي المكافآت غير المعتمدة (2025–2026) ({badrRightsSummary.unapprovedMgmtFeeYears} سنة)
+                          </td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums text-amber-300 whitespace-nowrap">
+                            {formatExactAmount(badrRightsSummary.unapprovedMgmtFeesTotal)} ر.ي
+                          </td>
+                          <td colSpan={3} className="py-2.5 px-3 text-[10px] font-bold text-amber-300">
+                            قيد الاستكمال — غير معتمدة (مصدر partnership_fiscal_years فقط).
+                          </td>
+                        </tr>
+                      )}
                     </tfoot>
                   </table>
                 </div>
@@ -2627,7 +2827,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm md:text-base font-black text-white">مقدمات على المحل</h3>
+                <h3 className="text-sm md:text-base font-black text-white">المقدمات النقدية (على 5 سنوات — بند مستقل)</h3>
                 <span className="px-2 py-0.5 rounded bg-[#C9A227]/15 text-[#C9A227] border border-[#C9A227]/40 text-[10px] font-bold">
                   مستقل — خارج رصيد الملكية
                 </span>
@@ -2827,6 +3027,48 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         </section>
       )}
 
+      {verifiedBadrPartner && (
+        <section
+          aria-label="الإيجارات المقدمة"
+          className="p-4 md:p-5 rounded-xl bg-[#112240] border border-teal-500/45 shadow-lg shadow-black/20 space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm md:text-base font-black text-white">الإيجارات المقدمة — حساب المنشأة</h3>
+                <span className="px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/40 text-[10px] font-bold font-mono">
+                  prepaidRent · أصل للمنشأة
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-700/60 text-slate-200 border border-slate-500/40 text-[10px] font-bold">
+                  مستقل — خارج رصيد ملكية الشريك
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                دفعه المدير من حساب المحل لصاحب العمارة ({formatExactAmount(BADR_PREPAID_RENT_ANNUAL)} ر.ي/سنة × {BADR_PREPAID_RENT_YEARS} سنة).
+              </p>
+            </div>
+            <div className="text-right sm:text-left shrink-0 bg-[#0A192F] px-4 py-2.5 rounded-lg border border-teal-500/40">
+              <span className="text-[10px] text-slate-400 block">إجمالي الإيجارات المقدمة</span>
+              <span className="text-lg font-black font-mono tabular-nums text-teal-300 whitespace-nowrap">
+                {formatExactAmount(summaryPrepaidRentValue)} ر.ي
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] bg-[#0A192F]/70 p-3 rounded-lg border border-[#1E3A8A]/50 text-slate-200">
+            <div>• <strong>الطبيعة:</strong> إيجارات مقدمة على حساب المحل — أصل للمنشأة (<span className="font-mono text-teal-300">prepaidRent</span>).</div>
+            <div>• <strong>ليست قرضاً:</strong> وليست أموالاً دفعها بدر من حسابه الشخصي.</div>
+            <div>• <strong>الأثر على الجاري:</strong> لا تُسجّل في جاري بدر دائناً ولا مديناً.</div>
+            <div>• <strong>الفصل الإلزامي:</strong> ممنوع إدخالها ضمن مستحقات بدر أو ضمن المقدمات النقدية (1,660,000 ر.ي).</div>
+          </div>
+
+          <div className="text-[10px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+            <span>حالة المصدر في القوائم المالية: {summaryPrepaidRentSourceNote}</span>
+            {badrBsError && <span className="text-amber-300">{badrBsError}</span>}
+          </div>
+        </section>
+      )}
+
       {/* Statement Table */}
       {selectedPartner && (
         <div className="space-y-4">
@@ -2924,7 +3166,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E3A8A]/50 pb-2">
               <h3 className="text-sm md:text-base font-black text-[#C9A227]">الملخص النهائي</h3>
               <span className="text-[10px] text-slate-400">
-                محسوب من البيانات الفعلية لكل السنوات ({allEntries.length} حركة جاري)
+                كل بند بطبيعته ومصدره المستقل — لا يُحسب صافي نهائي شامل ({allEntries.length} حركة جاري)
               </span>
             </div>
             <div className="divide-y divide-[#1E3A8A]/35 text-xs">
@@ -2941,7 +3183,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                 </span>
               </div>
               <div className="py-2 flex items-center justify-between gap-3">
-                <span className="text-white font-bold">صافي رصيد الملكية = إجمالي الدائن − إجمالي المدين</span>
+                <span className="text-white font-bold">صافي رصيد الملكية لبدر (له − عليه) — من الجدول الرئيسي</span>
                 <span className={`font-mono tabular-nums font-black whitespace-nowrap ${isLedgerSynced ? (allYearsNetEquity >= 0 ? "text-emerald-400" : "text-rose-400") : "text-slate-400"}`}>
                   {isLedgerSynced ? `${formatExactAmount(allYearsNetEquity)} ر.ي` : "—"}
                 </span>
@@ -2949,34 +3191,60 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
               {verifiedBadrPartner && (
                 <>
                   <div className="py-2 flex items-center justify-between gap-3">
-                    <span className="text-slate-200">إجمالي المرتبات المستحقة — خارج الملكية</span>
+                    <span className="text-slate-200">إجمالي المرتبات المعتمدة (2022–2024) — خارج الملكية</span>
                     <span className="font-mono tabular-nums font-bold text-emerald-300 whitespace-nowrap">
-                      {summarySalariesValue !== null ? `${formatExactAmount(summarySalariesValue)} ر.ي` : "غير متاح"}
+                      {summaryApprovedSalariesValue !== null ? `${formatExactAmount(summaryApprovedSalariesValue)} ر.ي` : "غير متاح"}
                     </span>
                   </div>
                   <div className="py-2 flex items-center justify-between gap-3">
-                    <span className="text-slate-200">إجمالي المكافآت المستحقة — خارج الملكية</span>
+                    <span className="text-amber-200">
+                      إجمالي المرتبات غير المعتمدة (2025–2026) — <strong className="text-amber-300">تنبيه: قيد الاستكمال</strong>
+                    </span>
+                    <span className="font-mono tabular-nums font-bold text-amber-300 whitespace-nowrap">
+                      {summaryUnapprovedSalariesValue !== null ? `${formatExactAmount(summaryUnapprovedSalariesValue)} ر.ي` : "غير متاح"}
+                    </span>
+                  </div>
+                  <div className="py-2 flex items-center justify-between gap-3">
+                    <span className="text-slate-200">إجمالي المكافآت المعتمدة — خارج الملكية</span>
                     <span className="font-mono tabular-nums font-bold text-sky-300 whitespace-nowrap">
-                      {summaryBonusesValue !== null ? `${formatExactAmount(summaryBonusesValue)} ر.ي` : "غير متاح"}
+                      {summaryApprovedBonusesValue !== null ? `${formatExactAmount(summaryApprovedBonusesValue)} ر.ي` : "غير متاح"}
+                    </span>
+                  </div>
+                  {summaryUnapprovedBonusesValue !== null && summaryUnapprovedBonusesValue > 0 && (
+                    <div className="py-2 flex items-center justify-between gap-3">
+                      <span className="text-amber-200">إجمالي المكافآت غير المعتمدة (2025–2026) — قيد الاستكمال</span>
+                      <span className="font-mono tabular-nums font-bold text-amber-300 whitespace-nowrap">
+                        {formatExactAmount(summaryUnapprovedBonusesValue)} ر.ي
+                      </span>
+                    </div>
+                  )}
+                  <div className="py-2 flex items-center justify-between gap-3">
+                    <span className="text-slate-200">إجمالي المقدمات النقدية (على 5 سنوات — بند مستقل)</span>
+                    <span className={`font-mono tabular-nums font-bold whitespace-nowrap ${summaryAdvancesValue !== null ? "text-[#C9A227]" : "text-amber-300"}`}>
+                      {summaryAdvancesValue !== null
+                        ? `${formatExactAmount(summaryAdvancesValue)} ر.ي`
+                        : currentInputValidation.allValid
+                        ? `${formatExactAmount(currentInputValidation.total)} ر.ي (${advancesSummaryStatusText})`
+                        : advancesSummaryStatusText}
                     </span>
                   </div>
                   <div className="py-2 flex items-center justify-between gap-3">
-                    <span className="text-slate-200">إجمالي المقدمات — خارج الملكية</span>
-                    <span className={`font-mono tabular-nums font-bold whitespace-nowrap ${summaryAdvancesValue !== null ? "text-[#C9A227]" : "text-amber-300"}`}>
-                      {summaryAdvancesValue !== null ? `${formatExactAmount(summaryAdvancesValue)} ر.ي` : advancesSummaryStatusText}
+                    <span className="text-teal-200">إجمالي الإيجارات المقدمة (بند مستقل — أصل للمنشأة prepaidRent)</span>
+                    <span className="font-mono tabular-nums font-bold text-teal-300 whitespace-nowrap">
+                      {formatExactAmount(summaryPrepaidRentValue)} ر.ي
                     </span>
                   </div>
-                  <div className="pt-3 flex items-center justify-between gap-3 bg-[#0A192F]/80 -mx-2 px-3 py-3 rounded-lg border border-[#C9A227]/40 mt-2">
-                    <span className="text-white font-black">صافي المستحق لبدر = صافي الملكية + المرتبات + المكافآت − المقدمات</span>
-                    <span className={`font-mono tabular-nums text-sm md:text-base font-black whitespace-nowrap ${badrNetDueTotal !== null ? (badrNetDueTotal >= 0 ? "text-emerald-400" : "text-rose-400") : "text-amber-300"}`}>
-                      {badrNetDueTotal !== null ? `${formatExactAmount(badrNetDueTotal)} ر.ي` : "غير مكتمل"}
-                    </span>
+                  <div className="pt-3 bg-[#0A192F]/80 -mx-2 px-3 py-3 rounded-lg border border-[#C9A227]/40 mt-2 space-y-1">
+                    <p className="text-xs font-black text-[#C9A227]">
+                      ملاحظة: لا يُحسب صافي نهائي شامل — كل بند بطبيعته ومصدره.
+                    </p>
+                    <p className="text-[11px] text-slate-300">
+                      الإيجارات المقدمة (650,000 ر.ي) أصل للمنشأة مدفوع من حساب المحل لصاحب العمارة، وليست قرضاً ولا ضمن مستحقات بدر ولا ضمن المقدمات النقدية (1,660,000 ر.ي).
+                    </p>
                   </div>
-                  {(hasRightsSummaryCaveat || badrNetDueTotal === null) && (
+                  {hasRightsSummaryCaveat && (
                     <p className="pt-2 text-[11px] text-amber-300 leading-relaxed">
-                      تنبيه دقة:
-                      {badrNetDueTotal === null ? ` لم يُحسب صافي المستحق لبدر لأن بعض المصادر غير مكتملة أو غير محفوظة (${advancesSummaryStatusText}).` : ""}
-                      {hasRightsSummaryCaveat ? " توجد مصادر تعذرت قراءتها أو سنوات مكررة/متعارضة استُبعدت من الإجماليات لمنع التقدير أو الازدواجية." : ""}
+                      تنبيه دقة: توجد مصادر تعذرت قراءتها أو سنوات مكررة/متعارضة استُبعدت من الإجماليات لمنع التقدير أو الازدواجية.
                     </p>
                   )}
                 </>
@@ -3018,10 +3286,10 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
               </div>
             </div>
 
-            {loanEntries.length > 0 && (
+            {!verifiedBadrPartner && loanEntries.length > 0 && (
               <div className="mb-4 p-3 rounded-lg border border-amber-500 bg-amber-50 text-xs text-amber-900">
                 <strong>تنبيه:</strong> يوجد دين مستقل على الشراكة بقيمة{" "}
-                <strong className="font-mono">{formatYER(totalLoanAmount)} ر.ي</strong>{" "}
+                <strong className="font-mono">{formatExactAmount(totalLoanAmount)} ر.ي</strong>{" "}
                 (قرض شريك — غير مضاف لرصيد الملكية أدناه).
               </div>
             )}
@@ -3077,7 +3345,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                                   ? `${formatExactAmount(row.salaryValue)} ر.ي`
                                   : "غير مسجّل"}
                               </td>
-                              <td className="border border-emerald-300 p-1">{row.fyStatus === "closed" ? "مقفلة" : row.fyStatus === "open" ? "مفتوحة" : "غير محدد"}</td>
+                              <td className="border border-emerald-300 p-1 font-bold">
+                                {row.fyOnlyUnapproved
+                                  ? "غير معتمدة — قيد الاستكمال"
+                                  : `معتمدة (${row.fyStatus === "closed" ? "مقفلة" : row.fyStatus === "open" ? "مفتوحة" : "سجل فعلي"})`}
+                              </td>
                               <td className="border border-emerald-300 p-1 text-[10px]">
                                 {row.hasDuplicateFy || row.hasDuplicateInc ? "تكرار في السجلات" : getRightSourceLabel(row.salarySource)}
                               </td>
@@ -3089,9 +3361,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                                   : row.salaryConflict
                                   ? `تعارض (FY: ${row.fySalary !== null ? formatExactAmount(row.fySalary) : "—"} / الدخل (${row.incSalaryDetail || "—"}): ${row.incSalary !== null ? formatExactAmount(row.incSalary) : "—"})`
                                   : row.fyOnlyUnapproved
-                                  ? "غير معتمدة — مصدر fiscal_years فقط"
+                                  ? "غير معتمدة — fiscal_years فقط — قيد الاستكمال"
                                   : row.isFyOnlyYear
                                   ? "مصدر fiscal_years فقط"
+                                  : row.salarySource === "both_match"
+                                  ? "متطابق"
                                   : "—"}
                               </td>
                             </tr>
@@ -3099,10 +3373,17 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                         </tbody>
                         <tfoot className="bg-emerald-50 font-black">
                           <tr>
-                            <td className="border border-emerald-300 p-1 text-right pr-2">الإجمالي ({badrRightsSummary.recordedSalaryYears} سنة)</td>
-                            <td className="border border-emerald-300 p-1 font-mono">{badrRightsSummary.recordedSalaryYears > 0 ? `${formatExactAmount(badrRightsSummary.totalRecordedSalaries)} ر.ي` : "—"}</td>
+                            <td className="border border-emerald-300 p-1 text-right pr-2">إجمالي المرتبات المعتمدة (2022–2024) ({badrRightsSummary.approvedSalaryYears} سنة)</td>
+                            <td className="border border-emerald-300 p-1 font-mono">{badrRightsSummary.approvedSalaryYears > 0 ? `${formatExactAmount(badrRightsSummary.approvedSalariesTotal)} ر.ي` : "0 ر.ي"}</td>
                             <td colSpan={3} className="border border-emerald-300 p-1 text-[10px] font-normal">
                               {badrRightsSummary.salaryConflictCount > 0 ? `استُبعدت ${badrRightsSummary.salaryConflictCount} سنة متعارضة` : "مستقل — خارج رصيد الملكية"}
+                            </td>
+                          </tr>
+                          <tr className="bg-amber-50">
+                            <td className="border border-emerald-300 p-1 text-right pr-2 text-amber-900">إجمالي المرتبات غير المعتمدة (2025–2026) ({badrRightsSummary.unapprovedSalaryYears} سنة)</td>
+                            <td className="border border-emerald-300 p-1 font-mono text-amber-900">{badrRightsSummary.unapprovedSalaryYears > 0 ? `${formatExactAmount(badrRightsSummary.unapprovedSalariesTotal)} ر.ي` : "0 ر.ي"}</td>
+                            <td colSpan={3} className="border border-emerald-300 p-1 text-[10px] font-bold text-amber-900">
+                              تنبيه: قيد الاستكمال — غير معتمدة (مصدر fiscal_years فقط)
                             </td>
                           </tr>
                         </tfoot>
@@ -3152,6 +3433,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                             <th className="border border-sky-300 p-1">السنة</th>
                             <th className="border border-sky-300 p-1">النسبة</th>
                             <th className="border border-sky-300 p-1">المبلغ (ر.ي)</th>
+                            <th className="border border-sky-300 p-1">الحالة</th>
                             <th className="border border-sky-300 p-1">المصدر</th>
                             <th className="border border-sky-300 p-1">التحقق</th>
                           </tr>
@@ -3170,6 +3452,9 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                                   ? `${formatExactAmount(row.mgmtFeeAmount)} ر.ي`
                                   : "غير مسجّل"}
                               </td>
+                              <td className="border border-sky-300 p-1 font-bold">
+                                {row.fyOnlyUnapproved ? "غير معتمدة — قيد الاستكمال" : "معتمدة"}
+                              </td>
                               <td className="border border-sky-300 p-1 text-[10px]">
                                 {row.hasDuplicateFy || row.hasDuplicateInc ? "تكرار في السجلات" : getRightSourceLabel(row.mgmtFeeSource)}
                               </td>
@@ -3181,9 +3466,11 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                                   : row.mgmtFeeConflict
                                   ? `تعارض (FY: ${row.fyMgmtAmount !== null ? formatExactAmount(row.fyMgmtAmount) : "—"} / الدخل (${row.incMgmtDetail || "—"}): ${row.incMgmtAmount !== null ? formatExactAmount(row.incMgmtAmount) : "—"})`
                                   : row.fyOnlyUnapproved
-                                  ? "غير معتمدة — مصدر fiscal_years فقط"
+                                  ? "غير معتمدة — fiscal_years فقط — قيد الاستكمال"
                                   : row.isFyOnlyYear
                                   ? "مصدر fiscal_years فقط"
+                                  : row.mgmtFeeSource === "both_match"
+                                  ? "متطابق"
                                   : "—"}
                               </td>
                             </tr>
@@ -3191,12 +3478,19 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                         </tbody>
                         <tfoot className="bg-sky-50 font-black">
                           <tr>
-                            <td colSpan={2} className="border border-sky-300 p-1 text-right pr-2">الإجمالي ({badrRightsSummary.recordedMgmtFeeYears} سنة)</td>
-                            <td className="border border-sky-300 p-1 font-mono">{badrRightsSummary.recordedMgmtFeeYears > 0 ? `${formatExactAmount(badrRightsSummary.totalRecordedMgmtFees)} ر.ي` : "—"}</td>
-                            <td colSpan={2} className="border border-sky-300 p-1 text-[10px] font-normal">
+                            <td colSpan={2} className="border border-sky-300 p-1 text-right pr-2">إجمالي المكافآت المعتمدة ({badrRightsSummary.approvedMgmtFeeYears} سنة)</td>
+                            <td className="border border-sky-300 p-1 font-mono">{badrRightsSummary.approvedMgmtFeeYears > 0 ? `${formatExactAmount(badrRightsSummary.approvedMgmtFeesTotal)} ر.ي` : "0 ر.ي"}</td>
+                            <td colSpan={3} className="border border-sky-300 p-1 text-[10px] font-normal">
                               {badrRightsSummary.mgmtFeeConflictCount > 0 ? `استُبعدت ${badrRightsSummary.mgmtFeeConflictCount} سنة متعارضة` : "مستقل — خارج رصيد الملكية"}
                             </td>
                           </tr>
+                          {badrRightsSummary.unapprovedMgmtFeeYears > 0 && (
+                            <tr className="bg-amber-50">
+                              <td colSpan={2} className="border border-sky-300 p-1 text-right pr-2 text-amber-900">إجمالي المكافآت غير المعتمدة (2025–2026)</td>
+                              <td className="border border-sky-300 p-1 font-mono text-amber-900">{formatExactAmount(badrRightsSummary.unapprovedMgmtFeesTotal)} ر.ي</td>
+                              <td colSpan={3} className="border border-sky-300 p-1 text-[10px] font-bold text-amber-900">قيد الاستكمال — غير معتمدة</td>
+                            </tr>
+                          )}
                         </tfoot>
                       </table>
                     )}
@@ -3225,7 +3519,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <strong className="text-xs font-black">مقدمات على المحل (مستقل — خارج رصيد الملكية)</strong>
+                  <strong className="text-xs font-black">المقدمات النقدية (على 5 سنوات — بند مستقل — خارج رصيد الملكية)</strong>
                   <span className="text-[10px] font-bold">
                     {!isAdvancesOwnerSynced || advancesStatus === "loading" || advancesStatus === "idle"
                       ? "القراءة جارية — لم تُطبع أرقام"
@@ -3246,9 +3540,9 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                 </div>
 
                 {!isAdvancesOwnerSynced || advancesStatus === "loading" || advancesStatus === "idle" ? (
-                  <p className="text-[11px]">جاري تحميل سجل «مقدمات على المحل» — لم تُدرج أي أرقام غير مؤكدة.</p>
+                  <p className="text-[11px]">جاري تحميل سجل «المقدمات النقدية» — لم تُدرج أي أرقام غير مؤكدة.</p>
                 ) : advancesStatus === "error" ? (
-                  <p className="text-[11px]">تعذرت قراءة سجل «مقدمات على المحل» — لم تُطبع أي أرقام أو قيم افتراضية.</p>
+                  <p className="text-[11px]">تعذرت قراءة سجل «المقدمات النقدية» — لم تُطبع أي أرقام أو قيم افتراضية.</p>
                 ) : (
                   <>
                     {advancesStatus === "empty" && (
@@ -3301,7 +3595,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                       </tbody>
                       <tfoot className="bg-slate-100 font-black">
                         <tr>
-                          <td className="border border-slate-300 p-1">إجمالي المقدمات</td>
+                          <td className="border border-slate-300 p-1">إجمالي المقدمات النقدية</td>
                           <td className="border border-slate-300 p-1 font-mono whitespace-nowrap">
                             {!currentInputValidation.allValid
                               ? "غير مكتمل — غير معتمد"
@@ -3319,9 +3613,22 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                         </tr>
                       </tfoot>
                     </table>
-                    <p className="text-[10px] mt-1.5 text-slate-700">مستقل — خارج رصيد الملكية والرصيد التراكمي.</p>
+                    <p className="text-[10px] mt-1.5 text-slate-700">بند مستقل تماماً — لا دمج مع أي بند آخر ولا علاقة له بالإيجارات المقدمة (650,000 ر.ي).</p>
                   </>
                 )}
+              </div>
+            )}
+
+            {verifiedBadrPartner && (
+              <div className="mb-4 p-3 rounded-lg border border-teal-600 bg-teal-50 text-xs text-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <strong className="text-xs font-black text-teal-950">الإيجارات المقدمة — حساب المنشأة (prepaidRent · بند مستقل)</strong>
+                  <strong className="font-mono text-sm text-teal-950">{formatExactAmount(summaryPrepaidRentValue)} ر.ي</strong>
+                </div>
+                <p className="text-[10px] text-slate-800 leading-relaxed">
+                  دفعه المدير من حساب المحل لصاحب العمارة ({formatExactAmount(BADR_PREPAID_RENT_ANNUAL)} ر.ي/سنة × {BADR_PREPAID_RENT_YEARS} سنة) — أصل للمنشأة (prepaidRent). ليست قرضاً وليست من حساب بدر الشخصي، ولا تُسجّل في جاري بدر دائناً ولا مديناً، وممنوع إدخالها ضمن مستحقات بدر أو ضمن المقدمات النقدية (1,660,000 ر.ي).
+                </p>
+                <p className="text-[9px] text-slate-600 mt-1">المصدر: {summaryPrepaidRentSourceNote}</p>
               </div>
             )}
 
@@ -3384,7 +3691,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
 
             <div className="mt-4 p-3 rounded-lg border border-slate-400 bg-slate-50 text-xs text-slate-900">
               <div className="font-black text-slate-900 border-b border-slate-300 pb-1.5 mb-2">
-                الملخص النهائي (محسوب من البيانات الفعلية لكل السنوات)
+                الملخص النهائي (كل بند بطبيعته ومصدره — لا يُحسب صافي نهائي شامل)
               </div>
               <table className="w-full border-collapse border border-slate-300 text-[10px] md:text-xs bg-white">
                 <tbody>
@@ -3397,36 +3704,51 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
                     <td className="border border-slate-300 p-1.5 font-mono font-bold whitespace-nowrap">{formatExactAmount(allYearsTotalDebits)} ر.ي</td>
                   </tr>
                   <tr className="bg-slate-100 font-bold">
-                    <td className="border border-slate-300 p-1.5 text-right">صافي رصيد الملكية = إجمالي الدائن − إجمالي المدين</td>
+                    <td className="border border-slate-300 p-1.5 text-right">صافي رصيد الملكية لبدر (له − عليه) — من الجدول الرئيسي</td>
                     <td className="border border-slate-300 p-1.5 font-mono font-black whitespace-nowrap">{formatExactAmount(allYearsNetEquity)} ر.ي</td>
                   </tr>
                   {verifiedBadrPartner && (
                     <>
                       <tr>
-                        <td className="border border-slate-300 p-1.5 text-right">إجمالي المرتبات المستحقة — خارج الملكية</td>
-                        <td className="border border-slate-300 p-1.5 font-mono font-bold whitespace-nowrap">{summarySalariesValue !== null ? `${formatExactAmount(summarySalariesValue)} ر.ي` : "غير متاح"}</td>
+                        <td className="border border-slate-300 p-1.5 text-right">إجمالي المرتبات المعتمدة (2022–2024) — خارج الملكية</td>
+                        <td className="border border-slate-300 p-1.5 font-mono font-bold whitespace-nowrap">{summaryApprovedSalariesValue !== null ? `${formatExactAmount(summaryApprovedSalariesValue)} ر.ي` : "غير متاح"}</td>
+                      </tr>
+                      <tr className="bg-amber-50">
+                        <td className="border border-slate-300 p-1.5 text-right">إجمالي المرتبات غير المعتمدة (2025–2026) — تنبيه: قيد الاستكمال</td>
+                        <td className="border border-slate-300 p-1.5 font-mono font-bold text-amber-900 whitespace-nowrap">{summaryUnapprovedSalariesValue !== null ? `${formatExactAmount(summaryUnapprovedSalariesValue)} ر.ي` : "غير متاح"}</td>
                       </tr>
                       <tr>
-                        <td className="border border-slate-300 p-1.5 text-right">إجمالي المكافآت المستحقة — خارج الملكية</td>
-                        <td className="border border-slate-300 p-1.5 font-mono font-bold whitespace-nowrap">{summaryBonusesValue !== null ? `${formatExactAmount(summaryBonusesValue)} ر.ي` : "غير متاح"}</td>
+                        <td className="border border-slate-300 p-1.5 text-right">إجمالي المكافآت المعتمدة — خارج الملكية</td>
+                        <td className="border border-slate-300 p-1.5 font-mono font-bold whitespace-nowrap">{summaryApprovedBonusesValue !== null ? `${formatExactAmount(summaryApprovedBonusesValue)} ر.ي` : "غير متاح"}</td>
                       </tr>
+                      {summaryUnapprovedBonusesValue !== null && summaryUnapprovedBonusesValue > 0 && (
+                        <tr className="bg-amber-50">
+                          <td className="border border-slate-300 p-1.5 text-right">إجمالي المكافآت غير المعتمدة (2025–2026) — قيد الاستكمال</td>
+                          <td className="border border-slate-300 p-1.5 font-mono font-bold text-amber-900 whitespace-nowrap">{formatExactAmount(summaryUnapprovedBonusesValue)} ر.ي</td>
+                        </tr>
+                      )}
                       <tr>
-                        <td className="border border-slate-300 p-1.5 text-right">إجمالي المقدمات — خارج الملكية</td>
-                        <td className="border border-slate-300 p-1.5 font-mono font-bold whitespace-nowrap">{summaryAdvancesValue !== null ? `${formatExactAmount(summaryAdvancesValue)} ر.ي` : advancesSummaryStatusText}</td>
+                        <td className="border border-slate-300 p-1.5 text-right">إجمالي المقدمات النقدية (على 5 سنوات — بند مستقل)</td>
+                        <td className="border border-slate-300 p-1.5 font-mono font-bold whitespace-nowrap">
+                          {summaryAdvancesValue !== null
+                            ? `${formatExactAmount(summaryAdvancesValue)} ر.ي`
+                            : currentInputValidation.allValid
+                            ? `${formatExactAmount(currentInputValidation.total)} ر.ي (${advancesSummaryStatusText})`
+                            : advancesSummaryStatusText}
+                        </td>
                       </tr>
-                      <tr className="bg-emerald-50 font-black">
-                        <td className="border border-slate-300 p-1.5 text-right">صافي المستحق لبدر = صافي الملكية + المرتبات + المكافآت − المقدمات</td>
-                        <td className="border border-slate-300 p-1.5 font-mono whitespace-nowrap">{badrNetDueTotal !== null ? `${formatExactAmount(badrNetDueTotal)} ر.ي` : "غير مكتمل"}</td>
+                      <tr className="bg-teal-50">
+                        <td className="border border-slate-300 p-1.5 text-right">إجمالي الإيجارات المقدمة (بند مستقل — أصل للمنشأة prepaidRent)</td>
+                        <td className="border border-slate-300 p-1.5 font-mono font-bold text-teal-950 whitespace-nowrap">{formatExactAmount(summaryPrepaidRentValue)} ر.ي</td>
                       </tr>
                     </>
                   )}
                 </tbody>
               </table>
-              {verifiedBadrPartner && (hasRightsSummaryCaveat || badrNetDueTotal === null) && (
-                <p className="text-[10px] font-bold text-amber-900 mt-1.5">
-                  تنبيه دقة:
-                  {badrNetDueTotal === null ? ` لم يُحسب صافي المستحق لبدر لعدم اكتمال أو حفظ أحد المصادر (${advancesSummaryStatusText}).` : ""}
-                  {hasRightsSummaryCaveat ? " توجد مصادر تعذرت قراءتها أو سنوات مكررة/متعارضة استُبعدت من الإجماليات." : ""}
+              {verifiedBadrPartner && (
+                <p className="text-[10px] font-bold text-slate-800 mt-2">
+                  ملاحظة: لا يُحسب صافي نهائي شامل — كل بند بطبيعته ومصدره، وممنوع إدخال 650,000 ضمن مستحقات بدر أو ضمن المقدمات 1,660,000.
+                  {hasRightsSummaryCaveat ? " (تنبيه: توجد مصادر تعذرت قراءتها أو سنوات مكررة/متعارضة استُبعدت من الإجماليات)." : ""}
                 </p>
               )}
             </div>
