@@ -105,6 +105,21 @@ function formatExactAmount(value: number | null | undefined): string {
   return `${isNeg ? "-" : ""}${cleanFrac ? `${groupedInt}.${cleanFrac}` : groupedInt}`;
 }
 
+function formatOfficialAmount(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "—";
+  const scaled = Math.abs(num) * 100;
+  if (Math.abs(scaled - Math.round(scaled)) > 0.001) {
+    return formatExactAmount(num);
+  }
+  const fixed = Math.abs(num).toFixed(2);
+  const [intPart, fracPart] = fixed.split(".");
+  const groupedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const sign = num < 0 ? "-" : "";
+  return `${sign}${groupedInt}.${fracPart}`;
+}
+
 const BADR_SHOP_ADVANCES_DOC_KEY = "badr_shop_advances_memo";
 const BADR_ADVANCE_YEARS = ["2022", "2023", "2024", "2025", "2026"] as const;
 type BadrAdvanceYear = (typeof BADR_ADVANCE_YEARS)[number];
@@ -488,6 +503,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
   const [searchInput, setSearchInput] = useState<string>("");
   const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
+  const [statementLayoutMode, setStatementLayoutMode] = useState<"official" | "detailed">("official");
 
   const [partnersLoadedSlug, setPartnersLoadedSlug] = useState<string | null>(null);
   const [ledgerLoadedKey, setLedgerLoadedKey] = useState<string | null>(null);
@@ -1031,14 +1047,14 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
       const bsRows = (bsSettled.value.data as BadrIncomeStatementRow[]).filter(
         (r) => Boolean(r.tenant_slug) && String(r.tenant_slug).trim().toLowerCase() === targetSlug
       );
-      const prepaidKeys = ["prepaidRent", "prepaid_rent"] as const;
+      const prepaidKeys = ["prepaidRent", "prepaid_rent", "badr_debt"] as const;
       for (const row of bsRows) {
         const extracted = extractRawFieldsMap(row.data);
         if (!extracted.isValidObject) continue;
         let matched = false;
         for (const key of prepaidKeys) {
           const val = parseStoredFiniteNumber(extracted.map[key]);
-          if (val !== null) {
+          if (val !== null && (key !== "badr_debt" || val > 0)) {
             nextPrepaidInfo = {
               foundInDb: true,
               amount: val,
@@ -1798,6 +1814,878 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
     ? "بيانات ناقصة/غير صالحة"
     : "محفوظة";
 
+  const {
+    officialTable1Rows,
+    officialTable1Totals,
+    officialPendingEquityNet,
+  } = useMemo(() => {
+    const coveredYearTypes = new Set<string>();
+    const rawConfirmed: Array<Omit<StatementEntry, "balance">> = [];
+    const rawPending: Array<Omit<StatementEntry, "balance">> = [];
+
+    for (const e of allEntries) {
+      coveredYearTypes.add(`${e.fiscalYear}::${e.type}`);
+      const item: Omit<StatementEntry, "balance"> = {
+        id: e.id,
+        date: e.date,
+        fiscalYear: e.fiscalYear,
+        type: e.type,
+        typeLabel: e.typeLabel,
+        description: e.description,
+        debit: e.debit,
+        credit: e.credit,
+      };
+      if (e.fiscalYear >= 2022 && e.fiscalYear <= 2024) {
+        rawConfirmed.push(item);
+      } else if (e.fiscalYear >= 2025) {
+        rawPending.push(item);
+      }
+    }
+
+    const activePartnerTrimmed = selectedPartner ? String(selectedPartner.name).trim() : "";
+    for (const r of badrPcaeRows) {
+      if (!r.tenant_slug || String(r.tenant_slug).trim().toLowerCase() !== cleanSlug) continue;
+      if (!r.partner_name || String(r.partner_name).trim() !== activePartnerTrimmed) continue;
+      if (isBadrSalaryLedgerEntry(r) || isBadrBonusLedgerEntry(r)) continue;
+      const rawType = String(r.entry_type || "").trim().toUpperCase();
+      if (rawType !== "CAPITAL" && rawType !== "PROFIT" && rawType !== "WITHDRAWAL") continue;
+      const yr = Number(r.fiscal_year || 0);
+      if (coveredYearTypes.has(`${yr}::${rawType}`)) continue;
+      const creditVal = parseStoredFiniteNumber(r.credit) ?? 0;
+      const debitVal = parseStoredFiniteNumber(r.debit) ?? 0;
+      const item: Omit<StatementEntry, "balance"> = {
+        id: `pcae-${r.id || `${yr}-${rawType}-${creditVal}-${debitVal}`}`,
+        date: String(r.entry_date || `${yr || 2022}-01-01`).slice(0, 10),
+        fiscalYear: yr,
+        type: rawType,
+        typeLabel:
+          rawType === "CAPITAL"
+            ? "مساهمة رأسمالية"
+            : rawType === "PROFIT"
+            ? "حصة أرباح"
+            : "مسحوبات",
+        description: String(r.description || `${rawType} — ${yr}`),
+        debit: debitVal,
+        credit: creditVal,
+      };
+      if (yr >= 2022 && yr <= 2024) {
+        rawConfirmed.push(item);
+      } else if (yr >= 2025) {
+        rawPending.push(item);
+      }
+    }
+
+    const typeOrder: Record<StatementEntryType, number> = {
+      CAPITAL: 1,
+      WITHDRAWAL: 2,
+      PROFIT: 3,
+    };
+    const sortFn = (a: Omit<StatementEntry, "balance">, b: Omit<StatementEntry, "balance">) => {
+      const dateCmp = a.date.localeCompare(b.date);
+      if (dateCmp !== 0) return dateCmp;
+      return typeOrder[a.type] - typeOrder[b.type];
+    };
+    rawConfirmed.sort(sortFn);
+    rawPending.sort(sortFn);
+
+    let running = 0;
+    let totalCredit = 0;
+    let totalDebit = 0;
+    const confirmedRows: StatementEntry[] = rawConfirmed.map((item) => {
+      running += item.credit - item.debit;
+      totalCredit += item.credit;
+      totalDebit += item.debit;
+      return { ...item, balance: running };
+    });
+
+    const pendingNet = rawPending.reduce((sum, item) => sum + item.credit - item.debit, 0);
+    return {
+      officialTable1Rows: confirmedRows,
+      officialTable1Totals: {
+        credit: totalCredit,
+        debit: totalDebit,
+        balance: totalCredit - totalDebit,
+      },
+      officialPendingEquityNet: pendingNet,
+    };
+  }, [allEntries, badrPcaeRows, cleanSlug, selectedPartner]);
+
+  const officialTable2Data = useMemo(() => {
+    const approvedRows = badrAnnualRightsRows.filter((r) => !r.fyOnlyUnapproved);
+    const pendingRows = badrAnnualRightsRows.filter((r) => r.fyOnlyUnapproved);
+
+    const sumSide = (list: BadrAnnualRightsRow[]) => {
+      let salary = 0;
+      let bonus = 0;
+      for (const r of list) {
+        if (!r.hasDuplicateFy && !r.hasDuplicateInc) {
+          if (!r.salaryConflict && r.salaryValue !== null) salary += r.salaryValue;
+          if (!r.mgmtFeeConflict && r.mgmtFeeAmount !== null) bonus += r.mgmtFeeAmount;
+        }
+      }
+      return { salary, bonus, net: salary + bonus };
+    };
+
+    const approved = sumSide(approvedRows);
+    const pending = sumSide(pendingRows);
+    return {
+      approvedRows,
+      pendingRows,
+      approved,
+      pending,
+      grand: {
+        salary: approved.salary + pending.salary,
+        bonus: approved.bonus + pending.bonus,
+        net: approved.net + pending.net,
+      },
+    };
+  }, [badrAnnualRightsRows]);
+
+  const officialPrepaidRentDbInfo = useMemo(() => {
+    if (badrPrepaidRentInfo?.foundInDb && badrPrepaidRentInfo.amount !== null) {
+      return {
+        amount: badrPrepaidRentInfo.amount,
+        source: `partnership_financial_statements (${badrPrepaidRentInfo.statementType} · ${badrPrepaidRentInfo.fieldKey}${badrPrepaidRentInfo.fiscalYear ? ` · ${badrPrepaidRentInfo.fiscalYear}` : ""})`,
+      };
+    }
+    if (totalLoanAmount > 0) {
+      return {
+        amount: totalLoanAmount,
+        source: "partnership_capital_entries (partner_loan — تصنيف محاسبي: prepaidRent)",
+      };
+    }
+    return {
+      amount: null as number | null,
+      source: "غير مسجّل في balance_sheet.prepaidRent بقاعدة البيانات",
+    };
+  }, [badrPrepaidRentInfo, totalLoanAmount]);
+
+  const officialAdvancesDbInfo = useMemo(() => {
+    if (
+      verifiedBadrPartner &&
+      isAdvancesOwnerSynced &&
+      advancesStatus === "found" &&
+      currentInputValidation.allValid
+    ) {
+      const years = BADR_ADVANCE_YEARS.map((y) => ({
+        year: y,
+        amount: currentInputValidation.parsedValues[y],
+      }));
+      return {
+        foundInDb: true,
+        total: currentInputValidation.total,
+        years,
+        source: `partnership_legal_documents (${BADR_SHOP_ADVANCES_DOC_KEY} · v${shopAdvancesVersion ?? "—"})`,
+      };
+    }
+    const ledgerAdv = badrPcaeRows.filter((r) => {
+      if (!r.tenant_slug || String(r.tenant_slug).trim().toLowerCase() !== cleanSlug) return false;
+      const t = String(r.entry_type || "").toUpperCase();
+      const d = String(r.description || "");
+      return t === "ADVANCE" || t === "SHOP_ADVANCE" || /مقدمات على المحل|مقدمات نقدية/.test(d);
+    });
+    if (ledgerAdv.length > 0) {
+      const total = ledgerAdv.reduce(
+        (s, r) => s + (parseStoredFiniteNumber(r.credit) ?? 0) - (parseStoredFiniteNumber(r.debit) ?? 0),
+        0
+      );
+      return {
+        foundInDb: true,
+        total,
+        years: [] as Array<{ year: string; amount: number }>,
+        source: "partner_current_account_entries",
+      };
+    }
+    return {
+      foundInDb: false,
+      total: null as number | null,
+      years: [] as Array<{ year: string; amount: number }>,
+      source: advancesSummaryStatusText,
+    };
+  }, [
+    verifiedBadrPartner,
+    isAdvancesOwnerSynced,
+    advancesStatus,
+    currentInputValidation,
+    shopAdvancesVersion,
+    badrPcaeRows,
+    cleanSlug,
+    advancesSummaryStatusText,
+  ]);
+
+  const officialSharePercentsSummary = useMemo(() => {
+    if (visibleProfitShares.length > 0) {
+      return visibleProfitShares
+        .map((p) => `${p.fiscal_year}: ${formatPercent(Number(p.share_percent || 0))}`)
+        .join(" · ");
+    }
+    if (selectedPartner && totalShares > 0) {
+      return `${selectedPartner.shares} سهم من ${totalShares} (${formatPercent(selectedSharePercent)})`;
+    }
+    return "غير مسجّلة في DB";
+  }, [visibleProfitShares, selectedPartner, totalShares, selectedSharePercent]);
+
+  const handleOfficialTwoPagePrint = useCallback(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const sourceEl =
+      document.getElementById("official-two-page-print-doc") ||
+      document.getElementById("official-two-page-screen-doc");
+    if (!sourceEl) {
+      window.print();
+      return;
+    }
+
+    const PORTAL_ID = "official-statement-print-portal";
+    const STYLE_ID = "official-statement-print-style";
+
+    const cleanup = () => {
+      window.removeEventListener("afterprint", cleanup);
+      document.getElementById(PORTAL_ID)?.remove();
+      document.getElementById(STYLE_ID)?.remove();
+    };
+
+    cleanup();
+
+    const styleEl = document.createElement("style");
+    styleEl.id = STYLE_ID;
+    styleEl.textContent = `
+      @media screen {
+        #${PORTAL_ID} { display: none !important; }
+      }
+      @media print {
+        @page { size: A4 portrait; margin: 6mm; }
+        html, body {
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #ffffff !important;
+          height: auto !important;
+          overflow: visible !important;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+          font-family: 'Cairo', 'Tajawal', 'Tahoma', sans-serif !important;
+        }
+        body > #root {
+          display: none !important;
+        }
+        #${PORTAL_ID} {
+          display: block !important;
+          direction: rtl !important;
+          width: 100% !important;
+          background: #ffffff !important;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+        #${PORTAL_ID} .badr-a4-page {
+          width: 198mm !important;
+          min-height: 282mm !important;
+          max-height: 284mm !important;
+          margin: 0 auto !important;
+          padding: 7mm 8mm !important;
+          box-sizing: border-box !important;
+          box-shadow: none !important;
+          border-radius: 0 !important;
+          overflow: hidden !important;
+          display: flex !important;
+          flex-direction: column !important;
+          justify-content: space-between !important;
+          background: #ffffff !important;
+        }
+        #${PORTAL_ID} .badr-a4-page-1 {
+          page-break-after: always !important;
+          break-after: page !important;
+        }
+        #${PORTAL_ID} .badr-a4-page-2 {
+          page-break-after: auto !important;
+          break-after: auto !important;
+        }
+      }
+    `;
+    document.head.appendChild(styleEl);
+
+    const portal = document.createElement("div");
+    portal.id = PORTAL_ID;
+    portal.dir = "rtl";
+    const clone = sourceEl.cloneNode(true) as HTMLElement;
+    clone.removeAttribute("id");
+    portal.appendChild(clone);
+    document.body.appendChild(portal);
+
+    window.addEventListener("afterprint", cleanup);
+    window.setTimeout(() => {
+      try {
+        window.print();
+      } finally {
+        window.setTimeout(cleanup, 4000);
+      }
+    }, 250);
+  }, []);
+
+  const renderOfficialTwoPageDocument = (inModal: boolean) => {
+    if (!selectedPartner) return null;
+    const docId = inModal ? "official-two-page-print-doc" : "official-two-page-screen-doc";
+    const todayDateStr = new Date().toISOString().slice(0, 10);
+    const officialHeader = (
+      <header className="pb-2.5 border-b-[3px] border-[#0A192F] relative">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-[60px] h-[60px] bg-[#0A192F] border-2 border-[#C9A227] rounded-md flex items-center justify-center shrink-0">
+              <span className="text-[28px] font-black text-[#C9A227] leading-none">م</span>
+            </div>
+            <div>
+              <h1 className="text-lg font-black text-[#0A192F] leading-tight">
+                {companyName}
+              </h1>
+              <p className="text-xs font-bold text-[#112240] mt-0.5">
+                {tenantDetails?.address || "الإدارة العامة"}
+                {tenantDetails?.phone ? ` — هاتف: ${tenantDetails.phone}` : ""}
+              </p>
+            </div>
+          </div>
+          <div className="text-left text-[10px] text-[#112240] space-y-0.5">
+            <div className="font-bold">المنشأة: <span className="[font-family:'Courier_New',Courier,monospace]">{cleanSlug}</span></div>
+            <div>العملة: ريال يمني (ر.ي)</div>
+            <div>تاريخ الإعداد: <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] inline-block">{todayDateStr}</span></div>
+          </div>
+        </div>
+        <div className="h-[2px] bg-[#C9A227] mt-2" />
+      </header>
+    );
+
+    const officialFooter = (pageNum: 1 | 2) => (
+      <footer className="pt-2 mt-2 border-t-2 border-[#0A192F] flex items-center justify-between text-[10px] font-bold text-[#112240]">
+        <span>{companyName} — كشف حساب الشريك</span>
+        <span className="text-[#C9A227] bg-[#0A192F] px-2.5 py-0.5 rounded [font-family:'Courier_New',Courier,monospace] [direction:ltr]">
+          Page {pageNum} of 2
+        </span>
+      </footer>
+    );
+
+    const grandConfirmedSettlement =
+      officialTable1Totals.balance +
+      officialTable2Data.approved.salary +
+      officialTable2Data.approved.bonus;
+    const grandPendingSettlement =
+      officialPendingEquityNet +
+      officialTable2Data.pending.salary +
+      officialTable2Data.pending.bonus;
+    const grandOverallSettlement = grandConfirmedSettlement + grandPendingSettlement;
+
+    return (
+      <div
+        id={docId}
+        dir="rtl"
+        className="space-y-6 print:space-y-0 [font-family:'Cairo','Tajawal','Tahoma',sans-serif]"
+      >
+        {/* PAGE 1 OF 2 */}
+        <article className="badr-a4-page badr-a4-page-1 w-full max-w-[210mm] min-h-[297mm] mx-auto bg-white text-[#0f172a] p-5 sm:p-[9mm] rounded-lg border border-[#C9A227]/70 shadow-2xl flex flex-col justify-between">
+          <div className="space-y-2.5">
+            {officialHeader}
+
+            {/* Title Banner */}
+            <div className="bg-gradient-to-l from-[#0A192F] to-[#112240] border-2 border-[#C9A227] rounded-[5px] px-4 py-2 text-center">
+              <h2 className="text-sm sm:text-base font-black text-[#C9A227]">
+                كشف حساب الشريك الجاري (المعاد هيكلته)
+              </h2>
+              <p className="text-[11px] font-bold text-white mt-0.5">
+                {companyName} — الإدارة العامة
+              </p>
+            </div>
+
+            {/* Partner Data Card (2 Columns) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 bg-[#f8fafc] border border-[#1E3A8A]/40 border-r-4 border-r-[#C9A227] rounded-[5px] px-3 py-2 text-[11px]">
+              <div className="flex justify-between gap-2 border-b border-slate-200 pb-0.5">
+                <span className="font-bold text-[#112240]">المنشأة:</span>
+                <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] font-bold text-[#0A192F]">{cleanSlug}</span>
+              </div>
+              <div className="flex justify-between gap-2 border-b border-slate-200 pb-0.5">
+                <span className="font-bold text-[#112240]">اسم الشريك:</span>
+                <span className="font-black text-[#0A192F]">{selectedPartner.name}</span>
+              </div>
+              <div className="flex justify-between gap-2 border-b border-slate-200 pb-0.5">
+                <span className="font-bold text-[#112240]">فترة الكشف:</span>
+                <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] font-bold text-[#0A192F]">{startDate} → {endDate}</span>
+              </div>
+              <div className="flex justify-between gap-2 border-b border-slate-200 pb-0.5">
+                <span className="font-bold text-[#112240]">العملة الموحدة:</span>
+                <span className="font-bold text-[#0A192F]">ريال يمني (ر.ي)</span>
+              </div>
+              <div className="flex justify-between gap-2 pt-0.5">
+                <span className="font-bold text-[#112240]">إيجارات مقدمة (أصل للمنشأة):</span>
+                <span className="font-bold text-[#0A192F]">
+                  {officialPrepaidRentDbInfo.amount !== null ? (
+                    <>
+                      <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] inline-block">
+                        {formatOfficialAmount(officialPrepaidRentDbInfo.amount)}
+                      </span>{" "}
+                      ر.ي — غير مضافة لمستحقات الشريك
+                    </>
+                  ) : (
+                    "غير مسجّل في DB — غير مضافة لمستحقات الشريك"
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2 pt-0.5">
+                <span className="font-bold text-[#112240]">تاريخ الإعداد:</span>
+                <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] font-bold text-[#0A192F]">{todayDateStr}</span>
+              </div>
+            </div>
+
+            {/* Table 1 */}
+            <section className="space-y-1">
+              <div className="bg-[#0A192F] text-[#C9A227] rounded-[5px] px-3 py-1 text-xs font-black">
+                أولاً: حساب رأس المال والأرباح والمسحوبات (2022–2024)
+              </div>
+              <table className="w-full border-collapse text-[10px] border border-[#1E3A8A]">
+                <thead>
+                  <tr className="bg-[#112240] text-[#C9A227]">
+                    <th className="border border-[#1E3A8A] py-1 px-1.5 text-center w-7">#</th>
+                    <th className="border border-[#1E3A8A] py-1 px-1.5 text-center whitespace-nowrap">التاريخ</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-right">البيان</th>
+                    <th className="border border-[#1E3A8A] py-1 px-1.5 text-center whitespace-nowrap">له (دائن)</th>
+                    <th className="border border-[#1E3A8A] py-1 px-1.5 text-center whitespace-nowrap">عليه (مدين)</th>
+                    <th className="border border-[#1E3A8A] py-1 px-1.5 text-center whitespace-nowrap">الرصيد التراكمي</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!isLedgerSynced || loadingLedger ? (
+                    <tr className="bg-white">
+                      <td colSpan={6} className="border border-[#1E3A8A]/40 py-2 text-center text-slate-600">
+                        جاري قراءة الحركات المعتمدة من قاعدة البيانات...
+                      </td>
+                    </tr>
+                  ) : officialTable1Rows.length === 0 ? (
+                    <tr className="bg-white">
+                      <td colSpan={6} className="border border-[#1E3A8A]/40 py-2 text-center text-slate-600">
+                        لا توجد حركات رأس مال أو أرباح أو مسحوبات مسجّلة في DB للفترة 2022–2024.
+                      </td>
+                    </tr>
+                  ) : (
+                    officialTable1Rows.map((row, idx) => (
+                      <tr key={row.id} className={idx % 2 === 0 ? "bg-[#f8fafc]" : "bg-white"}>
+                        <td className="border border-[#1E3A8A]/35 py-1 px-1.5 text-center [font-family:'Courier_New',Courier,monospace] [direction:ltr]">
+                          {idx + 1}
+                        </td>
+                        <td className="border border-[#1E3A8A]/35 py-1 px-1.5 text-center whitespace-nowrap [font-family:'Courier_New',Courier,monospace] [direction:ltr]">
+                          {row.date}
+                        </td>
+                        <td className="border border-[#1E3A8A]/35 py-1 px-2 text-right font-semibold text-[#0f172a]">
+                          {row.description}
+                        </td>
+                        <td className="border border-[#1E3A8A]/35 py-1 px-1.5 text-left font-bold text-[#16a34a] whitespace-nowrap [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {row.credit > 0 ? formatOfficialAmount(row.credit) : "—"}
+                        </td>
+                        <td className="border border-[#1E3A8A]/35 py-1 px-1.5 text-left font-bold text-[#dc2626] whitespace-nowrap [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {row.debit > 0 ? formatOfficialAmount(row.debit) : "—"}
+                        </td>
+                        <td
+                          className={`border border-[#1E3A8A]/35 py-1 px-1.5 text-left font-black whitespace-nowrap [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums ${
+                            row.balance >= 0 ? "text-[#15803d]" : "text-[#b91c1c]"
+                          }`}
+                        >
+                          {formatOfficialAmount(row.balance)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-[#0A192F] text-white font-black">
+                    <td colSpan={3} className="border border-[#1E3A8A] py-1 px-2 text-right">
+                      إجمالي حساب رأس المال والأرباح والمسحوبات (2022–2024) ({officialTable1Rows.length} حركات)
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1 px-1.5 text-left whitespace-nowrap [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable1Totals.credit)}
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1 px-1.5 text-left whitespace-nowrap [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable1Totals.debit)}
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1 px-1.5 text-left text-[#C9A227] whitespace-nowrap [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable1Totals.balance)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </section>
+
+            {/* Table 2 */}
+            <section className="space-y-1">
+              <div className="bg-[#0A192F] text-[#C9A227] rounded-[5px] px-3 py-1 text-xs font-black">
+                ثانياً: المستحقات الجارية (المرتبات والمكافآت) — مفصولة حسب الاعتماد
+              </div>
+              <table className="w-full border-collapse text-[10px] border border-[#1E3A8A]">
+                <thead>
+                  <tr className="bg-[#112240] text-[#C9A227]">
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center whitespace-nowrap">السنة</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center whitespace-nowrap">حالة السنة</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center whitespace-nowrap">المرتبات</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center whitespace-nowrap">المكافآت</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center whitespace-nowrap">الصافي السنوي</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!verifiedBadrPartner ? (
+                    <tr className="bg-white">
+                      <td colSpan={5} className="border border-[#1E3A8A]/40 py-2 text-center text-slate-600">
+                        هذا الجدول مخصص لمرتبات ومكافآت الشريك المدير المسجّلة في DB.
+                      </td>
+                    </tr>
+                  ) : !isBadrRightsSynced || badrRightsStatus === "loading" ? (
+                    <tr className="bg-white">
+                      <td colSpan={5} className="border border-[#1E3A8A]/40 py-2 text-center text-slate-600">
+                        جاري قراءة المرتبات والمكافآت من قاعدة البيانات...
+                      </td>
+                    </tr>
+                  ) : (
+                    <>
+                      {officialTable2Data.approvedRows.map((row, idx) => {
+                        const sal = !row.hasDuplicateFy && !row.hasDuplicateInc && !row.salaryConflict ? row.salaryValue : null;
+                        const bon = !row.hasDuplicateFy && !row.hasDuplicateInc && !row.mgmtFeeConflict ? row.mgmtFeeAmount : null;
+                        const rowNet = (sal ?? 0) + (bon ?? 0);
+                        return (
+                          <tr key={`t2-app-${row.fiscalYear}`} className={idx % 2 === 0 ? "bg-[#f8fafc]" : "bg-white"}>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-center font-bold [font-family:'Courier_New',Courier,monospace] [direction:ltr]">
+                              {row.fiscalYear}
+                            </td>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-center font-bold text-[#15803d]">
+                              {row.fyStatus === "closed" ? "مقفلة — معتمدة" : row.fyStatus === "open" ? "مفتوحة — معتمدة" : "معتمدة"}
+                            </td>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-bold text-[#16a34a] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                              {row.salaryConflict ? "تعارض" : sal !== null ? formatOfficialAmount(sal) : "غير مسجّل"}
+                            </td>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-bold text-[#16a34a] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                              {row.mgmtFeeConflict ? "تعارض" : bon !== null ? formatOfficialAmount(bon) : "غير مسجّل"}
+                            </td>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-black text-[#15803d] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                              {sal === null && bon === null ? "غير مسجّل" : formatOfficialAmount(rowNet)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="bg-[#0A192F] text-white font-black">
+                        <td colSpan={2} className="border border-[#1E3A8A] py-1 px-2 text-right">
+                          إجمالي (أ): المستحقات المعتمدة ({officialTable2Data.approvedRows.length} سنوات)
+                        </td>
+                        <td className="border border-[#1E3A8A] py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {formatOfficialAmount(officialTable2Data.approved.salary)}
+                        </td>
+                        <td className="border border-[#1E3A8A] py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {formatOfficialAmount(officialTable2Data.approved.bonus)}
+                        </td>
+                        <td className="border border-[#1E3A8A] py-1 px-2 text-left text-[#C9A227] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {formatOfficialAmount(officialTable2Data.approved.net)}
+                        </td>
+                      </tr>
+                      {officialTable2Data.pendingRows.map((row) => {
+                        const sal = !row.hasDuplicateFy && !row.hasDuplicateInc && !row.salaryConflict ? row.salaryValue : null;
+                        const bon = !row.hasDuplicateFy && !row.hasDuplicateInc && !row.mgmtFeeConflict ? row.mgmtFeeAmount : null;
+                        const rowNet = (sal ?? 0) + (bon ?? 0);
+                        return (
+                          <tr key={`t2-pen-${row.fiscalYear}`} className="bg-[#fef3c7] text-[#92400e] font-bold">
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-center [font-family:'Courier_New',Courier,monospace] [direction:ltr]">
+                              {row.fiscalYear} *
+                            </td>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-center">
+                              {row.fyStatus === "open" ? "مفتوحة — قيد الاستكمال" : "غير معتمدة — قيد الاستكمال"}
+                            </td>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                              {sal !== null ? formatOfficialAmount(sal) : "غير مسجّل"}
+                            </td>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                              {bon !== null ? formatOfficialAmount(bon) : "0.00"}
+                            </td>
+                            <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-black [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                              {formatOfficialAmount(rowNet)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="bg-[#fef3c7] text-[#92400e] font-black">
+                        <td colSpan={2} className="border border-[#1E3A8A]/50 py-1 px-2 text-right">
+                          إجمالي (ب): المستحقات المعلقة 2025–2026 (قيد الاستكمال)
+                        </td>
+                        <td className="border border-[#1E3A8A]/50 py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {formatOfficialAmount(officialTable2Data.pending.salary)}
+                        </td>
+                        <td className="border border-[#1E3A8A]/50 py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {formatOfficialAmount(officialTable2Data.pending.bonus)}
+                        </td>
+                        <td className="border border-[#1E3A8A]/50 py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {formatOfficialAmount(officialTable2Data.pending.net)}
+                        </td>
+                      </tr>
+                    </>
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-[#0A192F] text-white font-black">
+                    <td colSpan={2} className="border border-[#1E3A8A] py-1 px-2 text-right">
+                      الإجمالي الكلي للمرتبات والمكافآت (أ + ب)
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.grand.salary)}
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.grand.bonus)}
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1 px-2 text-left text-[#C9A227] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.grand.net)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </section>
+
+            {/* Table 3 */}
+            <section className="space-y-1">
+              <div className="bg-[#0A192F] text-[#C9A227] rounded-[5px] px-3 py-1 text-xs font-black">
+                ثالثاً: الملخص النهائي المنصف للتسوية
+              </div>
+              <table className="w-full border-collapse text-[10px] border border-[#1E3A8A]">
+                <thead>
+                  <tr className="bg-[#112240] text-[#C9A227]">
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-right">البند</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center whitespace-nowrap">المؤكد 2022–2024</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center whitespace-nowrap">المعلق 2025–2026</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center whitespace-nowrap">الإجمالي الشامل</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="bg-[#f8fafc]">
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-right font-bold">
+                      1. صافي حساب رأس المال والأرباح والمسحوبات (أولاً)
+                    </td>
+                    <td className={`border border-[#1E3A8A]/35 py-1 px-2 text-left font-bold [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums ${officialTable1Totals.balance >= 0 ? "text-[#15803d]" : "text-[#b91c1c]"}`}>
+                      {formatOfficialAmount(officialTable1Totals.balance)}
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-bold text-[#92400e] bg-[#fef3c7] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialPendingEquityNet)}
+                    </td>
+                    <td className={`border border-[#1E3A8A]/35 py-1 px-2 text-left font-black [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums ${officialTable1Totals.balance + officialPendingEquityNet >= 0 ? "text-[#15803d]" : "text-[#b91c1c]"}`}>
+                      {formatOfficialAmount(officialTable1Totals.balance + officialPendingEquityNet)}
+                    </td>
+                  </tr>
+                  <tr className="bg-white">
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-right font-bold">
+                      2. المستحقات الجارية — المرتبات (ثانياً)
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-bold text-[#16a34a] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.approved.salary)}
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-bold text-[#92400e] bg-[#fef3c7] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.pending.salary)}
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-black text-[#15803d] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.grand.salary)}
+                    </td>
+                  </tr>
+                  <tr className="bg-[#f8fafc]">
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-right font-bold">
+                      3. المستحقات الجارية — المكافآت (ثانياً)
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-bold text-[#16a34a] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.approved.bonus)}
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-bold text-[#92400e] bg-[#fef3c7] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.pending.bonus)}
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-black text-[#15803d] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(officialTable2Data.grand.bonus)}
+                    </td>
+                  </tr>
+                </tbody>
+                <tfoot>
+                  <tr className="bg-[#112240] text-[#C9A227] font-black">
+                    <td className="border border-[#1E3A8A] py-1.5 px-2 text-right">
+                      الإجمالي الشامل المنصف للتسوية (رأس المال والأرباح والمرتبات والمكافآت)
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1.5 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(grandConfirmedSettlement)}
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1.5 px-2 text-left [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(grandPendingSettlement)}
+                    </td>
+                    <td className="border border-[#1E3A8A] py-1.5 px-2 text-left text-white bg-[#0A192F] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {formatOfficialAmount(grandOverallSettlement)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </section>
+
+            {/* Independent Prepaid Rent Table */}
+            <section className="space-y-1">
+              <div className="bg-[#0A192F] text-[#C9A227] rounded-[5px] px-3 py-1 text-xs font-black">
+                بند مستقل — الإيجارات المقدمة لصاحب العمارة (أصل للمنشأة)
+              </div>
+              <table className="w-full border-collapse text-[10px] border border-[#1E3A8A]">
+                <thead>
+                  <tr className="bg-[#112240] text-[#C9A227]">
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-right">البيان</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center">التصنيف</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-center">المبلغ (ر.ي)</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-right">المصدر في DB</th>
+                    <th className="border border-[#1E3A8A] py-1 px-2 text-right">الأثر على الشريك</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="bg-[#f8fafc] font-bold">
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-right">
+                      إيجارات مقدمة مدفوعة لصاحب العمارة من حساب المنشأة
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-center [font-family:'Courier_New',Courier,monospace] [direction:ltr] text-[#112240]">
+                      prepaidRent
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-left font-black text-[#0A192F] [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                      {officialPrepaidRentDbInfo.amount !== null
+                        ? formatOfficialAmount(officialPrepaidRentDbInfo.amount)
+                        : "غير مسجّل في DB"}
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-right text-[9px] text-slate-700">
+                      {officialPrepaidRentDbInfo.source}
+                    </td>
+                    <td className="border border-[#1E3A8A]/35 py-1 px-2 text-right text-[#dc2626]">
+                      غير مضافة لمستحقات الشريك (ليست قرضاً)
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+          </div>
+
+          {officialFooter(1)}
+        </article>
+
+        {/* PAGE 2 OF 2 */}
+        <article className="badr-a4-page badr-a4-page-2 w-full max-w-[210mm] min-h-[297mm] mx-auto bg-white text-[#0f172a] p-5 sm:p-[9mm] rounded-lg border border-[#C9A227]/70 shadow-2xl flex flex-col justify-between">
+          <div className="space-y-4">
+            {officialHeader}
+
+            {/* Section 4: Accounting Disclosures */}
+            <section className="space-y-2.5">
+              <div className="bg-[#0A192F] text-[#C9A227] rounded-[5px] px-3 py-1.5 text-xs font-black">
+                رابعاً: إيضاحات محاسبية لحفظ حقوق الطرفين
+              </div>
+
+              <div className="bg-[#fefce8] border border-[#facc15] border-r-4 border-r-[#C9A227] rounded-[5px] p-4 space-y-3 text-xs leading-relaxed text-[#0f172a]">
+                <div>
+                  <strong className="text-[#0A192F]">1. الإيجارات المقدمة (أصل للمنشأة — <span className="[font-family:'Courier_New',Courier,monospace]">prepaidRent</span>):</strong>{" "}
+                  <span>
+                    المبلغ المسجّل في قاعدة البيانات (
+                    <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] inline-block font-black">
+                      {officialPrepaidRentDbInfo.amount !== null
+                        ? `${formatOfficialAmount(officialPrepaidRentDbInfo.amount)} ر.ي`
+                        : "غير مسجّل في DB"}
+                    </span>
+                    ) يمثل إيجارات مدفوعة مقدماً لصاحب العمارة من أموال وحساب المحل، ويُصنَّف كأصل للمنشأة (
+                    <span className="[font-family:'Courier_New',Courier,monospace]">prepaidRent</span>
+                    ). هذه المبالغ ليست قرضاً على الشراكة، وليست من حساب الشريك الشخصي، ولا تُضاف ضمن مستحقات بدر أو رصيده التراكمي.
+                  </span>
+                </div>
+
+                <div>
+                  <strong className="text-[#0A192F]">2. المقدمات النقدية (بند مستقل — 5 سنوات):</strong>{" "}
+                  <span>
+                    {officialAdvancesDbInfo.foundInDb && officialAdvancesDbInfo.total !== null ? (
+                      <>
+                        إجمالي المقدمات النقدية المحفوظة في DB هو{" "}
+                        <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] inline-block font-black">
+                          {formatOfficialAmount(officialAdvancesDbInfo.total)} ر.ي
+                        </span>{" "}
+                        على 5 سنوات (
+                        {officialAdvancesDbInfo.years
+                          .map((item) => `${item.year}: ${formatOfficialAmount(item.amount)}`)
+                          .join(" · ")}
+                        ) — المصدر: <span className="[font-family:'Courier_New',Courier,monospace] text-[10px]">{officialAdvancesDbInfo.source}</span>. وتُعرض كمذكرة داخلية مستقلة تماماً لا علاقة لها بالإيجارات المقدمة ولا تُدمج مع رأس المال أو الأرباح أو المرتبات أو المكافآت.
+                      </>
+                    ) : (
+                      <>
+                        بند مذكرة مستقلة على 5 سنوات (حالته الحالية في DB: <strong>{officialAdvancesDbInfo.source}</strong>) — ولا يُدمج مع أي حساب مالي أو مع الإيجارات المقدمة.
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <div>
+                  <strong className="text-[#0A192F]">3. المكافآت والأرباح المعلقة (*) — 2025 / 2026:</strong>{" "}
+                  <span>
+                    تخضع مكافأة الإدارة لنسبة الإدارة المحفوظة في DB (10% أو ما يثبته سجل السنة المالية) غير أنها للسنوات المفتوحة غير المقفلة (2025 و2026) تُعرض في خانة «المعلق — قيد الاستكمال» بخلفية تحذيرية صفراء (المكافآت المعلقة المسجّلة: <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] inline-block font-bold">{formatOfficialAmount(officialTable2Data.pending.bonus)} ر.ي</span>، والأرباح المعلقة المسجّلة: <span className="[font-family:'Courier_New',Courier,monospace] [direction:ltr] inline-block font-bold">{formatOfficialAmount(officialPendingEquityNet)} ر.ي</span>) ولا تُعتمد في الصافي المؤكد إلا بعد إقفال القوائم واعتمادها رسمياً.
+                  </span>
+                </div>
+
+                <div>
+                  <strong className="text-[#0A192F]">4. نسبة الأسهم والأرباح:</strong>{" "}
+                  <span>
+                    تُحتسب حصص الأرباح السنوية ونِسب التملك مباشرةً من قاعدة البيانات وفق حصص الأسهم المعتمدة لكل فترة (مثال: 33.33% عند 3 شركاء في 2022، و25% بعد انضمام الشريك الرابع في 2023–2024). المسجّل فعلياً لهذا الشريك في DB: <span className="[font-family:'Courier_New',Courier,monospace] font-bold">{officialSharePercentsSummary}</span>.
+                  </span>
+                </div>
+
+                <div>
+                  <strong className="text-[#0A192F]">5. تصحيح البيانات والاتساق المحاسبي:</strong>{" "}
+                  <span>
+                    تم توحيد العملة في جميع السجلات والجداول بالريال اليمني (ر.ي)، وتثبيت التواريخ الزمنية للحركات (<span className="[font-family:'Courier_New',Courier,monospace]">YYYY-MM-DD</span>)، وضبط دقة الأرقام دون تقريب مُخلّ، مع منع تكرار أو تداخل البنود المستقلة في الرصيد التراكمي.
+                  </span>
+                </div>
+              </div>
+
+              {officialAdvancesDbInfo.foundInDb && officialAdvancesDbInfo.years.length > 0 && (
+                <div className="pt-1">
+                  <table className="w-full border-collapse text-[10px] border border-[#1E3A8A]">
+                    <thead>
+                      <tr className="bg-[#112240] text-[#C9A227]">
+                        <th className="border border-[#1E3A8A] py-1 px-2 text-right">بيان المقدمات النقدية المستقلة (من DB)</th>
+                        {officialAdvancesDbInfo.years.map((y) => (
+                          <th key={`p2-adv-h-${y.year}`} className="border border-[#1E3A8A] py-1 px-2 text-center [font-family:'Courier_New',Courier,monospace]">
+                            {y.year}
+                          </th>
+                        ))}
+                        <th className="border border-[#1E3A8A] py-1 px-2 text-center">الإجمالي المستقل</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="bg-[#f8fafc] font-bold">
+                        <td className="border border-[#1E3A8A]/40 py-1 px-2 text-right">مذكرة المقدمات النقدية (خارج التسوية)</td>
+                        {officialAdvancesDbInfo.years.map((y) => (
+                          <td key={`p2-adv-v-${y.year}`} className="border border-[#1E3A8A]/40 py-1 px-2 text-center [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                            {formatOfficialAmount(y.amount)}
+                          </td>
+                        ))}
+                        <td className="border border-[#1E3A8A]/40 py-1 px-2 text-center bg-[#0A192F] text-[#C9A227] font-black [font-family:'Courier_New',Courier,monospace] [direction:ltr] tabular-nums">
+                          {formatOfficialAmount(officialAdvancesDbInfo.total)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+
+          <div className="space-y-4">
+            {/* Signatures (3 Boxes) */}
+            <section className="grid grid-cols-3 gap-4 pt-4 text-center text-xs">
+              <div className="border border-[#1E3A8A]/40 rounded-[5px] bg-[#f8fafc] p-3">
+                <p className="font-black text-[#0A192F] mb-8">إعداد المحاسب</p>
+                <div className="border-t border-[#112240] pt-1 text-[10px] text-slate-600">الاسم والتوقيع</div>
+              </div>
+              <div className="border border-[#1E3A8A]/40 rounded-[5px] bg-[#f8fafc] p-3">
+                <p className="font-black text-[#0A192F] mb-8">اعتماد الإدارة المالية</p>
+                <div className="border-t border-[#112240] pt-1 text-[10px] text-slate-600">الختم والاعتماد</div>
+              </div>
+              <div className="border border-[#C9A227] rounded-[5px] bg-[#fefce8] p-3">
+                <p className="font-black text-[#0A192F] mb-8">توقيع الشريك</p>
+                <div className="border-t border-[#112240] pt-1 text-[10px] font-bold text-[#0A192F]">
+                  {selectedPartner.name}
+                </div>
+              </div>
+            </section>
+
+            {officialFooter(2)}
+          </div>
+        </article>
+      </div>
+    );
+  };
+
   const handleRefresh = () => {
     void loadPartners().then(() => {
       if (isPartnersSynced && selectedPartnerName) {
@@ -2275,6 +3163,44 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
             </button>
           </div>
         </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1E3A8A]/40">
+          <div className="inline-flex rounded-lg bg-[#0A192F] p-1 border border-[#1E3A8A]/60 gap-1">
+            <button
+              type="button"
+              onClick={() => setStatementLayoutMode("official")}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                statementLayoutMode === "official"
+                  ? "bg-[#C9A227] text-[#0A192F]"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              العرض الرسمي (صفحتان A4)
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatementLayoutMode("detailed")}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                statementLayoutMode === "detailed"
+                  ? "bg-[#C9A227] text-[#0A192F]"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              التفاصيل وتعديل المقدمات
+            </button>
+          </div>
+          {statementLayoutMode === "official" && selectedPartner && (
+            <button
+              type="button"
+              onClick={() => handleOfficialTwoPagePrint()}
+              disabled={!isLedgerSynced}
+              className="min-h-[34px] px-3 rounded-lg text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>طباعة PDF (صفحتان A4)</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Empty Partners State */}
@@ -2298,6 +3224,12 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
         </div>
       )}
 
+      {/* Official 2-Page A4 View (SAP Fiori Dark) */}
+      {selectedPartner && statementLayoutMode === "official" && renderOfficialTwoPageDocument(false)}
+
+      {/* Detailed Interactive & Shop Advances Editor Mode */}
+      {selectedPartner && statementLayoutMode === "detailed" && (
+        <>
       {/* Summary KPI Cards */}
       {selectedPartner && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -3253,6 +4185,8 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           </section>
         </div>
       )}
+        </>
+      )}
 
       {/* Official Print Modal */}
       {isPrintModalOpen && selectedPartner && (
@@ -3262,6 +4196,40 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
           aria-modal="true"
           aria-label="طباعة كشف حساب الشريك"
         >
+          {statementLayoutMode === "official" ? (
+            <div className="bg-[#0A192F] border border-[#C9A227]/60 rounded-2xl w-full max-w-[230mm] p-4 md:p-6 overflow-y-auto max-h-[92vh] shadow-2xl relative my-4 overscroll-contain space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E3A8A] pb-3 print:hidden">
+                <div className="text-sm font-black text-[#C9A227]">
+                  معاينة الطباعة الرسمية (صفحتان A4 — SAP Fiori Dark)
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setIsPrintModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-200 bg-[#112240] border border-[#1E3A8A] hover:bg-[#1E3A8A]/60 cursor-pointer"
+                  >
+                    إغلاق
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => universalPrint("official-two-page-print-doc")}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-200 bg-[#112240] border border-[#1E3A8A] hover:bg-[#1E3A8A]/60 cursor-pointer"
+                  >
+                    طباعة مبسطة (أبيض وأسود)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOfficialTwoPagePrint()}
+                    className="px-5 py-2 rounded-xl text-xs font-black text-[#0A192F] bg-[#C9A227] hover:bg-[#b59020] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>طباعة PDF (صفحتان A4)</span>
+                  </button>
+                </div>
+              </div>
+              {renderOfficialTwoPageDocument(true)}
+            </div>
+          ) : (
           <div
             id="printable-partner-statement"
             className="bg-white text-slate-900 rounded-2xl w-full max-w-3xl p-6 md:p-8 overflow-y-auto max-h-[90vh] shadow-2xl relative font-sans my-8 overscroll-contain"
@@ -3790,6 +4758,7 @@ export const PartnerStatementTab: React.FC<PartnerStatementTabProps> = ({
               </button>
             </div>
           </div>
+          )}
         </div>
       )}
     </div>
